@@ -154,6 +154,7 @@ class EGTcpClient {
     friend struct EGTcpCore;
     friend struct EGTcpRun;
     friend struct EGTcpLwip;
+    friend struct EGTcpSock;
     friend class EGTcpServer;
 
     EGTcpInfo info() const;   // the backend's addresses and mss
@@ -248,6 +249,7 @@ class EGTcpServer {
   private:
     friend struct EGTcpRun;
     friend struct EGTcpLwip;
+    friend struct EGTcpSock;
 
     std::atomic<void*> _h{nullptr};
     uint16_t _port = 0;
