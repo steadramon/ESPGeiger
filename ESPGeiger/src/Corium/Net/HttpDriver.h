@@ -43,7 +43,7 @@ class HttpDriver {
     enum Sent : uint8_t { SENT, NOT_SEALED, NOT_OPENED, NO_MEMORY, BAD_URL };   // compare against these, SENT is 0
 
     explicit HttpDriver(Module* owner) : _owner(owner) {}
-#ifdef NATIVE_TEST
+#if defined(NATIVE_TEST) || defined(CORIUM_LINUX)
     ~HttpDriver() { delete _c; }   // On the device drivers are statics and never die
 #endif
     HttpDriver(const HttpDriver&) = delete;

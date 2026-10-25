@@ -23,7 +23,9 @@
 #include <ESP8266WiFi.h>
 #else
 #include <WiFi.h>
+#ifdef ESP32
 #include <esp_wifi.h>
+#endif
 #endif
 
 namespace corium {

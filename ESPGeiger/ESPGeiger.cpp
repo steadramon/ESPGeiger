@@ -15,7 +15,7 @@
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 *************************************************************************/
-#if !( defined(ESP8266) ||  defined(ESP32) )
+#if !( defined(ESP8266) ||  defined(ESP32) || defined(CORIUM_LINUX) )
   #error This code is intended to run on the ESP8266 or ESP32 platform! Please check your Tools->Board setting.
 #endif
 

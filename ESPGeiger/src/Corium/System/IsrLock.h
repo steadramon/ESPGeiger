@@ -21,7 +21,7 @@
 
 #include <Arduino.h>
 #include <atomic>
-#ifdef NATIVE_TEST
+#if defined(NATIVE_TEST) || defined(CORIUM_LINUX)
 #include <mutex>
 #endif
 
@@ -43,7 +43,7 @@ namespace IsrLock {
   struct Mux {
 #if defined(ESP32)
     portMUX_TYPE m = portMUX_INITIALIZER_UNLOCKED;
-#elif defined(NATIVE_TEST)
+#elif defined(NATIVE_TEST) || defined(CORIUM_LINUX)
     std::mutex m;
 #endif
   };
@@ -52,7 +52,7 @@ namespace IsrLock {
   static inline __attribute__((always_inline)) void enter(Mux& x) {
 #if defined(ESP32)
     portENTER_CRITICAL(&x.m);
-#elif defined(NATIVE_TEST)
+#elif defined(NATIVE_TEST) || defined(CORIUM_LINUX)
     x.m.lock();
 #else
     (void)x;
@@ -63,7 +63,7 @@ namespace IsrLock {
   static inline __attribute__((always_inline)) void leave(Mux& x) {
 #if defined(ESP32)
     portEXIT_CRITICAL(&x.m);
-#elif defined(NATIVE_TEST)
+#elif defined(NATIVE_TEST) || defined(CORIUM_LINUX)
     x.m.unlock();
 #else
     (void)x;
@@ -75,7 +75,7 @@ namespace IsrLock {
   static inline __attribute__((always_inline)) void enterIsr(Mux& x) {
 #if defined(ESP32)
     portENTER_CRITICAL_ISR(&x.m);
-#elif defined(NATIVE_TEST)
+#elif defined(NATIVE_TEST) || defined(CORIUM_LINUX)
     x.m.lock();
 #else
     (void)x;
@@ -85,7 +85,7 @@ namespace IsrLock {
   static inline __attribute__((always_inline)) void leaveIsr(Mux& x) {
 #if defined(ESP32)
     portEXIT_CRITICAL_ISR(&x.m);
-#elif defined(NATIVE_TEST)
+#elif defined(NATIVE_TEST) || defined(CORIUM_LINUX)
     x.m.unlock();
 #else
     (void)x;
