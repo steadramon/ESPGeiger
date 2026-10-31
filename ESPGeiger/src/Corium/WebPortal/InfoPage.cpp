@@ -185,6 +185,8 @@ static void info_render_reset(EGHttpResponse& res) {
     if (cd->wordCount) info_render_backtrace(res, cd);
   }
 }
+#else
+static void info_render_reset(EGHttpResponse& res) { info_reset_head(res); }
 #endif
 
 // Who set the clock, NTP isn't news
