@@ -1,0 +1,327 @@
+/*
+  LinuxMain.cpp - the app as a Linux process: real setup() and loop() on the OS clock, files, sockets and a tty
+
+  Copyright (C) 2026 @steadramon
+
+  This program is free software: you can redistribute it and/or modify
+  it under the terms of the GNU General Public License as published by
+  the Free Software Foundation, either version 3 of the License, or
+  (at your option) any later version.
+
+  This program is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  GNU General Public License for more details.
+
+  You should have received a copy of the GNU General Public License
+  along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+#ifdef CORIUM_LINUX
+
+#include <Arduino.h>
+#include <Ticker.h>
+#include <LittleFS.h>
+#include <SoftwareSerial.h>
+#include <WiFi.h>
+#include "Corium/Net/Wifi.h"
+#include "Corium/System/Clock.h"
+#include "Corium/System/FastMillis.h"
+#include "Corium/System/Uptime.h"
+#include "LinuxClock.h"
+#include "LinuxMain.h"
+#include "LinuxSerial.h"
+#include "LinuxTcp.h"
+#include "Counter/Counter.h"
+#include <fcntl.h>
+#include <signal.h>
+#include <string.h>
+#include <string>
+#include <unistd.h>
+#include <sys/time.h>
+#ifdef __linux__
+#include <sys/random.h>
+#endif
+
+void setup();
+void loop();
+
+namespace {
+
+// ---- Clock ----
+
+int64_t mono_us() {
+  timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
+}
+
+LinuxHooks g_hooks;
+
+int64_t wall_ms() {
+  if (g_hooks.wall_ms) return g_hooks.wall_ms();
+  timespec ts;
+  clock_gettime(CLOCK_REALTIME, &ts);
+  return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+LinuxClock g_clock;
+
+std::string g_data = "/var/lib/espgeiger";
+std::string g_bind = "127.0.0.1";
+uint16_t g_port = 8080;
+const char* g_tty = nullptr;
+uint32_t g_baud = 0;            // 0 = the type's own
+bool g_quiet = false;
+
+// ---- Geiger tty ----
+
+LinuxSerial g_ser;
+static const unsigned RX = 256;
+uint8_t g_rx[RX];
+volatile unsigned g_head = 0, g_tail = 0;
+bool g_gon = true;
+
+size_t room_cb(void*) { return (g_tail + RX - g_head - 1) % RX; }
+void push_cb(void*, const uint8_t* b, size_t n) {
+  for (size_t i = 0; i < n; i++) {
+    const unsigned next = (g_head + 1) % RX;
+    if (next == g_tail) return;
+    g_rx[g_head] = b[i];
+    g_head = next;
+  }
+}
+
+void log_cb(void*, const char* m) {
+  printf("linux: %s\n", m);
+  fflush(stdout);
+}
+
+// ---- Loop ----
+
+uint64_t g_t0 = 0, g_clk0 = 1000000ULL, g_ms_done = 0, g_s_done = 0;
+volatile sig_atomic_t g_stop = 0;
+
+void on_signal(int) { g_stop = 1; }
+
+
+void clock_tick() {
+  static bool was = false;
+  static unsigned s = 0;
+  const bool ok = g_clock.synced();
+  const int64_t step = g_clock.step();
+  // first sync, a step, then every 60 s
+  if (ok && (!was || step || ++s >= 60)) {
+    s = 0;
+    corium::Wifi::connectedAtMs = corium::Wifi::connectedAtMs ? corium::Wifi::connectedAtMs : (corium::fastMillis() ? corium::fastMillis() : 1);
+    corium::Clock::onSync(corium::Clock::NTP);
+  }
+  was = ok;
+}
+
+void service() {
+  static bool in = false;
+  if (in) return;
+  in = true;
+  const uint64_t want = g_clk0 + (uint64_t)(mono_us() - (int64_t)g_t0);
+  if (want > eg_clock_ref()) eg_clock_ref() = want;   // delay() may have run it ahead
+  const uint64_t ms_now = eg_clock_ref() / 1000;
+  while (g_ms_done < ms_now) {
+    g_ms_done++;
+    if (Ticker::ms_cb) Ticker::ms_cb();
+    if (g_ms_done % 1000 == 0) {
+      g_s_done++;
+      if (Ticker::s_cb) Ticker::s_cb();
+      if (g_hooks.second) g_hooks.second();
+      clock_tick();
+      if (!g_quiet && g_s_done % 60 == 0)
+        printf("linux: up %lus  cpm %d  usv/h %.3f\n", (unsigned long)corium::Uptime::seconds(), gcounter.get_cpm(), gcounter.get_usv());
+    }
+  }
+  g_ser.service();
+  in = false;
+}
+
+// the wait: the sockets' own, so a request is answered at once; the loop's other work is at most this late
+void idle() { LinuxTcp::get().pump(2); }
+
+bool arg_u(const char* s, uint32_t max, uint32_t* out) {
+  char* e = nullptr;
+  const unsigned long v = strtoul(s, &e, 10);
+  if (!*s || *e || v > max) return false;
+  *out = (uint32_t)v;
+  return true;
+}
+
+}  // namespace
+
+// ---- what the shims call ----
+
+void lx_exit(int code) {
+  fflush(stdout);
+  LittleFS.end();
+  _exit(code);
+}
+
+void __attribute__((weak)) lx_hooks(LinuxHooks&) {}
+LinuxClock& lx_clock() { return g_clock; }
+
+#undef time
+time_t lx_time(time_t* t) {
+  const time_t r = (time_t)(wall_ms() / 1000);
+  if (t) *t = r;
+  return r;
+}
+
+uint32_t lx_random32() {
+  uint32_t v = 0;
+#ifdef __linux__
+  if (getrandom(&v, sizeof(v), 0) == (ssize_t)sizeof(v)) return v;
+#else
+  arc4random_buf(&v, sizeof(v));
+#endif
+  return v;
+}
+
+uint32_t lx_free_heap() {
+#ifdef __linux__
+  static uint32_t cached = 0;
+  static uint64_t at = 0;
+  const uint64_t now = (uint64_t)mono_us();
+  if (now - at > 1000000 || !cached) {
+    at = now;
+    FILE* f = fopen("/proc/meminfo", "r");
+    if (f) {
+      char l[96];
+      unsigned long long kb;
+      while (fgets(l, sizeof(l), f)) if (sscanf(l, "MemAvailable: %llu kB", &kb) == 1) { cached = kb > 4096 ? 4096u * 1024u : (uint32_t)(kb * 1024); break; }
+      fclose(f);
+    }
+    if (!cached) cached = 4096u * 1024u;
+  }
+  return cached;
+#else
+  return 4096u * 1024u;
+#endif
+}
+
+uint32_t lx_chip_id() {
+  uint32_t h = 2166136261u;   // fnv1a of the machine id, so the name is stable and the id itself is not shown
+  FILE* f = fopen("/etc/machine-id", "r");
+  char b[64] = "espgeiger";
+  if (f) {
+    if (!fgets(b, sizeof(b), f)) strcpy(b, "espgeiger");
+    fclose(f);
+  }
+  for (const char* p = b; *p; p++) { h ^= (uint8_t)*p; h *= 16777619u; }
+  return h & 0xFFFFFFu;
+}
+
+void lx_restart() {
+  printf("linux: restart, exit 3\n");
+  lx_exit(3);
+}
+
+int lx_console_available() { return 0; }
+int lx_console_read() { return -1; }
+
+const char* lx_bind_addr() { return g_bind.c_str(); }
+
+int lx_gser_available() { return (int)((g_head + RX - g_tail) % RX); }
+int lx_gser_read() {
+  if (g_head == g_tail) return -1;
+  const uint8_t c = g_rx[g_tail];
+  g_tail = (g_tail + 1) % RX;
+  return c;
+}
+void lx_gser_out(uint8_t c) { g_ser.out(c); }
+void lx_gser_enable(bool on) { g_gon = on; g_ser.enable(on); }
+bool lx_gser_begin(uint32_t baud, int config) {
+  g_gon = true;
+  return g_ser.begin(g_baud ? g_baud : baud, config);
+}
+void lx_gser_end() { g_ser.end(); }
+
+// usage: espgeiger_linux --data-dir DIR [--bind ADDR] [--port N] [--geiger-tty PATH] [--geiger-baud N] [--quiet]
+int main(int argc, char** argv) {
+  lx_hooks(g_hooks);
+  for (int i = 1; i < argc; i++) {
+    const bool more = i + 1 < argc;
+    uint32_t v;
+    if (!strcmp(argv[i], "--data-dir") && more) g_data = argv[++i];
+    else if (!strcmp(argv[i], "--bind") && more) g_bind = argv[++i];
+    else if (!strcmp(argv[i], "--port") && more && arg_u(argv[i + 1], 65535, &v)) { g_port = (uint16_t)v; i++; }
+    else if (!strcmp(argv[i], "--geiger-tty") && more) g_tty = argv[++i];
+    else if (!strcmp(argv[i], "--geiger-baud") && more && arg_u(argv[i + 1], 4000000, &v)) { g_baud = v; i++; }
+    else if (!strcmp(argv[i], "--quiet")) g_quiet = true;
+    else if (g_hooks.option && g_hooks.option(argc, argv, &i)) continue;
+    else {
+      printf("usage: %s --data-dir DIR [--bind ADDR] [--port N] [--geiger-tty PATH] [--geiger-baud N] [--quiet]\n", argv[0]);
+      return 2;
+    }
+  }
+  setvbuf(stdout, nullptr, _IOLBF, 0);
+  signal(SIGPIPE, SIG_IGN);
+
+  // the sockets: where they listen, which port the app's 80 is
+  LinuxTcp::get().hooks(nullptr, log_cb);
+  LinuxTcp::Cfg tc;
+  tc.bind = g_bind.c_str();
+  tc.web_port = g_port;
+  // server wants the headers in its first read: 8266 segment size
+  tc.rx_seg = 536;
+  LinuxTcp::get().cfg(tc);
+
+  // the files
+  LittleFS.fs.hooks(nullptr, log_cb);
+  LittleFS.root = g_data.c_str();
+
+  // the clock
+  g_clock.hooks(nullptr, log_cb);
+
+  // the geiger's line
+  g_ser.hooks(nullptr, log_cb, room_cb, push_cb);
+  if (g_tty) g_ser.path(g_tty);
+
+  if (g_hooks.start) g_hooks.start();   // test builds
+  g_t0 = (uint64_t)mono_us();
+  eg_clock_ref() = g_clk0;   // like the tests, not zero
+  g_ms_done = eg_clock_ref() / 1000;
+  g_s_done = eg_clock_ref() / 1000000;
+  eg_yield_hook() = service;   // one thread, service() runs on yield
+  eg_set_hw_word(lx_random32);
+
+  struct sigaction sa = {};
+  sa.sa_handler = on_signal;
+  sigaction(SIGTERM, &sa, nullptr);
+  sigaction(SIGINT, &sa, nullptr);
+
+  // the OS owns the network: always online
+  corium::Wifi::connected = true;
+  corium::Wifi::local_ip = g_bind == "0.0.0.0" ? IPAddress(127, 0, 0, 1) : IPAddress();
+  if (corium::Wifi::local_ip == IPAddress()) { IPAddress a; a.fromString(g_bind.c_str()); corium::Wifi::local_ip = a; }
+  WiFi.ip = corium::Wifi::local_ip;
+  strlcpy(corium::Wifi::ssid, "host", sizeof(corium::Wifi::ssid));
+  { const uint32_t id = lx_chip_id(); WiFi.mac_[3] = (uint8_t)(id >> 16); WiFi.mac_[4] = (uint8_t)(id >> 8); WiFi.mac_[5] = (uint8_t)id; }
+
+  bool listened = false;
+  setup();
+  corium::Wifi::connectedAtMs = corium::fastMillis() ? corium::fastMillis() : 1;
+
+  while (!g_stop) {
+    service();
+    loop();
+    idle();
+    // port taken is a failed start, the supervisor must see it
+    if (!listened && g_s_done > g_clk0 / 1000000 + 3) {
+      if (LinuxTcp::get().stats().listeners == 0) {
+        printf("linux: nothing is listening on %s:%u, exit 4\n", g_bind.c_str(), g_port);
+        lx_exit(4);
+      }
+      listened = true;
+    }
+  }
+  printf("linux: stopping\n");
+  lx_exit(0);
+}
+
+#endif
