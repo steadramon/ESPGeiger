@@ -29,6 +29,7 @@
 #include "Corium/System/Uptime.h"
 #include "LinuxClock.h"
 #include "LinuxMain.h"
+#include "LinuxNet.h"
 #include "LinuxSerial.h"
 #include "LinuxTcp.h"
 #include "Counter/Counter.h"
@@ -65,6 +66,7 @@ int64_t wall_ms() {
 }
 
 LinuxClock g_clock;
+LinuxNet g_net;
 
 std::string g_data = "/var/lib/espgeiger";
 std::string g_bind = "127.0.0.1";
@@ -112,7 +114,6 @@ void clock_tick() {
   // first sync, a step, then every 60 s
   if (ok && (!was || step || ++s >= 60)) {
     s = 0;
-    corium::Wifi::connectedAtMs = corium::Wifi::connectedAtMs ? corium::Wifi::connectedAtMs : (corium::fastMillis() ? corium::fastMillis() : 1);
     corium::Clock::onSync(corium::Clock::NTP);
   }
   was = ok;
@@ -164,6 +165,7 @@ void lx_exit(int code) {
 
 void __attribute__((weak)) lx_hooks(LinuxHooks&) {}
 LinuxClock& lx_clock() { return g_clock; }
+LinuxNet& lx_net() { return g_net; }
 
 #undef time
 time_t lx_time(time_t* t) {
@@ -295,17 +297,18 @@ int main(int argc, char** argv) {
   sigaction(SIGTERM, &sa, nullptr);
   sigaction(SIGINT, &sa, nullptr);
 
-  // the OS owns the network: always online
-  corium::Wifi::connected = true;
-  corium::Wifi::local_ip = g_bind == "0.0.0.0" ? IPAddress(127, 0, 0, 1) : IPAddress();
-  if (corium::Wifi::local_ip == IPAddress()) { IPAddress a; a.fromString(g_bind.c_str()); corium::Wifi::local_ip = a; }
-  WiFi.ip = corium::Wifi::local_ip;
-  strlcpy(corium::Wifi::ssid, "host", sizeof(corium::Wifi::ssid));
-  { const uint32_t id = lx_chip_id(); WiFi.mac_[3] = (uint8_t)(id >> 16); WiFi.mac_[4] = (uint8_t)(id >> 8); WiFi.mac_[5] = (uint8_t)id; }
+  // network state is the OS's
+  g_net.hooks(nullptr, log_cb);
+  g_net.bind(g_bind.c_str());
+  { const LinuxNet::Link& nl = g_net.link();
+    corium::Wifi::connected = nl.up;
+    corium::Wifi::local_ip = IPAddress(nl.ip[0], nl.ip[1], nl.ip[2], nl.ip[3]);
+    strlcpy(corium::Wifi::ssid, nl.name, sizeof(corium::Wifi::ssid));
+    const uint32_t id = lx_chip_id(); WiFi.mac_[3] = (uint8_t)(id >> 16); WiFi.mac_[4] = (uint8_t)(id >> 8); WiFi.mac_[5] = (uint8_t)id; }
 
   bool listened = false;
   setup();
-  corium::Wifi::connectedAtMs = corium::fastMillis() ? corium::fastMillis() : 1;
+  if (corium::Wifi::connected) corium::Wifi::connectedAtMs = corium::fastMillis() ? corium::fastMillis() : 1;
 
   while (!g_stop) {
     service();

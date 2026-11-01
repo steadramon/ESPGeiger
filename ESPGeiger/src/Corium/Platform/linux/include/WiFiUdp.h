@@ -41,6 +41,8 @@ public:
 
   uint8_t begin(uint16_t port) { return lx_joined.isSet() ? open(port, true, lx_joined) : open(port, false, IPAddress()); }
   uint8_t beginMulticast(IPAddress, IPAddress group, uint16_t port) { return open(port, true, group); }
+  // ESP32 core's order: group, port, interface
+  uint8_t beginMulticast(IPAddress group, uint16_t port, IPAddress = IPAddress()) { return open(port, true, group); }
 
   void stop() {
     if (fd_ >= 0) close(fd_);

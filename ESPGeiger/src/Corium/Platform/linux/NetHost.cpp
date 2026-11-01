@@ -1,5 +1,5 @@
 /*
-  WifiOff.cpp - the WiFi module on a host that is always online: the OS owns the network, there is nothing to join
+  NetHost.cpp - the network on a host: the OS owns it, the app is told if the link is up
 
   Copyright (C) 2026 @steadramon
 
@@ -16,23 +16,40 @@
   You should have received a copy of the GNU General Public License
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-// whole file: an ESP build never sees it
 #ifdef CORIUM_LINUX
 
 #include <Arduino.h>
-#include "Corium/Net/Wifi.h"
+#include <WiFi.h>
 #include <EGPortal.h>
+#include "Corium/Logger/Logger.h"
+#include "Corium/Module/Module.h"
+#include "Corium/Module/Registry.h"
+#include "Corium/Net/Wifi.h"
+#include "Corium/Net/WifiLink.h"
 
-// the wifi module: the host's network is up, the OS owns it, there is nothing to join
+// the wifi module, nothing to join
 namespace corium {
 namespace Wifi {
 bool disabled = false;
 bool offlineForced = false;
-State state() { return ONLINE; }
-const char* stateName(State) { return "online"; }
-void go(State, PGM_P) {}
+static State s_state = BOOT;
+State state() { return s_state; }
+const char* stateName(State s) {
+  static const char* const names[] = {"boot", "joining", "portal", "online", "link_lost", "offline", "hotspot", "ap_mode", "off"};
+  return names[s];
+}
+void go(State to, PGM_P why) {
+  corium::Log::debug(PSTR("WiFi: %s -> %s (%s)"), stateName(s_state), stateName(to), why);
+  s_state = to;
+  disabled = to >= OFFLINE;
+  ap = false;
+}
 void forceOffline() {}
-bool connectOrPortal() { return true; }
+// link is looked at each second after
+bool connectOrPortal() {
+  go(WiFi.isConnected() ? ONLINE : LINK_LOST, PSTR("boot"));
+  return true;
+}
 bool offlineNow() { return false; }
 bool hasSavedCreds() { return false; }
 bool portalAhead() { return false; }
@@ -74,8 +91,24 @@ void reconnect() {}
 }  // namespace Wifi
 }  // namespace corium
 
+// the one writer of Wifi::*, as WifiModule on a chip
+namespace {
+class NetHost : public corium::Module {
+public:
+  const char* name() override { return PSTR("nethost"); }
+  bool coreModule() override { return true; }
+  uint8_t displayOrder() override { return 0; }
+  void begin() override { corium::Registry::every(this, 1000); }
+  void loop(unsigned long now) override {
+    if (corium::Wifi::look(now)) corium::Registry::emit(corium::Wifi::TOPIC_CHANGED);
+  }
+};
+NetHost nethost;
+CORIUM_REGISTER_MODULE(nethost)
+}  // namespace
+
 size_t EGPortal::processScan(ScanEntry*, size_t, int, int8_t) { return 0; }
-// the portal's texts, which the WiFi page answers with; there is no portal, the OS has the network
+// WiFi page texts, no portal here
 const char EGPortal::NOT_SAVED[] PROGMEM = "WiFi settings not saved: out of memory";
 PGM_P EGPortal::credsText(Creds) { return PSTR("ssid must be 1-32 characters"); }
 

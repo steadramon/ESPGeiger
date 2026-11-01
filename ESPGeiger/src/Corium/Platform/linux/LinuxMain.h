@@ -29,7 +29,9 @@ struct LinuxHooks {
 };
 void lx_hooks(LinuxHooks& h);
 class LinuxClock;
-LinuxClock& lx_clock();   // the program's clock: a hook may give it another source
+class LinuxNet;
+LinuxClock& lx_clock();   // clock and link
+LinuxNet& lx_net();
 void lx_exit(int code);   // flush, close data dir, no destructors
 
 #endif

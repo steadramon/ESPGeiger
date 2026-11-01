@@ -22,6 +22,10 @@
 #include <string.h>
 #include <IPAddress.h>
 #include <WString.h>
+#include "../LinuxNet.h"
+
+// LinuxMain.cpp: the host's link
+LinuxNet& lx_net();
 
 typedef enum {
   WL_IDLE_STATUS     = 0,
@@ -37,14 +41,14 @@ enum { WIFI_AUTH_OPEN = 0 };
 enum { WIFI_SCAN_RUNNING = -1, WIFI_SCAN_FAILED = -2 };
 typedef enum { WIFI_OFF = 0, WIFI_STA = 1, WIFI_AP = 2, WIFI_AP_STA = 3 } WiFiMode_t;
 
-// the link is always up; the address is set by the main from --bind
+// the host's interface, Ethernet or WiFi (LinuxNet.h)
 class HostWiFi {
  public:
-  wl_status_t status() { return WL_CONNECTED; }
-  bool isConnected() { return true; }
+  wl_status_t status() { return lx_net().link().up ? WL_CONNECTED : WL_DISCONNECTED; }
+  bool isConnected() { return lx_net().link().up; }
   int8_t RSSI() { return 0; }
-  IPAddress localIP() { return ip; }
-  String SSID() { return String("host"); }
+  IPAddress localIP() { const uint8_t* a = lx_net().link().ip; return IPAddress(a[0], a[1], a[2], a[3]); }
+  String SSID() { return String(lx_net().link().name); }   // the interface's name: eth0, wlan0
   bool reconnect() { return true; }
   bool mode(WiFiMode_t) { return true; }
   WiFiMode_t getMode() { return WIFI_STA; }
@@ -75,10 +79,16 @@ class HostWiFi {
   IPAddress subnetMask() { return IPAddress(); }
   IPAddress dnsIP() { return IPAddress(); }
   IPAddress softAPIP() { return IPAddress(); }
-  void macAddress(uint8_t* mac) { memcpy(mac, mac_, 6); }
+  // none (lo) = mac_
+  void macAddress(uint8_t* mac) {
+    const uint8_t* m = lx_net().link().mac;
+    memcpy(mac, (m[0] | m[1] | m[2] | m[3] | m[4] | m[5]) ? m : mac_, 6);
+  }
   String macAddress() {
+    uint8_t m[6];
+    macAddress(m);
     char b[18];
-    snprintf(b, sizeof(b), "%02X:%02X:%02X:%02X:%02X:%02X", mac_[0], mac_[1], mac_[2], mac_[3], mac_[4], mac_[5]);
+    snprintf(b, sizeof(b), "%02X:%02X:%02X:%02X:%02X:%02X", m[0], m[1], m[2], m[3], m[4], m[5]);
     return String(b);
   }
   void softAPmacAddress(uint8_t* mac) { macAddress(mac); }
@@ -87,7 +97,6 @@ class HostWiFi {
   int32_t channel() { return 0; }
   bool getAutoReconnect() { return true; }
 
-  IPAddress ip = IPAddress(127, 0, 0, 1);
   uint8_t mac_[6] = {0x02, 0, 0, 0, 0, 0};   // locally administered, rest from the machine id
 };
 
