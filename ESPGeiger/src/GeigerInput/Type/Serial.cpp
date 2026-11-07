@@ -57,6 +57,9 @@ void GeigerSerial::begin() {
   }
   s_port.flush();
   _idle_ms = (uint8_t)clamp<uint32_t>(50000UL / baud, 1, 4);   // ~5 chars
+#ifdef CORIUM_LINUX
+  _idle_ms = 50;   // fd wakes the loop, this bounds the wait
+#endif
   _polls = true;
 }
 

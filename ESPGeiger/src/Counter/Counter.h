@@ -182,6 +182,11 @@ class Counter : public CounterMaths {
       inline bool needs_loop(uint32_t now) {
         return !_ota && (_pending_work || _last_blip_seen != _last_blip || _input->due(now));
       }
+      // ms till needs_loop() holds, 0 = now, ~0 = never: a host that sleeps wakes then
+      inline uint32_t msUntilLoop(uint32_t now) {
+        if (_ota) return 0xFFFFFFFFu;
+        return (_pending_work || _last_blip_seen != _last_blip) ? 0 : _input->msUntilDue(now);
+      }
       // Called direct, polling would merge blips that land close together
       void dispatchReceiverBlip();
       bool on_click(ClickFn f) { return _clicks.add(f); }

@@ -103,6 +103,9 @@ namespace Reactor {
       if (reached(now, portal.nextPollDue())) portal.poll(now);
       Registry::in(Registry::IN_NONE);
       if (Registry::due(now)) Registry::loopAll(now);
+#ifdef CORIUM_HOST_NAP
+      CORIUM_HOST_NAP();   // a host runs this loop on a thread: it gives its core back till the next ms
+#endif
     }
 #ifdef LOOP_PROFILE
     TickProfile::addLoopBody((uint32_t)(micros() - t0));

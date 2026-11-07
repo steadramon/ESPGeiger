@@ -83,7 +83,13 @@ class LinuxTcp {
     const Stats& stats() const;
 
     // waits up to wait_ms, less if something is due, 0 if work is queued; EGTcp::poll() runs the events
-    void pump(int wait_ms = 0);
+    // returns events served, 0 = timeout or only a watched fd woke it
+    int pump(int wait_ms = 0);
+
+    // fd the loop reads itself (tty, udp): new data ends the wait. Edge triggered
+    void watch(int fd);
+    // a watched fd woke a pump since the last call
+    bool takeWatch();
 
     // for a test or a log
     int fd(const EGTcpClient* c) const;

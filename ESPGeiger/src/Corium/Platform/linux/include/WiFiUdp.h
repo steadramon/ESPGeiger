@@ -32,6 +32,7 @@
 
 // LinuxMain.cpp: from --bind
 const char* lx_bind_addr();
+void lx_watch(int fd);   // data on this fd ends the loop's wait
 // set by IgmpRefresh::join() before begin()
 inline IPAddress lx_joined;
 
@@ -146,6 +147,7 @@ private:
       setsockopt(s, IPPROTO_IP, IP_MULTICAST_IF, &ifc, sizeof(ifc));
     }
     fd_ = s;
+    lx_watch(s);   // a datagram ends the loop's wait
     return 1;
   }
 

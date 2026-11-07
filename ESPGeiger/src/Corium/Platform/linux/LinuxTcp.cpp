@@ -60,7 +60,8 @@ uint64_t mono_ms() {
   return (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000;
 }
 
-enum { P_IN = 1, P_OUT = 2, P_ERR = 4, P_HUP = 8 };
+enum { P_IN = 1, P_OUT = 2, P_ERR = 4, P_HUP = 8, P_ET = 16 };   // P_ET: wake on new data only (epoll; poll() has no edges)
+static const uint64_t WATCH_ID = ~0ULL;   // a fd the loop reads itself
 
 #ifdef MSG_NOSIGNAL
 #define TCP_SEND_FLAGS (MSG_DONTWAIT | MSG_NOSIGNAL)
@@ -100,6 +101,7 @@ class Poller {
       e.data.u64 = id;
       if (want & P_IN) e.events |= EPOLLIN;
       if (want & P_OUT) e.events |= EPOLLOUT;
+      if (want & P_ET) e.events |= EPOLLET;
       return epoll_ctl(_fd, op, fd, &e) == 0;
     }
     int _fd = -1;
@@ -129,6 +131,7 @@ class Poller {
       int n = 0;
       for (size_t i = 0; i < p.size() && n < max; i++) {
         if (!p[i].revents) continue;
+        if ((p[i].revents & POLLNVAL) && ids[i] == WATCH_ID) { _m.erase(p[i].fd); continue; }   // the owner closed it: no epoll to forget it
         int b = 0;
         if (p[i].revents & POLLIN) b |= P_IN;
         if (p[i].revents & POLLOUT) b |= P_OUT;
@@ -929,6 +932,10 @@ struct LinuxTcpImpl {
       while (::read(wake_r, b, sizeof(b)) > 0) {}
       return;
     }
+    if (e.id == WATCH_ID) {   // woke the wait, the loop reads it
+      watch_hit = true;
+      return;
+    }
     auto li = lis.find(e.id);
     if (li != lis.end()) {
       Listener* l = li->second;
@@ -1039,17 +1046,28 @@ struct LinuxTcpImpl {
     return ms < left ? ms : left;
   }
 
-  void pump(int wait_ms) {
-    if (!start()) return;
+  int pump(int wait_ms) {
+    if (!start()) return 0;
     drain_dns();
     Poller::Ev ev[128];
     int n = poll.wait(ev, 128, timeout(wait_ms));
     st.waits++;
-    for (int i = 0; i < n; i++) dispatch(ev[i]);
+    int net = 0;
+    for (int i = 0; i < n; i++) {
+      dispatch(ev[i]);
+      if (ev[i].id != WATCH_ID) net++;
+    }
     resume();
     acks();
     fails();
     coarse();
+    return net;
+  }
+
+  bool watch_hit = false;
+
+  void watch(int fd) {
+    if (fd >= 0 && start()) poll.add(fd, WATCH_ID, P_IN | P_ET);   // a fd already there is refused, which is fine
   }
 
   void reset() {
@@ -1118,7 +1136,13 @@ const LinuxTcp::Stats& LinuxTcp::stats() const {
   return _impl->st;
 }
 
-void LinuxTcp::pump(int wait_ms) { _impl->pump(wait_ms); }
+int LinuxTcp::pump(int wait_ms) { return _impl->pump(wait_ms); }
+void LinuxTcp::watch(int fd) { _impl->watch(fd); }
+bool LinuxTcp::takeWatch() {
+  const bool r = _impl->watch_hit;
+  _impl->watch_hit = false;
+  return r;
+}
 
 int LinuxTcp::fd(const EGTcpClient* c) const {
   Sock* s = (Sock*)EGTcpSock::handle(c);

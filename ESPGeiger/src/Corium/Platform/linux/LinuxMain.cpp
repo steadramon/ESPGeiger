@@ -23,6 +23,7 @@
 #include <LittleFS.h>
 #include <SoftwareSerial.h>
 #include <WiFi.h>
+#include "Corium/Module/Registry.h"
 #include "Corium/Net/Wifi.h"
 #include "Corium/System/Clock.h"
 #include "Corium/System/FastMillis.h"
@@ -139,11 +140,31 @@ void service() {
     }
   }
   g_ser.service();
+  // reopened tty is a new fd
+  static int watched = -1;
+  if (g_ser.fd() != watched) {
+    watched = g_ser.fd();
+    LinuxTcp::get().watch(watched);
+  }
   in = false;
 }
 
-// the wait: the sockets' own, so a request is answered at once; the loop's other work is at most this late
-void idle() { LinuxTcp::get().pump(2); }
+// event wakes at once, then 2 ms waits for HOT_MS
+// idle cap: the registry can't see every timeout
+constexpr uint32_t HOT_MS = 100, IDLE_MAX_MS = 50;
+void idle() {
+  static uint32_t hot_until = 0;
+  const uint32_t now = corium::fastMillis();
+  int wait = 2;
+  if (corium::reached(now, hot_until)) {
+    uint32_t due = corium::Registry::msUntilDue(now);
+    const uint32_t in = gcounter.msUntilLoop(now);   // the input's own deadline: a poll, a reply timeout
+    if (in < due) due = in;
+    wait = due >= IDLE_MAX_MS ? (int)IDLE_MAX_MS : due ? (int)due : 1;
+  }
+  if (LinuxTcp::get().pump(wait)) hot_until = now + HOT_MS;
+  if (LinuxTcp::get().takeWatch()) GeigerInput::post();   // the tty or a datagram has data: the input's pass runs now, not at its poll time
+}
 
 bool arg_u(const char* s, uint32_t max, uint32_t* out) {
   char* e = nullptr;
@@ -156,6 +177,8 @@ bool arg_u(const char* s, uint32_t max, uint32_t* out) {
 }  // namespace
 
 // ---- what the shims call ----
+
+void lx_watch(int fd) { LinuxTcp::get().watch(fd); }
 
 void lx_exit(int code) {
   fflush(stdout);
@@ -172,6 +195,15 @@ time_t lx_time(time_t* t) {
   const time_t r = (time_t)(wall_ms() / 1000);
   if (t) *t = r;
   return r;
+}
+
+// tickers catch up in service()
+uint64_t lx_clock_sync() {
+  if (g_t0) {
+    const uint64_t want = g_clk0 + (uint64_t)(mono_us() - (int64_t)g_t0);
+    if (want > eg_clock_ref()) eg_clock_ref() = want;
+  }
+  return eg_clock_ref();
 }
 
 uint32_t lx_random32() {
@@ -313,6 +345,7 @@ int main(int argc, char** argv) {
   while (!g_stop) {
     service();
     loop();
+    GeigerInput::take();   // the pass the post asked for has run
     idle();
     // port taken is a failed start, the supervisor must see it
     if (!listened && g_s_done > g_clk0 / 1000000 + 3) {

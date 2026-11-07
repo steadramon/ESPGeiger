@@ -22,7 +22,9 @@
 // the shim's ESP object is the base, ours adds the 8266 core's extras
 #define EspClass EspClassBase
 #define ESP EspBaseObj
+#define micros shim_micros
 #include_next <Arduino.h>
+#undef micros
 #undef ESP
 #undef EspClass
 #include <stdio.h>
@@ -32,6 +34,10 @@
 #include "Print.h"
 #include "WString.h"
 #include "coredecls.h"
+
+// shim's clock only moves in service(): micros() catches it up first
+uint64_t lx_clock_sync();
+inline uint32_t micros() { return (uint32_t)lx_clock_sync(); }
 
 // 8266 random register
 uint32_t lx_random32();

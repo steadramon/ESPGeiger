@@ -194,13 +194,22 @@ class GeigerInput {
     bool due(uint32_t) const { return false; }   // isr counts, nothing to poll
 #else
     bool due(uint32_t now) const {
-#if GEIGER_IS_TEST(GEIGER_TYPE)
-      // Only test timers post, so only test builds pay a memw a pass for the atomic
+#if GEIGER_IS_TEST(GEIGER_TYPE) || defined(CORIUM_LINUX)
+      // Only test timers post, and a host's loop when the tty has data. The atomic costs a memw a pass
       if (s_posted.load(std::memory_order_relaxed)) return true;
 #endif
       return _polls && corium::reached(now, _poll_at);
     }
 #endif
+    // ms till due() holds, 0 = now, ~0 = never: a host that sleeps wakes then
+    uint32_t msUntilDue(uint32_t now) const {
+#ifdef GEIGER_COUNTS_IN_ISR
+      return 0xFFFFFFFFu;
+#else
+      if (due(now)) return 0;
+      return !_polls ? 0xFFFFFFFFu : _poll_at - now;
+#endif
+    }
     // Set on a test stamp, pulse or retarget. loop() takes it first, collect() sweeps the rest
     static void post() { s_posted.store(true, std::memory_order_relaxed); }
     static void take() { s_posted.store(false, std::memory_order_relaxed); }

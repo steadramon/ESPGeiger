@@ -33,6 +33,7 @@ class LinuxSerial {
 
     void reset();                                  // closes what is open, forgets everything
     void path(const char* p) { _path = p; }        // a device: opened at begin(), opened again when it goes
+    int fd() const { return _fd; }                 // -1 while the line is not open
     void adopt(int fd, int slave, const char* name);   // caller's pty, never reopened; slave kept open
     bool configured() const { return _path || _fixed; }
     const char* name() const { return _path ? _path : _fixed ? _name : ""; }

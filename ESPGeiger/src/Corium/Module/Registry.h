@@ -65,6 +65,8 @@ class Registry {
     static void beginAll();
     static void loopAll(unsigned long now);
     static inline bool due(uint32_t now) { return _posted.any() || corium::reached(now, _next_loop_due); }
+    // ms till loopAll has work, 0 = now: a host that sleeps wakes then
+    static inline uint32_t msUntilDue(uint32_t now) { return _posted.any() || _resort || corium::reached(now, _next_loop_due) ? 0 : _next_loop_due - now; }
 #ifdef LOOP_PROFILE
     static void logLoopProfileAndReset();
 #endif
