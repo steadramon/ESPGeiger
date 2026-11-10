@@ -24,7 +24,7 @@
 uint8_t corium::DeviceInfo::bootRamBuf[256];   // zero, seed is hwRandom
 extern "C" void* umm_last_fail_alloc_addr = nullptr;   // nothing sets it here
 
-uint32_t corium::DeviceInfo::heapSize() { return ESP.getFreeHeap(); }   // no arena, what the OS has left
+uint32_t corium::DeviceInfo::heapSize() { return lx_heap_budget(); }   // no arena
 
 const char* corium::DeviceInfo::chip() { return "Linux"; }
 

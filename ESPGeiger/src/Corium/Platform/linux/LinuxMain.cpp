@@ -216,6 +216,26 @@ uint32_t lx_random32() {
   return v;
 }
 
+// budget = free at start, 8 to 256 MB
+uint32_t lx_heap_budget() {
+#ifdef __linux__
+  static uint32_t budget = 0;
+  if (!budget) {
+    unsigned long long kb = 0;
+    if (FILE* f = fopen("/proc/meminfo", "r")) {
+      char l[96];
+      while (fgets(l, sizeof(l), f)) if (sscanf(l, "MemAvailable: %llu kB", &kb) == 1) break;
+      fclose(f);
+    }
+    const unsigned long long cap = 256ULL * 1024, floor = 8ULL * 1024;   // KB
+    budget = (uint32_t)((kb > cap ? cap : kb < floor ? floor : kb) * 1024);
+  }
+  return budget;
+#else
+  return 4096u * 1024u;
+#endif
+}
+
 uint32_t lx_free_heap() {
 #ifdef __linux__
   static uint32_t cached = 0;
@@ -223,14 +243,14 @@ uint32_t lx_free_heap() {
   const uint64_t now = (uint64_t)mono_us();
   if (now - at > 1000000 || !cached) {
     at = now;
-    FILE* f = fopen("/proc/meminfo", "r");
-    if (f) {
-      char l[96];
-      unsigned long long kb;
-      while (fgets(l, sizeof(l), f)) if (sscanf(l, "MemAvailable: %llu kB", &kb) == 1) { cached = kb > 4096 ? 4096u * 1024u : (uint32_t)(kb * 1024); break; }
+    const uint32_t budget = lx_heap_budget();
+    unsigned long long pages = 0, res = 0;
+    if (FILE* f = fopen("/proc/self/statm", "r")) {
+      if (fscanf(f, "%llu %llu", &pages, &res) != 2) res = 0;
       fclose(f);
     }
-    if (!cached) cached = 4096u * 1024u;
+    const unsigned long long used = res * (unsigned long long)sysconf(_SC_PAGESIZE);
+    cached = used >= budget ? 1 : (uint32_t)(budget - used);   // 1, not 0 (unread)
   }
   return cached;
 #else
