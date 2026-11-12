@@ -59,7 +59,7 @@ struct rst_info { uint32_t reason = 0; uint32_t exccause = 0; uint32_t epc1 = 0,
 void lx_restart();
 uint32_t lx_free_heap();          // budget less resident size
 uint32_t lx_heap_budget();        // OS free at start, 8 to 256 MB
-uint32_t lx_chip_id();            // 24 bits of a hash of the machine id
+uint32_t lx_chip_id();          // 24 bits, kept in the data dir
 inline uint8_t lx_boot_ram[0x800];   // DeviceInfo8266.h's CORIUM_BOOT_RAM
 
 class EspClass : public EspClassBase {

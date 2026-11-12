@@ -34,11 +34,13 @@
 #include "LinuxSerial.h"
 #include "LinuxTcp.h"
 #include "Counter/Counter.h"
+#include <ctype.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <string.h>
 #include <string>
 #include <unistd.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 #ifdef __linux__
 #include <sys/random.h>
@@ -258,16 +260,52 @@ uint32_t lx_free_heap() {
 #endif
 }
 
+static bool first_line(const char* path, char* b, size_t n) {
+  FILE* f = fopen(path, "r");
+  if (!f) return false;
+  const bool ok = fgets(b, (int)n, f) != nullptr;
+  fclose(f);
+  b[strcspn(b, "\r\n")] = '\0';
+  return ok && b[0];
+}
+
+static bool name_ok(const char* n) {
+  if (strlen(n) != 6) return false;
+  for (int i = 0; i < 6; i++) if (!isxdigit((unsigned char)n[i])) return false;
+  return true;
+}
+
+// MAC, else machine id, else random. 24 bits, kept in /chipid
 uint32_t lx_chip_id() {
-  uint32_t h = 2166136261u;   // fnv1a of the machine id, so the name is stable and the id itself is not shown
-  FILE* f = fopen("/etc/machine-id", "r");
-  char b[64] = "espgeiger";
-  if (f) {
-    if (!fgets(b, sizeof(b), f)) strcpy(b, "espgeiger");
-    fclose(f);
+  static uint32_t id = 0;
+  static bool have = false;
+  if (have) return id;
+  have = true;
+  const std::string kept = g_data + "/chipid";
+  char b[64] = "";
+  if (first_line(kept.c_str(), b, sizeof(b)) && name_ok(b)) {
+    id = (uint32_t)strtoul(b, nullptr, 16);
+    return id;
   }
-  for (const char* p = b; *p; p++) { h ^= (uint8_t)*p; h *= 16777619u; }
-  return h & 0xFFFFFFu;
+  const uint8_t* m = g_net.link().mac;
+  if (m[0] | m[1] | m[2] | m[3] | m[4] | m[5]) {
+    id = (uint32_t)m[3] << 16 | (uint32_t)m[4] << 8 | m[5];
+  } else if (first_line("/etc/machine-id", b, sizeof(b)) || first_line("/var/lib/dbus/machine-id", b, sizeof(b))) {
+    uint32_t h = 2166136261u;   // fnv1a, so the id isn't shown raw
+    for (const char* q = b; *q; q++) { h ^= (uint8_t)*q; h *= 16777619u; }
+    id = h & 0xFFFFFFu;
+  } else {
+    id = lx_random32() & 0xFFFFFFu;
+  }
+  char line[16];
+  snprintf(line, sizeof(line), "%06x\n", (unsigned)id);
+  mkdir(g_data.c_str(), 0700);   // the files make it later than this asks
+  unlink(kept.c_str());          // one that is not six hex digits goes
+  const int fd = open(kept.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
+  const bool saved = fd >= 0 && write(fd, line, strlen(line)) == (ssize_t)strlen(line);
+  if (fd >= 0) close(fd);
+  if (!saved) printf("linux: the chip id %06x can't be kept in %s: it holds for this run only\n", (unsigned)id, g_data.c_str());
+  return id;
 }
 
 void lx_restart() {
