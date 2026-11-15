@@ -31,6 +31,9 @@ class LinuxNet {
       uint8_t ip[4] = {};
       uint8_t mac[6] = {};      // all zero = the interface has none (lo)
       char name[16] = {};       // "eth0"; empty = no interface found
+      uint8_t mask[4] = {};     // Info page: netmask, gateway, first nameserver, zero = none
+      uint8_t gw[4] = {};
+      uint8_t dns[4] = {};
     };
 
     // test only: null read = the OS's, false = can't read

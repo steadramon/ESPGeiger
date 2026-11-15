@@ -78,7 +78,7 @@ bool probeReachability() { return true; }
 bool restoreNetBackup() { return false; }
 void dropNetBackup() {}
 void applyRuntimeNetPrefs() {}
-int txPowerQdbm() { return 0; }
+int txPowerQdbm() { return -1; }   // no radio: unknown
 const char* phyModeStr() { return "host"; }
 const char* sleepModeStr() { return "none"; }
 size_t formatIP(char* buf, size_t cap, const IPAddress& a) {

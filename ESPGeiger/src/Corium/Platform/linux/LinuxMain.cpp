@@ -178,6 +178,8 @@ bool arg_u(const char* s, uint32_t max, uint32_t* out) {
 
 }  // namespace
 
+const char* lx_data_dir() { return g_data.c_str(); }
+
 // ---- what the shims call ----
 
 void lx_watch(int fd) { LinuxTcp::get().watch(fd); }

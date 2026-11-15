@@ -75,9 +75,9 @@ class HostWiFi {
   int8_t scanComplete() { return -2; }
   void scanDelete() {}
   bool config(IPAddress, IPAddress, IPAddress, IPAddress) { return true; }
-  IPAddress gatewayIP() { return IPAddress(); }
-  IPAddress subnetMask() { return IPAddress(); }
-  IPAddress dnsIP() { return IPAddress(); }
+  IPAddress gatewayIP() { const uint8_t* a = lx_net().link().gw; return IPAddress(a[0], a[1], a[2], a[3]); }   // 0.0.0.0 = none known
+  IPAddress subnetMask() { const uint8_t* a = lx_net().link().mask; return IPAddress(a[0], a[1], a[2], a[3]); }
+  IPAddress dnsIP() { const uint8_t* a = lx_net().link().dns; return IPAddress(a[0], a[1], a[2], a[3]); }
   IPAddress softAPIP() { return IPAddress(); }
   // none (lo) = mac_
   void macAddress(uint8_t* mac) {

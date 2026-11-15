@@ -19,7 +19,7 @@
 #ifndef CORIUM_LINUX_ARDUINO_H
 #define CORIUM_LINUX_ARDUINO_H
 
-// the shim's ESP object is the base, ours adds the 8266 core's extras
+// shim's ESP is the base
 #define EspClass EspClassBase
 #define ESP EspBaseObj
 #define micros shim_micros
@@ -58,6 +58,7 @@ struct rst_info { uint32_t reason = 0; uint32_t exccause = 0; uint32_t epc1 = 0,
 // ends the process, exit 3
 void lx_restart();
 uint32_t lx_free_heap();          // budget less resident size
+uint32_t lx_cpu_mhz();            // 0 = unknown
 uint32_t lx_heap_budget();        // OS free at start, 8 to 256 MB
 uint32_t lx_chip_id();          // 24 bits, kept in the data dir
 inline uint8_t lx_boot_ram[0x800];   // DeviceInfo8266.h's CORIUM_BOOT_RAM
@@ -65,6 +66,7 @@ inline uint8_t lx_boot_ram[0x800];   // DeviceInfo8266.h's CORIUM_BOOT_RAM
 class EspClass : public EspClassBase {
 public:
   uint32_t getChipId() const { return lx_chip_id(); }
+  uint32_t getCpuFreqMHz() const { return lx_cpu_mhz(); }
   void restart() { lx_restart(); }
   String getCoreVersion() { return String("linux"); }
   const char* getSdkVersion() { return "linux"; }

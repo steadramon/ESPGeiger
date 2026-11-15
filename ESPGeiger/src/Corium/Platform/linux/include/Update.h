@@ -16,4 +16,7 @@
   You should have received a copy of the GNU General Public License
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
+#ifndef CORIUM_LINUX_UPDATE_H
+#define CORIUM_LINUX_UPDATE_H
 #include "Updater.h"
+#endif

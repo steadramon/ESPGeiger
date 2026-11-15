@@ -32,6 +32,7 @@ class LinuxClock;
 class LinuxNet;
 LinuxClock& lx_clock();   // clock and link
 LinuxNet& lx_net();
+const char* lx_data_dir();   // --data-dir
 void lx_exit(int code);   // flush, close data dir, no destructors
 
 #endif

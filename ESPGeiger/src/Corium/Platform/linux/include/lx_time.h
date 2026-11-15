@@ -19,7 +19,7 @@
 #ifndef CORIUM_LINUX_TIME_H
 #define CORIUM_LINUX_TIME_H
 
-// forced in front of every file (build.sh): the system headers first, then the call is ours. A function-like macro, so only
+// forced in front of every file (linux.ini)
 // system headers first: <ctime> undefines time, and only time(x) calls change
 #include <time.h>
 #include <sys/time.h>

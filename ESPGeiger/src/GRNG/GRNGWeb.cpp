@@ -28,6 +28,13 @@
 
 static const char PW_CHARS[] PROGMEM = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
+// a process has no tube timing, only the counts it is given
+#ifdef CORIUM_LINUX
+#define GRNG_SOURCE "Mixed from the counter's events and this machine's random source."
+#else
+#define GRNG_SOURCE "Powered by accumulated radiation events."
+#endif
+
 static const char RANDOM_PAGE_BODY[] PROGMEM = R"HTML(
 <style>
 .rg th{text-align:right;color:var(--muted);font-weight:normal;padding:.3em .7em .3em 0}
@@ -39,7 +46,7 @@ static const char RANDOM_PAGE_BODY[] PROGMEM = R"HTML(
 @keyframes rgf{0%{background:var(--accent);color:#fff}100%{background:var(--card);color:inherit}}
 </style>
 <table class=rg id=rg></table>
-<p class=muted>Powered by accumulated radiation events.</p>
+<p class=muted>)HTML" GRNG_SOURCE R"HTML(</p>
 <script src=/rndjs)HTML" CORIUM_CACHE_BUST R"HTML(></script>
 )HTML";
 

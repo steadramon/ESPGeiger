@@ -62,8 +62,8 @@ class File {
 };
 
 struct LittleFSConfig {
-  LittleFSConfig(bool autoFormat = true) : autoFormat_(autoFormat) {}
-  bool autoFormat_;
+  LittleFSConfig(bool autoFormat = true) : autoformat(autoFormat) {}
+  bool autoformat;
 };
 
 // the data dir comes from the main (--data-dir); a failed begin() stays failed, one try is all there is

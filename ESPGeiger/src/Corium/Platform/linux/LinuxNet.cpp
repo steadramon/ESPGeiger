@@ -63,6 +63,78 @@ bool first_running(ifaddrs* all, char* name, size_t cap) {
   return false;
 }
 
+#ifdef __linux__
+// gateway: /proc/net/route is host order hex, octet one is the low byte
+// dns: first IPv4 nameserver, Info page only
+void fill_route_dns(LinuxNet::Link* l) {
+  if (FILE* f = fopen("/proc/net/route", "r")) {
+    char line[160];
+    while (fgets(line, sizeof(line), f)) {
+      char ifn[32];
+      unsigned dest, gw, flags;
+      if (sscanf(line, "%31s %x %x %x", ifn, &dest, &gw, &flags) == 4 && dest == 0 && (flags & 1) && !strcmp(ifn, l->name)) {
+        for (int i = 0; i < 4; i++) l->gw[i] = (uint8_t)(gw >> (8 * i));
+        break;
+      }
+    }
+    fclose(f);
+  }
+  if (FILE* f = fopen("/etc/resolv.conf", "r")) {
+    char line[160];
+    while (fgets(line, sizeof(line), f)) {
+      char a[48];
+      uint8_t b[4];
+      if (sscanf(line, "nameserver %47s", a) == 1 && inet_pton(AF_INET, a, b) == 1) {
+        memcpy(l->dns, b, 4);
+        break;
+      }
+    }
+    fclose(f);
+  }
+}
+#endif
+
+// --bind address, else default route, else first one up
+bool pick_name(ifaddrs* all, const char* bind, char* name, size_t cap) {
+  uint8_t want[4] = {};
+  if (bind && *bind && inet_pton(AF_INET, bind, want) == 1 && (want[0] | want[1] | want[2] | want[3])) return owner_of(all, want, name, cap);
+  bool found = false;
+#ifdef __linux__
+  char route[4096] = {};
+  if (FILE* f = fopen("/proc/net/route", "r")) {
+    const size_t n = fread(route, 1, sizeof(route) - 1, f);
+    route[n] = 0;
+    fclose(f);
+    found = LinuxNet::defaultRoute(route, name, cap);
+  }
+#endif
+  return found || first_running(all, name, cap);
+}
+
+// first IPv4 only
+void fill_link(ifaddrs* all, const char* name, LinuxNet::Link* l) {
+  bool has_ip = false;
+  unsigned flags = 0;
+  for (ifaddrs* a = all; a; a = a->ifa_next) {
+    if (strcmp(a->ifa_name, name) != 0 || !a->ifa_addr) continue;
+    flags = a->ifa_flags;
+    if (a->ifa_addr->sa_family == AF_INET && !has_ip) {
+      memcpy(l->ip, &((sockaddr_in*)a->ifa_addr)->sin_addr, 4);
+      if (a->ifa_netmask) memcpy(l->mask, &((sockaddr_in*)a->ifa_netmask)->sin_addr, 4);
+      has_ip = true;
+    }
+#ifdef __linux__
+    else if (a->ifa_addr->sa_family == AF_PACKET && ((sockaddr_ll*)a->ifa_addr)->sll_halen == 6) memcpy(l->mac, ((sockaddr_ll*)a->ifa_addr)->sll_addr, 6);
+#else
+    else if (a->ifa_addr->sa_family == AF_LINK && ((sockaddr_dl*)a->ifa_addr)->sdl_alen == 6) memcpy(l->mac, LLADDR((sockaddr_dl*)a->ifa_addr), 6);
+#endif
+  }
+  l->up = has_ip && (flags & (IFF_UP | IFF_RUNNING)) == (IFF_UP | IFF_RUNNING);
+#ifdef __linux__
+  if (l->up) fill_route_dns(l);
+#endif
+}
+
 }  // namespace
 
 bool LinuxNet::osRead(void*, const char* bind, Link* out) {
@@ -70,41 +142,9 @@ bool LinuxNet::osRead(void*, const char* bind, Link* out) {
   if (getifaddrs(&all) != 0) return false;
   Link l;
   char name[sizeof(l.name)] = {};
-  uint8_t want[4] = {};
-  const bool specific = bind && *bind && inet_pton(AF_INET, bind, want) == 1 && (want[0] | want[1] | want[2] | want[3]);
-  bool found = false;
-  if (specific) {
-    found = owner_of(all, want, name, sizeof(name));
-  } else {
-#ifdef __linux__
-    char route[4096] = {};
-    if (FILE* f = fopen("/proc/net/route", "r")) {
-      const size_t n = fread(route, 1, sizeof(route) - 1, f);
-      route[n] = 0;
-      fclose(f);
-      found = LinuxNet::defaultRoute(route, name, sizeof(name));
-    }
-#endif
-    if (!found) found = first_running(all, name, sizeof(name));
-  }
-  if (found) {
+  if (pick_name(all, bind, name, sizeof(name))) {
     snprintf(l.name, sizeof(l.name), "%s", name);
-    bool has_ip = false;
-    unsigned flags = 0;
-    for (ifaddrs* a = all; a; a = a->ifa_next) {
-      if (strcmp(a->ifa_name, name) != 0 || !a->ifa_addr) continue;
-      flags = a->ifa_flags;
-      if (a->ifa_addr->sa_family == AF_INET && !has_ip) {
-        memcpy(l.ip, &((sockaddr_in*)a->ifa_addr)->sin_addr, 4);
-        has_ip = true;
-      }
-#ifdef __linux__
-      else if (a->ifa_addr->sa_family == AF_PACKET && ((sockaddr_ll*)a->ifa_addr)->sll_halen == 6) memcpy(l.mac, ((sockaddr_ll*)a->ifa_addr)->sll_addr, 6);
-#else
-      else if (a->ifa_addr->sa_family == AF_LINK && ((sockaddr_dl*)a->ifa_addr)->sdl_alen == 6) memcpy(l.mac, LLADDR((sockaddr_dl*)a->ifa_addr), 6);
-#endif
-    }
-    l.up = has_ip && (flags & (IFF_UP | IFF_RUNNING)) == (IFF_UP | IFF_RUNNING);
+    fill_link(all, name, &l);
   }
   freeifaddrs(all);
   *out = l;
