@@ -32,12 +32,14 @@
 #define GEIGER_FLAG_SERIAL  0x02
 #define GEIGER_FLAG_INTPWM  0x04   // modifier on PULSE
 #define GEIGER_FLAG_UDPRX   0x08
-// bits 4-6 reserved
+#define GEIGER_FLAG_GPIO    0x10   // modifier on PULSE: a Linux gpiochip line, edges counted in the loop with the kernel's stamps
+// bits 5-6 reserved
 #define GEIGER_FLAG_TEST    0x80
 
 #define GEIGER_TYPE_PULSE         (GEIGER_FLAG_PULSE)
 #define GEIGER_TYPE_SERIAL        (GEIGER_FLAG_SERIAL)
 #define GEIGER_TYPE_UDPRX         (GEIGER_FLAG_UDPRX)
+#define GEIGER_TYPE_GPIO          (GEIGER_FLAG_GPIO | GEIGER_FLAG_PULSE)
 #define GEIGER_TYPE_TEST          (GEIGER_FLAG_TEST)
 #define GEIGER_TYPE_TESTPULSE     (GEIGER_FLAG_TEST | GEIGER_FLAG_PULSE)
 #define GEIGER_TYPE_TESTSERIAL    (GEIGER_FLAG_TEST | GEIGER_FLAG_SERIAL)
@@ -46,6 +48,7 @@
 #define GEIGER_IS_PULSE(t)   ((t) & GEIGER_FLAG_PULSE)
 #define GEIGER_IS_SERIAL(t)  ((t) & GEIGER_FLAG_SERIAL)
 #define GEIGER_IS_UDPRX(t)   ((t) & GEIGER_FLAG_UDPRX)
+#define GEIGER_IS_GPIO(t)    ((t) & GEIGER_FLAG_GPIO)
 #define GEIGER_IS_TEST(t)    ((t) & GEIGER_FLAG_TEST)
 #define GEIGER_HAS_INTPWM(t) ((t) & GEIGER_FLAG_INTPWM)
 
@@ -75,8 +78,8 @@
 #define PCNT_SELECTABLE
 #endif
 
-// Real pulse builds count in the ISR. Test pulses count in loop() and pcnt is polled
-#if GEIGER_IS_PULSE(GEIGER_TYPE) && !GEIGER_IS_TEST(GEIGER_TYPE) && !defined(USE_PCNT)
+// Real pulse builds count in the ISR. Test pulses, pcnt and gpiochip events: loop()
+#if GEIGER_IS_PULSE(GEIGER_TYPE) && !GEIGER_IS_TEST(GEIGER_TYPE) && !GEIGER_IS_GPIO(GEIGER_TYPE) && !defined(USE_PCNT)
 #define GEIGER_COUNTS_IN_ISR
 #endif
 
@@ -84,6 +87,16 @@
 #if GEIGER_TYPE == GEIGER_TYPE_TEST && !defined(RXPIN_BLOCKED)
   #define RXPIN_BLOCKED
   #define RXPIN_UNUSED
+#endif
+
+// the line is the rx pin row, no click pin
+#if GEIGER_IS_GPIO(GEIGER_TYPE)
+  #ifndef GEIGER_RXPIN
+    #define GEIGER_RXPIN -1
+  #endif
+  #ifndef TXPIN_BLOCKED
+    #define TXPIN_BLOCKED
+  #endif
 #endif
 
 // no tube, no click pin

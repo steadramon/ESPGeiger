@@ -82,9 +82,13 @@ void corium::AppHooks::statusRows(EGHttpResponse& res) {
 }
 
 static const char* geiger_type_name() {
+#if GEIGER_IS_GPIO(GEIGER_TYPE)
+  return PSTR("gpio");
+#else
   if (GEIGER_IS_PULSE(GEIGER_TYPE))  return PSTR("pulse");
   if (GEIGER_IS_SERIAL(GEIGER_TYPE)) return PSTR("serial");
   return PSTR("none");
+#endif
 }
 
 void corium::AppHooks::aboutJson(EGJson& j) {

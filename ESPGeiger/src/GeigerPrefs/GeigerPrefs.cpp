@@ -50,12 +50,18 @@ CORIUM_PSTR(IN_P_URCH, UDPRX_CHIPID_PAT);
 // Lives in UdpRx.cpp, keeps WiFiUDP.h out of here
 extern "C" void udprx_notify_prefs_saved();
 #endif
+#if GEIGER_IS_GPIO(GEIGER_TYPE)
+#include "Corium/Platform/linux/LinuxGpio.h"
+#endif
 
 CORIUM_PSTR(K_LIFE_EN,        "life_en");
 CORIUM_PSTR(K_RX_PIN,         "rx_pin");
 CORIUM_PSTR(K_TX_PIN,         "tx_pin");
 CORIUM_PSTR(K_PCNT_FILTER,    "pcnt_filter");
 CORIUM_PSTR(K_PCNT_PULL,      "pcnt_pull");
+CORIUM_PSTR(K_GPIO_CHIP,      "gpio_chip");
+CORIUM_PSTR(K_GPIO_EDGE,      "gpio_edge");
+CORIUM_PSTR(K_GPIO_PULL,      "gpio_pull");
 CORIUM_PSTR(K_COUNT_MODE,     "count_mode");
 CORIUM_PSTR(K_COUNT_KEPT,     "count_kept");
 CORIUM_PSTR(K_DEBOUNCE,       "debounce");
@@ -116,7 +122,20 @@ CORIUM_REGISTER_MODULE(counterprefs)
 CORIUM_PSTR(IN_L_STY, "Serial type");
 CORIUM_PSTR(IN_L_CPW, "CPM window (CPM-only counters)");
 CORIUM_PSTR(IN_H_CPW, "Window (s). Lower = responsive, higher = smooth");
+#if GEIGER_IS_GPIO(GEIGER_TYPE)
+CORIUM_PSTR(IN_L_RXP, "GPIO line");
+CORIUM_PSTR(IN_H_RXP, "Number on the chip below, a Pi's BCM number. -1 = off");
+CORIUM_PSTR(IN_L_GCH, "GPIO chip");
+CORIUM_PSTR(IN_H_GCH, "Blank = the board's own. A number (4), gpiochip4, a /dev path, or part of its label");
+CORIUM_PSTR(IN_L_GED, "GPIO edge");
+CORIUM_PSTR(IN_O_GED, "Falling|Rising|Both");
+CORIUM_PSTR(IN_H_GED, "Falling like the chips. Both counts every pulse twice");
+CORIUM_PSTR(IN_L_GPL, "GPIO pull");
+CORIUM_PSTR(IN_O_GPL, "As the board has it|Pull-up|Pull-down");
+#else
 CORIUM_PSTR(IN_L_RXP, "RX pin");
+#define IN_H_RXP nullptr
+#endif
 CORIUM_PSTR(IN_L_TXP, "TX pin");
 CORIUM_PSTR(IN_L_PCF, "PCNT filter");
 CORIUM_PSTR(IN_H_PCF, "Hardware mode. Ignores pulses under N x 12.5 ns (200 = 2.5 us), 0 = off");
@@ -210,7 +229,12 @@ static const corium::Pref COUNTER_PREF_ITEMS[] PROGMEM = {
 #endif
   // Pins
 #ifdef PREF_RX_PIN
-  {K_RX_PIN,          IN_L_RXP, nullptr, STR(GEIGER_RXPIN), nullptr, -1, MAX_GPIO_PIN, 0, corium::P_INT, corium::P_REBOOT | corium::P_PIN | corium::P_PIN_IRQ},
+  {K_RX_PIN,          IN_L_RXP, IN_H_RXP, STR(GEIGER_RXPIN), nullptr, -1, MAX_GPIO_PIN, 0, corium::P_INT, corium::P_REBOOT | corium::P_PIN | corium::P_PIN_IRQ},
+#endif
+#if GEIGER_IS_GPIO(GEIGER_TYPE)
+  {K_GPIO_CHIP,       IN_L_GCH, IN_H_GCH, "", nullptr, 0, 0, sizeof(LinuxGpioCfg::chip) - 1, corium::P_STRING, corium::P_ADVANCED | corium::P_REBOOT},
+  {K_GPIO_EDGE,       IN_L_GED, IN_H_GED, "0", IN_O_GED, 0, 2, 0, corium::P_ENUM, corium::P_ADVANCED | corium::P_REBOOT},
+  {K_GPIO_PULL,       IN_L_GPL, nullptr,  "0", IN_O_GPL, 0, 2, 0, corium::P_ENUM, corium::P_ADVANCED | corium::P_REBOOT},
 #endif
 #ifdef PREF_TX_PIN
   {K_TX_PIN,          IN_L_TXP, nullptr, STR(GEIGER_TXPIN), nullptr, -1, MAX_GPIO_PIN, 0, corium::P_INT, corium::P_ADVANCED | corium::P_REBOOT | corium::P_PIN_OUT},
@@ -275,6 +299,29 @@ static const corium::PrefShow COUNTER_SHOW[] PROGMEM = {
 const corium::PrefShow* CounterPrefs::prefsShow() { return COUNTER_SHOW; }
 #endif
 
+#if GEIGER_IS_GPIO(GEIGER_TYPE)
+// --geiger-gpio options fill the rows while no line is set, then the rows rule. Input reads the program's struct,
+// filled from the rows here, boot only
+static void gpio_rows() {
+  LinuxGpioCfg& c = lx_gpio_cfg();
+  if (c.line >= 0 && corium::Prefs::getInt("counter", K_RX_PIN) < 0) {
+    char n[12];
+    bool ok = true;
+    snprintf(n, sizeof(n), "%d", c.line);
+    ok = corium::Prefs::put("counter", K_RX_PIN, n) && ok;
+    ok = corium::Prefs::put("counter", K_GPIO_CHIP, c.chip) && ok;
+    snprintf(n, sizeof(n), "%d", (int)c.edge);
+    ok = corium::Prefs::put("counter", K_GPIO_EDGE, n) && ok;
+    snprintf(n, sizeof(n), "%d", (int)c.bias);
+    ok = corium::Prefs::put("counter", K_GPIO_PULL, n) && ok;
+    if (!ok || !corium::Prefs::commit(false)) corium::Log::console(PSTR("Counter: the GPIO options were not kept (%s)"), corium::Prefs::refused() ? corium::Prefs::refused() : PSTR("write failed"));
+  }
+  snprintf(c.chip, sizeof(c.chip), "%s", corium::Prefs::getString("counter", K_GPIO_CHIP));
+  c.edge = (LinuxGpio::Edge)corium::Prefs::getUInt("counter", K_GPIO_EDGE);
+  c.bias = (LinuxGpio::Bias)corium::Prefs::getUInt("counter", K_GPIO_PULL);
+}
+#endif
+
 // Pins and count mode are only read at boot, the isr and port keep what they started with
 #if defined(PREF_RX_PIN) || defined(PCNT_SELECTABLE) || defined(PREF_TX_PIN)
 static void boot_pins() {
@@ -283,6 +330,9 @@ static void boot_pins() {
   s_set = true;
 #ifdef PCNT_SELECTABLE
   gcounter.input()->use_pcnt(corium::Prefs::getUInt("counter", K_COUNT_MODE) == 0);
+#endif
+#if GEIGER_IS_GPIO(GEIGER_TYPE)
+  gpio_rows();
 #endif
 #ifdef PREF_RX_PIN
   gcounter.set_rx_pin((int)corium::Prefs::getInt("counter", K_RX_PIN));

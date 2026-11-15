@@ -91,6 +91,9 @@ On the **Input** tab. Some settings only appear on specific builds. Pin, Count w
 | γ Gamma | `counter.tube_gamma` | Boolean | `0` off | not test builds | The tube detects gamma radiation. Informational. |
 | Serial type | `counter.serial_type` | `1` GC10, `2` GC10Next, `3` MightyOhm, `4` ESPGeiger, `5` Template | `1` GC10 | serial builds | Serial counter protocol, see [Serial Counters](/hardware/serial). Reboot required. |
 | RX pin | `counter.rx_pin` | Int -1 to max GPIO | varies by build | boards without fixed pins | Geiger counter input pin. Reboot required. |
+| GPIO chip | `counter.gpio_chip` | String (47) | (empty) | Linux build only | Blank = the board's own. A number (4), gpiochip4, a /dev path, or part of its label. Reboot required. |
+| GPIO edge | `counter.gpio_edge` | `0` Falling, `1` Rising, `2` Both | `0` Falling | Linux build only | Falling like the chips. Both counts every pulse twice. Reboot required. |
+| GPIO pull | `counter.gpio_pull` | `0` As the board has it, `1` Pull-up, `2` Pull-down | `0` As the board has it | Linux build only | Pull on the line. Reboot required. |
 | TX pin | `counter.tx_pin` | Int -1 to max GPIO | varies by build | builds with a TX pin | Transmit pin. Reboot required. |
 | Dose ratio | `counter.ratio` | Float 1-100000 | `151.0` | all | CPM to uSv/h conversion factor |
 | Warning CPM | `counter.warn` | Int 0-9999 | `50` | all | CPM threshold for warning state |

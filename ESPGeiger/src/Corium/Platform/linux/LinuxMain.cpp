@@ -29,6 +29,7 @@
 #include "Corium/System/FastMillis.h"
 #include "Corium/System/Uptime.h"
 #include "LinuxClock.h"
+#include "LinuxGpio.h"
 #include "LinuxMain.h"
 #include "LinuxNet.h"
 #include "LinuxSerial.h"
@@ -75,6 +76,7 @@ std::string g_data = "/var/lib/espgeiger";
 std::string g_bind = "127.0.0.1";
 uint16_t g_port = 8080;
 const char* g_tty = nullptr;
+LinuxGpioCfg g_gpio;            // --geiger-gpio and options
 uint32_t g_baud = 0;            // 0 = the type's own
 bool g_quiet = false;
 
@@ -179,6 +181,7 @@ bool arg_u(const char* s, uint32_t max, uint32_t* out) {
 }  // namespace
 
 const char* lx_data_dir() { return g_data.c_str(); }
+LinuxGpioCfg& lx_gpio_cfg() { return g_gpio; }
 
 // ---- what the shims call ----
 
@@ -335,7 +338,7 @@ bool lx_gser_begin(uint32_t baud, int config) {
 }
 void lx_gser_end() { g_ser.end(); }
 
-// usage: espgeiger_linux --data-dir DIR [--bind ADDR] [--port N] [--geiger-tty PATH] [--geiger-baud N] [--quiet]
+// usage: espgeiger_linux --data-dir DIR [--bind ADDR] [--port N] [--geiger-tty PATH] [--geiger-baud N] [--geiger-gpio LINE ...] [--quiet]
 int main(int argc, char** argv) {
   lx_hooks(g_hooks);
   for (int i = 1; i < argc; i++) {
@@ -346,10 +349,20 @@ int main(int argc, char** argv) {
     else if (!strcmp(argv[i], "--port") && more && arg_u(argv[i + 1], 65535, &v)) { g_port = (uint16_t)v; i++; }
     else if (!strcmp(argv[i], "--geiger-tty") && more) g_tty = argv[++i];
     else if (!strcmp(argv[i], "--geiger-baud") && more && arg_u(argv[i + 1], 4000000, &v)) { g_baud = v; i++; }
+    else if (!strcmp(argv[i], "--geiger-gpio") && more && arg_u(argv[i + 1], 1023, &v)) { g_gpio.line = (int)v; i++; }
+    else if (!strcmp(argv[i], "--gpio-chip") && more && strlen(argv[i + 1]) < sizeof(g_gpio.chip)) strcpy(g_gpio.chip, argv[++i]);
+    else if (!strcmp(argv[i], "--gpio-edge") && more && (!strcmp(argv[i + 1], "fall") || !strcmp(argv[i + 1], "rise") || !strcmp(argv[i + 1], "both"))) {
+      g_gpio.edge = !strcmp(argv[i + 1], "fall") ? LinuxGpio::FALL : !strcmp(argv[i + 1], "rise") ? LinuxGpio::RISE : LinuxGpio::BOTH;
+      i++;
+    }
+    else if (!strcmp(argv[i], "--gpio-pull") && more && (!strcmp(argv[i + 1], "up") || !strcmp(argv[i + 1], "down") || !strcmp(argv[i + 1], "none"))) {
+      g_gpio.bias = !strcmp(argv[i + 1], "up") ? LinuxGpio::UP : !strcmp(argv[i + 1], "down") ? LinuxGpio::DOWN : LinuxGpio::AS_IS;
+      i++;
+    }
     else if (!strcmp(argv[i], "--quiet")) g_quiet = true;
     else if (g_hooks.option && g_hooks.option(argc, argv, &i)) continue;
     else {
-      printf("usage: %s --data-dir DIR [--bind ADDR] [--port N] [--geiger-tty PATH] [--geiger-baud N] [--quiet]\n", argv[0]);
+      printf("usage: %s --data-dir DIR [--bind ADDR] [--port N] [--geiger-tty PATH] [--geiger-baud N] [--geiger-gpio LINE [--gpio-chip CHIP] [--gpio-edge fall|rise|both] [--gpio-pull up|down|none]] [--quiet]\n", argv[0]);
       return 2;
     }
   }

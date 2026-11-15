@@ -31,6 +31,9 @@ using InputType = GeigerSerial;
 #elif GEIGER_TYPE == GEIGER_TYPE_UDPRX
 #include "GeigerInput/Type/UdpRx.h"
 using InputType = GeigerUdpRx;
+#elif GEIGER_TYPE == GEIGER_TYPE_GPIO
+#include "GeigerInput/Type/Gpio.h"
+using InputType = GeigerGpio;
 #elif GEIGER_TYPE == GEIGER_TYPE_TEST
 #include "GeigerInput/Type/Test.h"
 using InputType = GeigerTest;
@@ -44,7 +47,7 @@ using InputType = GeigerTestSerial;
 #include "GeigerInput/Type/TestPulseInt.h"
 using InputType = GeigerTestPulseInt;
 #else
-#error "GEIGER_TYPE: pulse, serial, udprx, test, testpulse, testserial or testpulseint"
+#error "GEIGER_TYPE: pulse, serial, udprx, gpio, test, testpulse, testserial or testpulseint"
 #endif
 
 // flags that only mean something on some types

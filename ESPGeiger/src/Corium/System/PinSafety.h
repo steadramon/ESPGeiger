@@ -37,6 +37,8 @@
     #define MAX_GPIO_PIN 39
   #elif defined(ESP8266)
     #define MAX_GPIO_PIN 16
+  #elif defined(CORIUM_LINUX)
+    #define MAX_GPIO_PIN 1023   // a line of any gpiochip: a Pi's has 54, an expander more
   #else
     #define MAX_GPIO_PIN 39
   #endif
