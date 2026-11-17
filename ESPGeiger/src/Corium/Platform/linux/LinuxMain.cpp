@@ -34,7 +34,6 @@
 #include "LinuxNet.h"
 #include "LinuxSerial.h"
 #include "LinuxTcp.h"
-#include "Counter/Counter.h"
 #include <ctype.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -124,12 +123,14 @@ void clock_tick() {
   was = ok;
 }
 
+bool g_pump_hot = false;   // service() saw events, keep the next wait short
+
 void service() {
   static bool in = false;
   if (in) return;
   in = true;
   const uint64_t want = g_clk0 + (uint64_t)(mono_us() - (int64_t)g_t0);
-  if (want > eg_clock_ref()) eg_clock_ref() = want;   // delay() may have run it ahead
+  if (want > eg_clock_ref()) eg_clock_ref() = want;   // a test may have run it ahead
   const uint64_t ms_now = eg_clock_ref() / 1000;
   while (g_ms_done < ms_now) {
     g_ms_done++;
@@ -139,8 +140,11 @@ void service() {
       if (Ticker::s_cb) Ticker::s_cb();
       if (g_hooks.second) g_hooks.second();
       clock_tick();
-      if (!g_quiet && g_s_done % 60 == 0)
-        printf("linux: up %lus  cpm %d  usv/h %.3f\n", (unsigned long)corium::Uptime::seconds(), gcounter.get_cpm(), gcounter.get_usv());
+      if (!g_quiet && g_s_done % 60 == 0) {
+        char counts[48];
+        lx_app_counts(counts, sizeof(counts));
+        printf("linux: up %lus  %s\n", (unsigned long)corium::Uptime::seconds(), counts);
+      }
     }
   }
   g_ser.service();
@@ -149,6 +153,12 @@ void service() {
   if (g_ser.fd() != watched) {
     watched = g_ser.fd();
     LinuxTcp::get().watch(watched);
+  }
+  // once a ms, so a send waiting for room sees acks and resets
+  static uint32_t last_pump = 0;
+  if ((uint32_t)ms_now != last_pump) {
+    last_pump = (uint32_t)ms_now;
+    if (LinuxTcp::get().pump(0)) g_pump_hot = true;
   }
   in = false;
 }
@@ -162,12 +172,14 @@ void idle() {
   int wait = 2;
   if (corium::reached(now, hot_until)) {
     uint32_t due = corium::Registry::msUntilDue(now);
-    const uint32_t in = gcounter.msUntilLoop(now);   // the input's own deadline: a poll, a reply timeout
+    const uint32_t in = lx_app_due(now);   // input's deadline
     if (in < due) due = in;
     wait = due >= IDLE_MAX_MS ? (int)IDLE_MAX_MS : due ? (int)due : 1;
   }
-  if (LinuxTcp::get().pump(wait)) hot_until = now + HOT_MS;
-  if (LinuxTcp::get().takeWatch()) GeigerInput::post();   // the tty or a datagram has data: the input's pass runs now, not at its poll time
+  const bool events = LinuxTcp::get().pump(wait);
+  if (events || g_pump_hot) hot_until = now + HOT_MS;
+  g_pump_hot = false;
+  if (LinuxTcp::get().takeWatch()) lx_app_wake();   // input pass now, not at its poll time
 }
 
 bool arg_u(const char* s, uint32_t max, uint32_t* out) {
@@ -194,6 +206,10 @@ void lx_exit(int code) {
 }
 
 void __attribute__((weak)) lx_hooks(LinuxHooks&) {}
+uint32_t __attribute__((weak)) lx_app_due(uint32_t) { return UINT32_MAX; }
+void __attribute__((weak)) lx_app_wake() {}
+void __attribute__((weak)) lx_app_woke() {}
+void __attribute__((weak)) lx_app_counts(char* b, size_t) { b[0] = 0; }
 LinuxClock& lx_clock() { return g_clock; }
 LinuxNet& lx_net() { return g_net; }
 
@@ -211,6 +227,17 @@ uint64_t lx_clock_sync() {
     if (want > eg_clock_ref()) eg_clock_ref() = want;
   }
   return eg_clock_ref();
+}
+
+void lx_delay(uint32_t ms) {
+  const int64_t end = mono_us() + (int64_t)ms * 1000;
+  for (;;) {
+    yield();
+    lx_clock_sync();
+    const int64_t left = end - mono_us();
+    if (left <= 0) return;
+    usleep(left < 1000 ? (useconds_t)left : 1000);
+  }
 }
 
 uint32_t lx_random32() {
@@ -338,56 +365,124 @@ bool lx_gser_begin(uint32_t baud, int config) {
 }
 void lx_gser_end() { g_ser.end(); }
 
-// usage: espgeiger_linux --data-dir DIR [--bind ADDR] [--port N] [--geiger-tty PATH] [--geiger-baud N] [--geiger-gpio LINE ...] [--quiet]
-int main(int argc, char** argv) {
-  lx_hooks(g_hooks);
-  for (int i = 1; i < argc; i++) {
-    const bool more = i + 1 < argc;
-    uint32_t v;
-    if (!strcmp(argv[i], "--data-dir") && more) g_data = argv[++i];
-    else if (!strcmp(argv[i], "--bind") && more) g_bind = argv[++i];
-    else if (!strcmp(argv[i], "--port") && more && arg_u(argv[i + 1], 65535, &v)) { g_port = (uint16_t)v; i++; }
-    else if (!strcmp(argv[i], "--geiger-tty") && more) g_tty = argv[++i];
-    else if (!strcmp(argv[i], "--geiger-baud") && more && arg_u(argv[i + 1], 4000000, &v)) { g_baud = v; i++; }
-    else if (!strcmp(argv[i], "--geiger-gpio") && more && arg_u(argv[i + 1], 1023, &v)) { g_gpio.line = (int)v; i++; }
-    else if (!strcmp(argv[i], "--gpio-chip") && more && strlen(argv[i + 1]) < sizeof(g_gpio.chip)) strcpy(g_gpio.chip, argv[++i]);
-    else if (!strcmp(argv[i], "--gpio-edge") && more && (!strcmp(argv[i + 1], "fall") || !strcmp(argv[i + 1], "rise") || !strcmp(argv[i + 1], "both"))) {
-      g_gpio.edge = !strcmp(argv[i + 1], "fall") ? LinuxGpio::FALL : !strcmp(argv[i + 1], "rise") ? LinuxGpio::RISE : LinuxGpio::BOTH;
-      i++;
-    }
-    else if (!strcmp(argv[i], "--gpio-pull") && more && (!strcmp(argv[i + 1], "up") || !strcmp(argv[i + 1], "down") || !strcmp(argv[i + 1], "none"))) {
-      g_gpio.bias = !strcmp(argv[i + 1], "up") ? LinuxGpio::UP : !strcmp(argv[i + 1], "down") ? LinuxGpio::DOWN : LinuxGpio::AS_IS;
-      i++;
-    }
-    else if (!strcmp(argv[i], "--quiet")) g_quiet = true;
-    else if (g_hooks.option && g_hooks.option(argc, argv, &i)) continue;
-    else {
-      printf("usage: %s --data-dir DIR [--bind ADDR] [--port N] [--geiger-tty PATH] [--geiger-baud N] [--geiger-gpio LINE [--gpio-chip CHIP] [--gpio-edge fall|rise|both] [--gpio-pull up|down|none]] [--quiet]\n", argv[0]);
-      return 2;
-    }
-  }
-  setvbuf(stdout, nullptr, _IOLBF, 0);
-  signal(SIGPIPE, SIG_IGN);
+namespace {
 
-  // the sockets: where they listen, which port the app's 80 is
+bool take_edge(const char* v) {
+  if (!strcmp(v, "fall")) g_gpio.edge = LinuxGpio::FALL;
+  else if (!strcmp(v, "rise")) g_gpio.edge = LinuxGpio::RISE;
+  else if (!strcmp(v, "both")) g_gpio.edge = LinuxGpio::BOTH;
+  else return false;
+  return true;
+}
+
+bool take_pull(const char* v) {
+  if (!strcmp(v, "up")) g_gpio.bias = LinuxGpio::UP;
+  else if (!strcmp(v, "down")) g_gpio.bias = LinuxGpio::DOWN;
+  else if (!strcmp(v, "none")) g_gpio.bias = LinuxGpio::AS_IS;
+  else return false;
+  return true;
+}
+
+// gpio options
+bool take_gpio(const char* o, const char* v) {
+  uint32_t n;
+  if (!strcmp(o, "--geiger-gpio")) {
+    if (!arg_u(v, 1023, &n)) return false;
+    g_gpio.line = (int)n;
+  } else if (!strcmp(o, "--gpio-chip")) {
+    if (strlen(v) >= sizeof(g_gpio.chip)) return false;
+    snprintf(g_gpio.chip, sizeof(g_gpio.chip), "%s", v);
+  } else if (!strcmp(o, "--gpio-edge")) {
+    return take_edge(v);
+  } else if (!strcmp(o, "--gpio-pull")) {
+    return take_pull(v);
+  } else {
+    return false;
+  }
+  return true;
+}
+
+// false: unknown option or bad value
+bool take_value(const char* o, const char* v) {
+  uint32_t n;
+  if (!strcmp(o, "--data-dir")) g_data = v;
+  else if (!strcmp(o, "--bind")) g_bind = v;
+  else if (!strcmp(o, "--geiger-tty")) g_tty = v;
+  else if (!strcmp(o, "--port")) {
+    if (!arg_u(v, 65535, &n)) return false;
+    g_port = (uint16_t)n;
+  } else if (!strcmp(o, "--geiger-baud")) {
+    if (!arg_u(v, 4000000, &n)) return false;
+    g_baud = n;
+  } else {
+    return take_gpio(o, v);
+  }
+  return true;
+}
+
+bool usage(const char* me) {
+  printf("usage: %s --data-dir DIR [--bind ADDR] [--port N] [--geiger-tty PATH] [--geiger-baud N] [--geiger-gpio LINE [--gpio-chip CHIP] [--gpio-edge fall|rise|both] [--gpio-pull up|down|none]] [--quiet]\n", me);
+  return false;
+}
+
+bool read_args(int argc, char** argv) {
+  for (int i = 1; i < argc; i++) {
+    if (i + 1 < argc && take_value(argv[i], argv[i + 1])) i++;
+    else if (!strcmp(argv[i], "--quiet")) g_quiet = true;
+    else if (!g_hooks.option || !g_hooks.option(argc, argv, &i)) return usage(argv[0]);
+  }
+  return true;
+}
+
+// backends: paths, bind, log
+void set_backends() {
   LinuxTcp::get().hooks(nullptr, log_cb);
   LinuxTcp::Cfg tc;
   tc.bind = g_bind.c_str();
-  tc.web_port = g_port;
+  tc.web_port = g_port;   // app's port 80
   // server wants the headers in its first read: 8266 segment size
   tc.rx_seg = 536;
   LinuxTcp::get().cfg(tc);
-
-  // the files
   LittleFS.fs.hooks(nullptr, log_cb);
   LittleFS.root = g_data.c_str();
-
-  // the clock
   g_clock.hooks(nullptr, log_cb);
-
-  // the geiger's line
   g_ser.hooks(nullptr, log_cb, room_cb, push_cb);
   if (g_tty) g_ser.path(g_tty);
+}
+
+// network state is the OS's
+void read_link() {
+  g_net.hooks(nullptr, log_cb);
+  g_net.bind(g_bind.c_str());
+  const LinuxNet::Link& nl = g_net.link();
+  corium::Wifi::connected = nl.up;
+  corium::Wifi::local_ip = IPAddress(nl.ip[0], nl.ip[1], nl.ip[2], nl.ip[3]);
+  strlcpy(corium::Wifi::ssid, nl.name, sizeof(corium::Wifi::ssid));
+  const uint32_t id = lx_chip_id();
+  WiFi.mac_[3] = (uint8_t)(id >> 16);
+  WiFi.mac_[4] = (uint8_t)(id >> 8);
+  WiFi.mac_[5] = (uint8_t)id;
+}
+
+// port taken is a failed start, the supervisor must see it
+bool listening() {
+  if (g_s_done <= g_clk0 / 1000000 + 3) return false;
+  if (LinuxTcp::get().stats().listeners == 0) {
+    printf("linux: nothing is listening on %s:%u, exit 4\n", g_bind.c_str(), g_port);
+    lx_exit(4);
+  }
+  return true;
+}
+
+}  // namespace
+
+// usage: espgeiger_linux --data-dir DIR [--bind ADDR] [--port N] [--geiger-tty PATH] [--geiger-baud N] [--geiger-gpio LINE ...] [--quiet]
+int main(int argc, char** argv) {
+  lx_hooks(g_hooks);
+  if (!read_args(argc, argv)) return 2;
+  setvbuf(stdout, nullptr, _IOLBF, 0);
+  signal(SIGPIPE, SIG_IGN);
+  set_backends();
 
   if (g_hooks.start) g_hooks.start();   // test builds
   g_t0 = (uint64_t)mono_us();
@@ -402,32 +497,17 @@ int main(int argc, char** argv) {
   sigaction(SIGTERM, &sa, nullptr);
   sigaction(SIGINT, &sa, nullptr);
 
-  // network state is the OS's
-  g_net.hooks(nullptr, log_cb);
-  g_net.bind(g_bind.c_str());
-  { const LinuxNet::Link& nl = g_net.link();
-    corium::Wifi::connected = nl.up;
-    corium::Wifi::local_ip = IPAddress(nl.ip[0], nl.ip[1], nl.ip[2], nl.ip[3]);
-    strlcpy(corium::Wifi::ssid, nl.name, sizeof(corium::Wifi::ssid));
-    const uint32_t id = lx_chip_id(); WiFi.mac_[3] = (uint8_t)(id >> 16); WiFi.mac_[4] = (uint8_t)(id >> 8); WiFi.mac_[5] = (uint8_t)id; }
-
-  bool listened = false;
+  read_link();
   setup();
   if (corium::Wifi::connected) corium::Wifi::connectedAtMs = corium::fastMillis() ? corium::fastMillis() : 1;
 
+  bool listened = false;
   while (!g_stop) {
     service();
     loop();
-    GeigerInput::take();   // the pass the post asked for has run
+    lx_app_woke();
     idle();
-    // port taken is a failed start, the supervisor must see it
-    if (!listened && g_s_done > g_clk0 / 1000000 + 3) {
-      if (LinuxTcp::get().stats().listeners == 0) {
-        printf("linux: nothing is listening on %s:%u, exit 4\n", g_bind.c_str(), g_port);
-        lx_exit(4);
-      }
-      listened = true;
-    }
+    if (!listened) listened = listening();
   }
   printf("linux: stopping\n");
   lx_exit(0);

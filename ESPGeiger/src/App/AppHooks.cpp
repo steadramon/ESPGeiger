@@ -134,3 +134,13 @@ void corium::AppHooks::metrics(EGHttpResponse& res, const char* cid) {
     PSTR("geiger_pulse_interval_seconds_count{chipid=\"%s\"} %lu\n"),
     cid, (unsigned long)cumul);
 }
+
+#ifdef CORIUM_LINUX
+#include "Corium/Platform/linux/LinuxMain.h"
+
+// the Linux program's loop asks the geiger input
+uint32_t lx_app_due(uint32_t now) { return gcounter.msUntilLoop(now); }
+void lx_app_wake() { GeigerInput::post(); }
+void lx_app_woke() { GeigerInput::take(); }
+void lx_app_counts(char* b, size_t n) { snprintf(b, n, "cpm %d  usv/h %.3f", gcounter.get_cpm(), gcounter.get_usv()); }
+#endif

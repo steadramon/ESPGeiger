@@ -75,7 +75,7 @@ class Poller {
   public:
     struct Ev { uint64_t id; int ev; };
     ~Poller() { if (_fd >= 0) ::close(_fd); }
-    bool open() { _fd = epoll_create1(EPOLL_CLOEXEC); return _fd >= 0; }
+    [[nodiscard]] bool open() { _fd = epoll_create1(EPOLL_CLOEXEC); return _fd >= 0; }
     bool add(int fd, uint64_t id, int want) { return ctl(EPOLL_CTL_ADD, fd, id, want); }
     bool mod(int fd, uint64_t id, int want) { return ctl(EPOLL_CTL_MOD, fd, id, want); }
     void del(int fd) { epoll_ctl(_fd, EPOLL_CTL_DEL, fd, nullptr); }
@@ -111,7 +111,7 @@ class Poller {
 class Poller {
   public:
     struct Ev { uint64_t id; int ev; };
-    bool open() { return true; }
+    [[nodiscard]] bool open() { return true; }
     bool add(int fd, uint64_t id, int want) { _m[fd] = {id, want}; return true; }
     bool mod(int fd, uint64_t id, int want) { _m[fd] = {id, want}; return true; }
     void del(int fd) { _m.erase(fd); }
@@ -168,7 +168,6 @@ struct Sock : Node {
   bool fin = false;       // the peer's FIN is read
   bool full = false;      // the kernel would not take more: no room till an ack
   bool tracked = false;   // in the ack list
-  int err = 0;            // a send failed, the pump ends it
   uint32_t written = 0;
   uint32_t acked = 0;
   uint32_t held = 0;      // read from the kernel, window not reopened yet
@@ -337,7 +336,6 @@ struct LinuxTcpImpl {
   std::unordered_map<uint64_t, Sock*> socks;
   std::unordered_map<uint64_t, Listener*> lis;
   std::vector<uint64_t> ackq;    // sockets with data the peer has not acked
-  std::vector<uint64_t> failq;   // sockets a send failed on
   std::vector<uint8_t> scratch;
   uint64_t next_id = 1;
   uint32_t ack_ms = 1;
@@ -627,8 +625,8 @@ struct LinuxTcpImpl {
         cache(s);
         return 0;
       }
-      s->err = errno;
-      failq.push_back(s->id);
+      // let go here, not by event: a send loop reading 0 as no room would spin
+      fail(c, map_err(errno));
       return 0;
     }
     if ((size_t)w < n) {   // partial: full till acked
@@ -998,15 +996,6 @@ struct LinuxTcpImpl {
     ack_ms = moved ? 1 : (ack_ms * 2 < cfg().ack_max_ms ? ack_ms * 2 : cfg().ack_max_ms);
   }
 
-  void fails() {
-    std::vector<uint64_t> q;
-    q.swap(failq);
-    for (uint64_t id : q) {
-      auto it = socks.find(id);
-      if (it != socks.end() && it->second->err) fail(it->second->c, map_err(it->second->err));
-    }
-  }
-
   void resume() {
     uint64_t now = 0;
     for (auto& kv : lis) {
@@ -1030,10 +1019,8 @@ struct LinuxTcpImpl {
     }
   }
 
-  int timeout(int ms) {
-    if (ms < 0) ms = 0;
-    if (EGTcp::pending.load(std::memory_order_relaxed) || !failq.empty()) return 0;
-    if (!ackq.empty() && ms > (int)ack_ms) ms = (int)ack_ms;
+  // ms, or less when a listener's rest ends sooner
+  int rest_left(int ms) {
     uint64_t now = 0;
     for (auto& kv : lis) {
       if (!kv.second->resume) continue;
@@ -1041,8 +1028,16 @@ struct LinuxTcpImpl {
       uint64_t left = kv.second->resume > now ? kv.second->resume - now : 0;
       if (left < (uint64_t)ms) ms = (int)left;
     }
+    return ms;
+  }
+
+  int timeout(int ms) {
+    if (ms < 0) ms = 0;
+    if (EGTcp::pending.load(std::memory_order_relaxed)) return 0;
+    if (!ackq.empty() && ms > (int)ack_ms) ms = (int)ack_ms;
+    ms = rest_left(ms);
     int32_t since = (int32_t)(EGTcpCore::now() - last_coarse);
-    int left = since < 0 ? 0 : since >= 500 ? 0 : 500 - since;
+    int left = since < 0 || since >= 500 ? 0 : 500 - since;
     return ms < left ? ms : left;
   }
 
@@ -1059,7 +1054,6 @@ struct LinuxTcpImpl {
     }
     resume();
     acks();
-    fails();
     coarse();
     return net;
   }
@@ -1089,7 +1083,6 @@ struct LinuxTcpImpl {
     }
     lis.clear();
     ackq.clear();
-    failq.clear();
     ack_ms = 1;
     st = LinuxTcp::Stats();
   }
@@ -1107,20 +1100,24 @@ LinuxTcp& LinuxTcp::get() {
   return *g;
 }
 
+static void atleast(uint32_t& v, uint32_t lo) {
+  if (v < lo) v = lo;
+}
+
 void LinuxTcp::cfg(const Cfg& c) {
   _cfg = c;
   _impl->bind = c.bind ? c.bind : "127.0.0.1";
   _cfg.bind = _impl->bind.c_str();
-  if (_cfg.snd_buf < 1) _cfg.snd_buf = 1;
+  atleast(_cfg.snd_buf, 1);
   if (_cfg.snd_buf > 0xFFFF) _cfg.snd_buf = 0xFFFF;
-  if (_cfg.rcv_win < 1) _cfg.rcv_win = 1;
-  if (_cfg.rx_seg < 1) _cfg.rx_seg = 1;
-  if (_cfg.max_conns < 1) _cfg.max_conns = 1;
-  if (_cfg.accept_batch < 1) _cfg.accept_batch = 1;
-  if (_cfg.dns_threads < 1) _cfg.dns_threads = 1;
-  if (_cfg.pause_min_ms < 1) _cfg.pause_min_ms = 1;
-  if (_cfg.pause_max_ms < _cfg.pause_min_ms) _cfg.pause_max_ms = _cfg.pause_min_ms;
-  if (_cfg.ack_max_ms < 1) _cfg.ack_max_ms = 1;
+  atleast(_cfg.rcv_win, 1);
+  atleast(_cfg.rx_seg, 1);
+  atleast(_cfg.max_conns, 1);
+  atleast(_cfg.accept_batch, 1);
+  atleast(_cfg.dns_threads, 1);
+  atleast(_cfg.pause_min_ms, 1);
+  atleast(_cfg.pause_max_ms, _cfg.pause_min_ms);
+  atleast(_cfg.ack_max_ms, 1);
   _impl->scratch.resize(_cfg.rx_seg);
 }
 

@@ -23,7 +23,9 @@
 #define EspClass EspClassBase
 #define ESP EspBaseObj
 #define micros shim_micros
+#define delay shim_delay
 #include_next <Arduino.h>
+#undef delay
 #undef micros
 #undef ESP
 #undef EspClass
@@ -38,6 +40,9 @@
 // shim's clock only moves in service(): micros() catches it up first
 uint64_t lx_clock_sync();
 inline uint32_t micros() { return (uint32_t)lx_clock_sync(); }
+// really waits, service() runs meanwhile
+void lx_delay(uint32_t ms);
+inline void delay(uint32_t ms) { lx_delay(ms); }
 
 // 8266 random register
 uint32_t lx_random32();

@@ -18,7 +18,14 @@
 */
 #ifndef CORIUM_LINUX_MAIN_H
 #define CORIUM_LINUX_MAIN_H
+#include <stddef.h>
 #include <stdint.h>
+
+// app side of the loop, AppHooks.cpp
+uint32_t lx_app_due(uint32_t now);        // ms to the input's deadline, UINT32_MAX = none
+void lx_app_wake();                       // tty or datagram has data: input pass now
+void lx_app_woke();                       // pass done
+void lx_app_counts(char* b, size_t n);    // counts for the minute line
 
 // test builds fill this in a strong lx_hooks()
 struct LinuxHooks {
