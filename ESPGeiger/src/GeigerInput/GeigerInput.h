@@ -131,6 +131,8 @@
     #define GEIGER_MODEL "MightyOhm"
   #elif GEIGER_SERIALTYPE == GEIGER_STYPE_ESPGEIGER
     #define GEIGER_MODEL "ESPG"
+  #elif GEIGER_SERIALTYPE == GEIGER_STYPE_GMC
+    #define GEIGER_MODEL "GMC"
   #endif
 #endif
 

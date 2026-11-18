@@ -57,8 +57,8 @@ using InputType = GeigerTestPulseInt;
 #if (defined(NO_PCNT_ALIAS) || defined(NO_PCNT_ENV)) && !defined(PCNT_SELECTABLE)
 #error "NO_PCNT_ALIAS / NO_PCNT_ENV need an esp32 pulse build with PCNT"
 #endif
-#if GEIGER_IS_SERIAL(GEIGER_TYPE) && (GEIGER_SERIALTYPE < GEIGER_STYPE_GC10 || GEIGER_SERIALTYPE > GEIGER_STYPE_TEMPLATE)
-#error "GEIGER_SERIALTYPE: gc10, gc10nx, mightyohm, espgeiger or template"
+#if GEIGER_IS_SERIAL(GEIGER_TYPE) && (GEIGER_SERIALTYPE < GEIGER_STYPE_GC10 || GEIGER_SERIALTYPE > GEIGER_STYPE_MAX)
+#error "GEIGER_SERIALTYPE: gc10, gc10nx, mightyohm, espgeiger, template or gmc (EG_SERIAL_GMC)"
 #endif
 
 #endif

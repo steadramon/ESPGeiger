@@ -217,7 +217,7 @@ static const corium::Pref COUNTER_PREF_ITEMS[] PROGMEM = {
   // Source selector
 #if GEIGER_IS_SERIAL(GEIGER_TYPE)
   {EG_K_SERIAL_TYPE,  IN_L_STY, nullptr, STR(GEIGER_SERIALTYPE), SerialFormat::TYPE_OPTS,
-   GEIGER_STYPE_GC10, GEIGER_STYPE_TEMPLATE, 0, corium::P_ENUM, corium::P_REBOOT},
+   GEIGER_STYPE_GC10, GEIGER_STYPE_MAX, 0, corium::P_ENUM, corium::P_REBOOT},
 #endif
   // UDP source, no pins
 #if GEIGER_IS_UDPRX(GEIGER_TYPE)

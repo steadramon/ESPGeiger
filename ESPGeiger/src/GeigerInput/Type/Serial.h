@@ -30,6 +30,9 @@
 
 #include "GeigerInput/GeigerInput.h"
 #include "Corium/System/FastMillis.h"
+#ifdef EG_SERIAL_GMC
+#include "GeigerInput/Gmc.h"
+#endif
 
 class GeigerSerial final : public GeigerInput
 {
@@ -67,5 +70,10 @@ class GeigerSerial final : public GeigerInput
     unsigned long _last_drain_log = 0;
     void drainPort();
     bool _use_cps = false;
+#ifdef EG_SERIAL_GMC
+    GmcLink _gmc;
+    bool _gmc_on = false;
+    void gmcLoop();
+#endif
 };
 #endif

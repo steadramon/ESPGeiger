@@ -88,6 +88,9 @@ static const char T_CRLF[]   PROGMEM = "{cpm}\r\n";
 static const char N_MOHM[]   PROGMEM = "MightyOhm";
 static const char N_ESPG[]   PROGMEM = "ESPGeiger";
 static const char T_ESPG[]   PROGMEM = "CPM: {cpm}\n";
+#ifdef EG_SERIAL_GMC
+static const char N_GMC[]    PROGMEM = "GMC";
+#endif
 
 // id, baud, name, line template, formatter, parser, sends cps
 static const TypeInfo TYPES[] PROGMEM = {
@@ -98,6 +101,9 @@ static const TypeInfo TYPES[] PROGMEM = {
   { GEIGER_STYPE_MIGHTYOHM, 9600,   N_MOHM,   nullptr, fmt_mightyohm,      IF_PARSE(parse_mightyohm), true  },
   { GEIGER_STYPE_ESPGEIGER, 115200, N_ESPG,   T_ESPG,  nullptr,            IF_PARSE(parse_espgeiger), false },
   { GEIGER_STYPE_TEMPLATE,  115200, EG_L_TPL, nullptr, fmt_user_template,  IF_PARSE(parse_template),  false },
+#ifdef EG_SERIAL_GMC
+  { GEIGER_STYPE_GMC,       115200, N_GMC,    nullptr, nullptr,            nullptr,                   false },   // asks, Gmc.cpp
+#endif
 };
 static constexpr uint8_t TYPE_COUNT = sizeof(TYPES) / sizeof(TYPES[0]);
 
@@ -119,7 +125,11 @@ const char TYPE_OPTS[] PROGMEM =
 #if EG_HAS_SERIAL_PARSERS
   "GC10|GC10Next|"
 #endif
-  "MightyOhm|ESPGeiger|Template";
+  "MightyOhm|ESPGeiger|Template"
+#ifdef EG_SERIAL_GMC
+  "|GMC"
+#endif
+  ;
 
 static size_t render_tpl_P(const char* tpl, char* buf, size_t cap) {
   char t[16];

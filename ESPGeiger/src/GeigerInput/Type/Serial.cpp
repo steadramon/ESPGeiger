@@ -42,12 +42,22 @@ void GeigerSerial::begin() {
   const char* name = SerialFormat::name_for(_serial_type);
   if (baud == 0) baud = 9600;    // unknown pref
   _use_cps = false;
+#ifdef EG_SERIAL_GMC
+  _gmc_on = _serial_type == GEIGER_STYPE_GMC;
+#endif
   if (name && corium::Prefs::getString("counter", EG_K_GEIGER_MODEL)[0] == '\0') {
     Tube::set_model(name);
   }
   corium::Log::console(PSTR("GeigerSerial: %s (type %d) BAUD: %lu RXPIN: %d hasCPS=%d"),
                        name ? name : PSTR("?"), _serial_type, baud, _rx_pin,
                        SerialFormat::has_cps(_serial_type) ? 1 : 0);
+#ifdef EG_SERIAL_GMC
+  if (_gmc_on) {   // it opens the port itself, again after a bad read
+    _gmc.begin(baud, _rx_pin, _tx_pin, corium::fastMillis());
+    _polls = true;
+    return;
+  }
+#endif
   // No line yet doesn't mean no input, the wait starts here. A port that won't open does
   if (!s_port.begin(baud, _rx_pin, _tx_pin)) {
     corium::Log::console(PSTR("GeigerSerial: ERROR port would not open"));
@@ -115,7 +125,25 @@ void GeigerSerial::pullSerial() {
   if (got_any) _rx_ms = corium::fastMillis();
 }
 
+#ifdef EG_SERIAL_GMC
+// the unit's cpm goes on as for any cpm sender: cpm/60 a second, in secondTicker
+void GeigerSerial::gmcLoop() {
+  uint32_t now = corium::fastMillis();
+  _gmc.loop(s_port, now);
+  if (_gmc.fresh_read()) setLastBlip();
+  _cpm = (int)_gmc.cpm(now);
+  _ok = _gmc.ok(now);
+  _poll_at = _gmc.wake(now);
+}
+#endif
+
 void GeigerSerial::loop() {
+#ifdef EG_SERIAL_GMC
+  if (_gmc_on) {
+    gmcLoop();
+    return;
+  }
+#endif
   // Time out a half line, else a stray byte polls every pass
   if ((_serial_idx != 0 || _discard) && (corium::fastMillis() - _rx_ms) > GEIGERSERIAL_LINE_TIMEOUT_MS) {
     clear_line();

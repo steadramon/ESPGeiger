@@ -27,6 +27,14 @@
 #define GEIGER_STYPE_MIGHTYOHM  3
 #define GEIGER_STYPE_ESPGEIGER  4
 #define GEIGER_STYPE_TEMPLATE   5
+#define GEIGER_STYPE_GMC        6
+
+// the last one this build has
+#ifdef EG_SERIAL_GMC
+#define GEIGER_STYPE_MAX        GEIGER_STYPE_GMC
+#else
+#define GEIGER_STYPE_MAX        GEIGER_STYPE_TEMPLATE
+#endif
 
 namespace SerialFormat {
 
