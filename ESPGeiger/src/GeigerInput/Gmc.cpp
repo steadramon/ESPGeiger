@@ -16,14 +16,14 @@
   You should have received a copy of the GNU General Public License
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-#ifdef EG_SERIAL_GMC
+#ifdef CORIUM_LINUX
 
 #include "Gmc.h"
 #include "Corium/Logger/Logger.h"
 #include "Corium/Util/StringUtil.h"
 
-// the only two commands there are: no code formats another
 static const char CMD_VER[] PROGMEM = "<GETVER>>";
+static const char CMD_CPS[] PROGMEM = "<GETCPS>>";
 static const char CMD_CPM[] PROGMEM = "<GETCPM>>";
 
 void GmcLink::begin(uint32_t baud, int rx, int tx, uint32_t now) {
@@ -31,6 +31,8 @@ void GmcLink::begin(uint32_t baud, int rx, int tx, uint32_t now) {
   _rx = rx;
   _tx = tx;
   _state = S_CLOSED;
+  _cpm_mode = false;
+  _bad = 0;
   _at = now;
 }
 
@@ -42,7 +44,7 @@ void GmcLink::ask(GeigerPort<64>& port, const char* cmd, uint32_t now) {
     fault(port, PSTR("write"), now);
     return;
   }
-  _state = cmd == CMD_VER ? S_VER : S_CPM;
+  _state = cmd == CMD_VER ? S_VER : cmd == CMD_CPS ? S_CPS : S_CPM;
   _n = 0;
   _got = false;
   _t0 = now;
@@ -50,6 +52,15 @@ void GmcLink::ask(GeigerPort<64>& port, const char* cmd, uint32_t now) {
 
 void GmcLink::fault(GeigerPort<64>& port, const char* why, uint32_t now) {
   corium::Log::console(PSTR("GeigerGmc: bad read (%s), again in %d s"), why, GMC_RETRY_MS / 1000);
+  if (_state == S_CPS) {
+    if (++_bad >= GMC_CPS_TRIES) {
+      _cpm_mode = true;
+      corium::Log::console(PSTR("GeigerGmc: no GETCPS answer, GETCPM every %d s"), GMC_POLL_MS / 1000);
+    }
+  } else if (_cpm_mode && _state != S_CLOSED) {   // reconnect tries GETCPS again
+    _cpm_mode = false;
+    _bad = 0;
+  }
   port.end();
   _width = 0;
   _state = S_CLOSED;
@@ -67,7 +78,7 @@ void GmcLink::loop(GeigerPort<64>& port, uint32_t now) {
     return;
   }
   if (_state == S_IDLE) {
-    if (corium::reached(now, _at)) ask(port, CMD_CPM, now);
+    if (corium::reached(now, _at)) ask(port, _cpm_mode ? CMD_CPM : CMD_CPS, now);
     return;
   }
   while (port.available()) {
@@ -90,21 +101,37 @@ void GmcLink::loop(GeigerPort<64>& port, uint32_t now) {
       fault(port, PSTR("version"), now);
       return;
     }
-    corium::Log::console(PSTR("GeigerGmc: %.*s, cpm %d bytes"), _n, (const char*)_buf, _width);
-    ask(port, CMD_CPM, now);
+    _cand = 0;
+    _lock = false;
+    corium::Log::console(PSTR("GeigerGmc: %.*s, %s %d bytes"), _n, (const char*)_buf, _cpm_mode ? PSTR("GETCPM") : PSTR("GETCPS"), _width);
+    ask(port, _cpm_mode ? CMD_CPM : CMD_CPS, now);
     return;
   }
+  bool sec = _state == S_CPS;
+  uint8_t was = _width;
+  Gmc::Take t = Gmc::width_take(_n, &_width, &_cand, &_lock);
+  if (t == Gmc::T_BAD) {
+    fault(port, _n < _width ? PSTR("short") : PSTR("long"), now);
+    return;
+  }
+  if (t == Gmc::T_WAIT) {   // odd width once: skip, ask again
+    _state = S_IDLE;
+    _at = _t0 + GMC_CPS_MS;
+    return;
+  }
+  if (t == Gmc::T_ADOPT) corium::Log::console(PSTR("GeigerGmc: table says %d, unit answers %d, using %d"), was, _width, _width);
   uint32_t v = 0;
-  Gmc::Read r = Gmc::cpm_of(_buf, _n, _width, &v);
-  if (r != Gmc::R_OK) {
-    fault(port, r == Gmc::R_SHORT ? PSTR("short") : r == Gmc::R_LONG ? PSTR("long") : PSTR("range"), now);
+  if ((sec ? Gmc::cps_of(_buf, _n, _width, &v) : Gmc::cpm_of(_buf, _n, _width, &v)) != Gmc::R_OK) {
+    fault(port, PSTR("range"), now);
     return;
   }
-  _cpm = v;
+  _val = v;
+  _per_sec = sec;
   _new = true;
   _good.mark(now);
+  if (sec) _bad = 0;
   _state = S_IDLE;
-  _at = now + GMC_POLL_MS;
+  _at = _t0 + (sec ? GMC_CPS_MS : GMC_POLL_MS);
 }
 
 #endif

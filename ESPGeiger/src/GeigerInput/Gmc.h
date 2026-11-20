@@ -17,9 +17,9 @@
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// The serial type that asks: <GETVER>> once per connect, <GETCPM>> every poll. Nothing else is ever sent.
-// A bad read closes the port and starts over after GMC_RETRY_MS. Driven from the input's loop, no waits.
-// Compiled with the GMC serial type only (EG_SERIAL_GMC)
+// GETVER once per connect, then GETCPS every second (counts in the last second)
+// no GETCPS answer yet: GMC_CPS_TRIES bad in a row, then GETCPM till the next connect
+// one command at a time. Bad read closes the port, retry after GMC_RETRY_MS
 
 #ifndef GEIGER_GMC_H
 #define GEIGER_GMC_H
@@ -29,12 +29,16 @@
 #include "Corium/System/FastMillis.h"
 #include "GmcParse.h"
 
-#ifdef EG_SERIAL_GMC
+#ifdef CORIUM_LINUX
 
 #ifdef EG_SERIAL_NMI
-#error "EG_SERIAL_GMC asks the unit: it needs a port that sends"
+#error "the GMC input asks the unit: it needs a port that sends"
 #endif
 
+// GETCPS every second
+#define GMC_CPS_MS 1000
+// bad GETCPS tries in a row, then GETCPM
+#define GMC_CPS_TRIES 3
 // GQM polls every 30 s (a 500+ counts a sliding minute)
 #ifndef GMC_POLL_MS
 #define GMC_POLL_MS 30000
@@ -45,8 +49,9 @@
 #define GMC_REPLY_MS 1000
 // reply over when the line is quiet this long (so a byte too many is seen)
 #define GMC_QUIET_MS 100
-// no good read this long: the last cpm is not shown any more
-#define GMC_STALE_MS 90000
+// no good read this long: value 0, not healthy. cps 10 s (as GEIGERSERIAL_QUIET_MS), cpm two polls
+#define GMC_HOLD_CPS_MS 10000
+#define GMC_HOLD_CPM_MS (2 * GMC_POLL_MS)
 
 class GmcLink {
   public:
@@ -54,13 +59,15 @@ class GmcLink {
     void loop(GeigerPort<64>& port, uint32_t now);
     // a read came since the last call
     bool fresh_read() { bool r = _new; _new = false; return r; }
-    // last good cpm, 0 when stale
-    uint32_t cpm(uint32_t now) { return _good.fresh(now, GMC_STALE_MS) ? _cpm : 0; }
-    bool ok(uint32_t now) { return _good.fresh(now, GMC_STALE_MS); }
+    // the last good value was a cps (counts in a second), else a cpm
+    bool per_second() const { return _per_sec; }
+    // last good value, 0 when not held any more
+    uint32_t value(uint32_t now) { return ok(now) ? _val : 0; }
+    bool ok(uint32_t now) { return _good.fresh(now, _per_sec ? GMC_HOLD_CPS_MS : GMC_HOLD_CPM_MS); }
     // when loop() next has something to do: the next poll or open, else the next ms
     uint32_t wake(uint32_t now) const { return _state == S_IDLE || _state == S_CLOSED ? _at : now + 1; }
   private:
-    enum : uint8_t { S_CLOSED, S_IDLE, S_VER, S_CPM };
+    enum : uint8_t { S_CLOSED, S_IDLE, S_VER, S_CPS, S_CPM };
     void ask(GeigerPort<64>& port, const char* cmd, uint32_t now);
     void fault(GeigerPort<64>& port, const char* why, uint32_t now);
     uint8_t  _state = S_CLOSED;
@@ -68,12 +75,17 @@ class GmcLink {
     uint8_t  _n = 0;          // bytes of the reply, saturates
     bool     _got = false;
     bool     _new = false;
+    bool     _per_sec = true;     // the last good value is a cps
+    bool     _cpm_mode = false;   // GETCPM instead of GETCPS, until the next connect
+    uint8_t  _bad = 0;            // bad GETCPS tries in a row
+    uint8_t  _cand = 0;           // last count reply length, for width_take
+    bool     _lock = false;       // two same lengths in a row: width stays
     int      _rx = -1, _tx = -1;
     uint32_t _baud = 0;
     uint32_t _at = 0;         // next open or next poll
     uint32_t _t0 = 0;         // asked
     uint32_t _last = 0;       // last byte
-    uint32_t _cpm = 0;
+    uint32_t _val = 0;
     corium::Stamp _good;
     uint8_t  _buf[Gmc::VER_MAX];
 };

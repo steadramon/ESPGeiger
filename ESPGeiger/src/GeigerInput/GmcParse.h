@@ -18,17 +18,19 @@
 */
 
 // Replies have no framing, only their length tells them apart
-// Compiled with the GMC serial type only (EG_SERIAL_GMC)
 
 #ifndef GEIGER_GMC_PARSE_H
 #define GEIGER_GMC_PARSE_H
 
 #include <stdint.h>
+#include "SerialParse.h"
 
 namespace Gmc {
 
-// cpm above this is a fault, as gqgmctomqtt has it. OPEN: fault or clamp
-static const uint32_t MAX_CPM = 5000;
+// GQ states no maximum. 2 bytes: any value (cpm 16 bit, cps 14 bit)
+// 4 bytes: serial input ceiling, over it is a garbled frame (0xFFFFFFFF)
+static const uint32_t MAX_CPM = SerialFormat::SERIAL_MAX_COUNT;
+static const uint32_t MAX_CPS = MAX_CPM / 60;
 
 // GETVER replies taken: RFC1201 sends 14, a GMC-500+ 15. A half reply is not one
 static const uint8_t VER_MIN = 14;
@@ -36,11 +38,21 @@ static const uint8_t VER_MAX = 24;
 
 enum Read : uint8_t { R_OK, R_SHORT, R_LONG, R_RANGE };
 
-// GETVER reply: bytes a GETCPM reply has, 2 (RFC1201) or 4 (RFC1801), 0 if not a GMC we know
+// GETVER reply: bytes a GETCPM reply has, 2 (RFC1201) or 4 (RFC1801), 0 if not a GMC we know.
+// Only a start, the unit's replies decide: see width_take
 uint8_t ver_width(const uint8_t* b, uint8_t n);
 
-// GETCPM reply, big endian: exactly width bytes, cpm 0..MAX_CPM
+// *w table width, *cand last reply length, *lock set when two in a row matched
+// table length used. Another waits (no fault), twice in a row it becomes the width (T_ADOPT)
+// A locked width stays. Not 2 or 4 is bad
+enum Take : uint8_t { T_USE, T_WAIT, T_BAD, T_ADOPT };
+Take width_take(uint8_t n, uint8_t* w, uint8_t* cand, bool* lock);
+
+// GETCPM reply, big endian: exactly width bytes; 4 bytes 0..MAX_CPM
 Read cpm_of(const uint8_t* b, uint8_t n, uint8_t width, uint32_t* cpm);
+
+// GETCPS reply: exactly width bytes; 2 bytes low 14 bits (RFC1201 style, GeigerLog masks 0x3FFF), 4 bytes 0..MAX_CPS
+Read cps_of(const uint8_t* b, uint8_t n, uint8_t width, uint32_t* cps);
 
 }
 

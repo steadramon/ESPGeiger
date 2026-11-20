@@ -42,7 +42,7 @@ void GeigerSerial::begin() {
   const char* name = SerialFormat::name_for(_serial_type);
   if (baud == 0) baud = 9600;    // unknown pref
   _use_cps = false;
-#ifdef EG_SERIAL_GMC
+#ifdef CORIUM_LINUX
   _gmc_on = _serial_type == GEIGER_STYPE_GMC;
 #endif
   if (name && corium::Prefs::getString("counter", EG_K_GEIGER_MODEL)[0] == '\0') {
@@ -51,7 +51,7 @@ void GeigerSerial::begin() {
   corium::Log::console(PSTR("GeigerSerial: %s (type %d) BAUD: %lu RXPIN: %d hasCPS=%d"),
                        name ? name : PSTR("?"), _serial_type, baud, _rx_pin,
                        SerialFormat::has_cps(_serial_type) ? 1 : 0);
-#ifdef EG_SERIAL_GMC
+#ifdef CORIUM_LINUX
   if (_gmc_on) {   // it opens the port itself, again after a bad read
     _gmc.begin(baud, _rx_pin, _tx_pin, corium::fastMillis());
     _polls = true;
@@ -125,20 +125,27 @@ void GeigerSerial::pullSerial() {
   if (got_any) _rx_ms = corium::fastMillis();
 }
 
-#ifdef EG_SERIAL_GMC
-// the unit's cpm goes on as for any cpm sender: cpm/60 a second, in secondTicker
+#ifdef CORIUM_LINUX
+static_assert(GMC_HOLD_CPS_MS == GEIGERSERIAL_QUIET_MS, "held 10 s as the text-line senders do");
+// cps = that second's clicks via _carry, as a cps line; cpm as any cpm sender
 void GeigerSerial::gmcLoop() {
   uint32_t now = corium::fastMillis();
   _gmc.loop(s_port, now);
-  if (_gmc.fresh_read()) setLastBlip();
-  _cpm = (int)_gmc.cpm(now);
+  bool fresh = _gmc.fresh_read();
+  if (fresh) setLastBlip();
+  if (fresh && _gmc.per_second()) {
+    _carry += (float)_gmc.value(now);
+    _use_cps = true;
+    _cps_seen.mark(now);
+  }
+  _cpm = _gmc.per_second() ? 0 : (int)_gmc.value(now);
   _ok = _gmc.ok(now);
   _poll_at = _gmc.wake(now);
 }
 #endif
 
 void GeigerSerial::loop() {
-#ifdef EG_SERIAL_GMC
+#ifdef CORIUM_LINUX
   if (_gmc_on) {
     gmcLoop();
     return;

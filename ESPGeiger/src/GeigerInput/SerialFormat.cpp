@@ -88,7 +88,7 @@ static const char T_CRLF[]   PROGMEM = "{cpm}\r\n";
 static const char N_MOHM[]   PROGMEM = "MightyOhm";
 static const char N_ESPG[]   PROGMEM = "ESPGeiger";
 static const char T_ESPG[]   PROGMEM = "CPM: {cpm}\n";
-#ifdef EG_SERIAL_GMC
+#ifdef CORIUM_LINUX
 static const char N_GMC[]    PROGMEM = "GMC";
 #endif
 
@@ -101,7 +101,7 @@ static const TypeInfo TYPES[] PROGMEM = {
   { GEIGER_STYPE_MIGHTYOHM, 9600,   N_MOHM,   nullptr, fmt_mightyohm,      IF_PARSE(parse_mightyohm), true  },
   { GEIGER_STYPE_ESPGEIGER, 115200, N_ESPG,   T_ESPG,  nullptr,            IF_PARSE(parse_espgeiger), false },
   { GEIGER_STYPE_TEMPLATE,  115200, EG_L_TPL, nullptr, fmt_user_template,  IF_PARSE(parse_template),  false },
-#ifdef EG_SERIAL_GMC
+#ifdef CORIUM_LINUX
   { GEIGER_STYPE_GMC,       115200, N_GMC,    nullptr, nullptr,            nullptr,                   false },   // asks, Gmc.cpp
 #endif
 };
@@ -126,7 +126,7 @@ const char TYPE_OPTS[] PROGMEM =
   "GC10|GC10Next|"
 #endif
   "MightyOhm|ESPGeiger|Template"
-#ifdef EG_SERIAL_GMC
+#ifdef CORIUM_LINUX
   "|GMC"
 #endif
   ;

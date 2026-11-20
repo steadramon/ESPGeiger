@@ -65,7 +65,7 @@ class GeigerPort {
     void   flush()                           { while (available()) read(); }
     void pause()  { _port.enableRx(false); }
     void resume() { _port.enableRx(true); }
-#ifdef EG_SERIAL_GMC
+#ifdef CORIUM_LINUX
     void end()    { _port.end(); }
 #endif
 
