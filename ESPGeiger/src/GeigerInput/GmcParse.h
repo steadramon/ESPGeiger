@@ -38,7 +38,7 @@ static const uint8_t VER_MAX = 24;
 
 enum Read : uint8_t { R_OK, R_SHORT, R_LONG, R_RANGE };
 
-// GETVER reply: bytes a GETCPM reply has, 2 (RFC1201) or 4 (RFC1801), 0 if not a GMC we know.
+// GETVER reply to count width, 2 (RFC1201) or 4 (RFC1801), 0 if not a known GMC
 // Only a start, the unit's replies decide: see width_take
 uint8_t ver_width(const uint8_t* b, uint8_t n);
 

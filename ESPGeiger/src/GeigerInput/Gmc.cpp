@@ -33,13 +33,24 @@ void GmcLink::begin(uint32_t baud, int rx, int tx, uint32_t now) {
   _state = S_CLOSED;
   _cpm_mode = false;
   _bad = 0;
+  _stray = 0;
+  _said = false;
   _at = now;
+}
+
+// unit sending by itself (heartbeat, 500+ third party output) spoils replies. Said once
+void GmcLink::streaming() {
+  if (++_stray != GMC_STRAY_POLLS || _said) return;
+  _said = true;
+  corium::Log::console(PSTR("GeigerGmc: the unit may be sending without being asked: turn off Third Party Output (Others menu) and Heartbeat on it"));
 }
 
 void GmcLink::ask(GeigerPort<64>& port, const char* cmd, uint32_t now) {
   char out[12];
   flashToRam(cmd, out, sizeof(out));
-  while (port.available()) port.read();   // stray bytes are not the answer
+  bool stray = false;
+  while (port.available()) { port.read(); stray = true; }
+  if (stray && _state == S_IDLE) streaming();   // quiet unit sends nothing between polls
   if (port.write((const uint8_t*)out, strlen(out)) == 0) {
     fault(port, PSTR("write"), now);
     return;
@@ -67,20 +78,16 @@ void GmcLink::fault(GeigerPort<64>& port, const char* why, uint32_t now) {
   _at = now + GMC_RETRY_MS;
 }
 
-void GmcLink::loop(GeigerPort<64>& port, uint32_t now) {
-  if (_state == S_CLOSED) {
-    if (!corium::reached(now, _at)) return;
-    if (!port.begin(_baud, _rx, _tx)) {
-      fault(port, PSTR("port"), now);
-      return;
-    }
-    ask(port, CMD_VER, now);
+void GmcLink::open(GeigerPort<64>& port, uint32_t now) {
+  if (!corium::reached(now, _at)) return;
+  if (!port.begin(_baud, _rx, _tx)) {
+    fault(port, PSTR("port"), now);
     return;
   }
-  if (_state == S_IDLE) {
-    if (corium::reached(now, _at)) ask(port, _cpm_mode ? CMD_CPM : CMD_CPS, now);
-    return;
-  }
+  ask(port, CMD_VER, now);
+}
+
+void GmcLink::take(GeigerPort<64>& port, uint32_t now) {
   while (port.available()) {
     int c = port.read();
     if (c < 0) break;
@@ -89,28 +96,27 @@ void GmcLink::loop(GeigerPort<64>& port, uint32_t now) {
     _got = true;
     _last = now;
   }
-  bool quiet = _got && now - _last >= GMC_QUIET_MS;
-  if (!quiet && now - _t0 < GMC_REPLY_MS) return;
-  if (!_got) {
-    fault(port, PSTR("timeout"), now);
+}
+
+void GmcLink::ver(GeigerPort<64>& port, uint32_t now) {
+  _width = Gmc::ver_width(_buf, _n);
+  if (!_width) {
+    if (_n > Gmc::VER_MAX) streaming();
+    fault(port, PSTR("version"), now);
     return;
   }
-  if (_state == S_VER) {
-    _width = Gmc::ver_width(_buf, _n);
-    if (!_width) {
-      fault(port, PSTR("version"), now);
-      return;
-    }
-    _cand = 0;
-    _lock = false;
-    corium::Log::console(PSTR("GeigerGmc: %.*s, %s %d bytes"), _n, (const char*)_buf, _cpm_mode ? PSTR("GETCPM") : PSTR("GETCPS"), _width);
-    ask(port, _cpm_mode ? CMD_CPM : CMD_CPS, now);
-    return;
-  }
+  _cand = 0;
+  _lock = false;
+  corium::Log::console(PSTR("GeigerGmc: %.*s, %s %d bytes"), _n, (const char*)_buf, _cpm_mode ? PSTR("GETCPM") : PSTR("GETCPS"), _width);
+  ask(port, _cpm_mode ? CMD_CPM : CMD_CPS, now);
+}
+
+void GmcLink::count(GeigerPort<64>& port, uint32_t now) {
   bool sec = _state == S_CPS;
   uint8_t was = _width;
   Gmc::Take t = Gmc::width_take(_n, &_width, &_cand, &_lock);
   if (t == Gmc::T_BAD) {
+    if (_n > _width) streaming();
     fault(port, _n < _width ? PSTR("short") : PSTR("long"), now);
     return;
   }
@@ -132,6 +138,26 @@ void GmcLink::loop(GeigerPort<64>& port, uint32_t now) {
   if (sec) _bad = 0;
   _state = S_IDLE;
   _at = _t0 + (sec ? GMC_CPS_MS : GMC_POLL_MS);
+}
+
+void GmcLink::loop(GeigerPort<64>& port, uint32_t now) {
+  if (_state == S_CLOSED) {
+    open(port, now);
+    return;
+  }
+  if (_state == S_IDLE) {
+    if (corium::reached(now, _at)) ask(port, _cpm_mode ? CMD_CPM : CMD_CPS, now);
+    return;
+  }
+  take(port, now);
+  bool quiet = _got && now - _last >= GMC_QUIET_MS;
+  if (!quiet && now - _t0 < GMC_REPLY_MS) return;
+  if (!_got) {
+    fault(port, PSTR("timeout"), now);
+    return;
+  }
+  if (_state == S_VER) ver(port, now);
+  else count(port, now);
 }
 
 #endif

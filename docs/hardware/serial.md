@@ -62,11 +62,10 @@ ESPGeiger may also function with additional serial Geiger counters that are not 
 
 Additional counters can be added in the code. If you own or can offer a device for testing and support, please get in touch.
 
-## Other Serial Counters
+## GQ GMC Counters
 
-At present the GQ Geiger Counter range of counters is unsupported due to the lack of access to a device. 
+The Linux build can read a GQ GMC counter on a USB serial port: set the port with `--geiger-tty` and Serial type to `6` (GMC). The ESP builds can't, they have no USB host. It only asks the unit for its counts and never changes a setting on it.
+
+This is untested on a real unit, it has only been run against a simulated one. If you have a GMC counter, please try it and report how it went on GitHub.
 
 The information regarding the GQ protocol can be found here - https://www.gqelectronicsllc.com/download/GQ-RFC1201.txt
-
-- GMC-300 Plus V4.xx
-- GMC-320

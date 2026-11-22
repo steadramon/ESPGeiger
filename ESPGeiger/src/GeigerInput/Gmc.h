@@ -43,6 +43,8 @@
 #ifndef GMC_POLL_MS
 #define GMC_POLL_MS 30000
 #endif
+// polls in a connect that found bytes nobody asked for: the unit sends by itself
+#define GMC_STRAY_POLLS 3
 // a bad read: close, then again after this
 #define GMC_RETRY_MS 5000
 // first byte within this, a whole reply within it (a late one is fine)
@@ -64,12 +66,22 @@ class GmcLink {
     // last good value, 0 when not held any more
     uint32_t value(uint32_t now) { return ok(now) ? _val : 0; }
     bool ok(uint32_t now) { return _good.fresh(now, _per_sec ? GMC_HOLD_CPS_MS : GMC_HOLD_CPM_MS); }
-    // when loop() next has something to do: the next poll or open, else the next ms
-    uint32_t wake(uint32_t now) const { return _state == S_IDLE || _state == S_CLOSED ? _at : now + 1; }
+    // next poll or open; in a reply, quiet after the last byte or the timeout
+    uint32_t wake(uint32_t) const {
+      if (_state == S_IDLE || _state == S_CLOSED) return _at;
+      uint32_t at = _t0 + GMC_REPLY_MS;
+      if (_got && (int32_t)(_last + GMC_QUIET_MS - at) < 0) at = _last + GMC_QUIET_MS;
+      return at;
+    }
   private:
     enum : uint8_t { S_CLOSED, S_IDLE, S_VER, S_CPS, S_CPM };
     void ask(GeigerPort<64>& port, const char* cmd, uint32_t now);
     void fault(GeigerPort<64>& port, const char* why, uint32_t now);
+    void streaming();
+    void open(GeigerPort<64>& port, uint32_t now);
+    void take(GeigerPort<64>& port, uint32_t now);
+    void ver(GeigerPort<64>& port, uint32_t now);
+    void count(GeigerPort<64>& port, uint32_t now);
     uint8_t  _state = S_CLOSED;
     uint8_t  _width = 0;      // 0 until GETVER
     uint8_t  _n = 0;          // bytes of the reply, saturates
@@ -78,6 +90,8 @@ class GmcLink {
     bool     _per_sec = true;     // the last good value is a cps
     bool     _cpm_mode = false;   // GETCPM instead of GETCPS, until the next connect
     uint8_t  _bad = 0;            // bad GETCPS tries in a row
+    uint8_t  _stray = 0;          // polls this connect that found bytes nobody asked for
+    bool     _said = false;       // streaming said
     uint8_t  _cand = 0;           // last count reply length, for width_take
     bool     _lock = false;       // two same lengths in a row: width stays
     int      _rx = -1, _tx = -1;
