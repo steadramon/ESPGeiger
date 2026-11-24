@@ -77,6 +77,10 @@ extern const char APP_NAME[];   // THING_NAME, PROGMEM, App/AppKeys.cpp
 #if defined(SSD1306_DISPLAY) || !defined(DISABLE_ENVSENSOR)
 #define I2C_BUS
 #endif
+// the MAX7219 group sits on Display's slot
+#ifdef MAX7219_DISPLAY
+#define CORIUM_PREFS_ALSO 1
+#endif
 // battery backed clock on the bus. On by default for c3/s3, the 8266 and esp32 need -DRTC_CHIP
 #if defined(I2C_BUS) && ((defined(ESP32) && CORIUM_HAS_SLOT_ROOM) || defined(RTC_CHIP))
 #define CORIUM_RTC

@@ -36,7 +36,6 @@
 #include "Corium/Util/MathUtil.h"
 #include "App/AppKeys.h"
 #include "App/AppMath.h"
-#include "App/FeatureBits.h"
 #include "App/MeasureIds.h"
 #include "App/Notice.h"
 #include "Corium/System/I2CBus.h"
@@ -99,7 +98,6 @@ static constexpr uint8_t s_width = DISP_HAS_TINY ? 72 : OLED_WIDTH;
 #endif
 
 SSD1306Display oled;
-CORIUM_REGISTER_FEATURE(oled, FEAT_OLED)
 static bool s_added = Display::add(&oled);
 
 // all but the led types
@@ -219,10 +217,10 @@ void SSD1306Display::start() {
   if (!_frame) return;
   _started = true;
   reload();
-  corium::Registry::on(Display::TOPIC_POWER, this);
-  corium::Registry::on(TOPIC_SENT, this);
-  corium::Registry::on(Topic::PING, this);
-  corium::Registry::every(this, LOOP_MS);
+  corium::Registry::on(Display::TOPIC_POWER, &display);
+  corium::Registry::on(corium::Module::TOPIC_SENT, &display);
+  corium::Registry::on(Topic::PING, &display);
+  corium::Registry::every(&display, LOOP_MS);
 }
 
 void SSD1306Display::reload() {
@@ -254,7 +252,7 @@ void SSD1306Display::page_changed(unsigned long now) {
   }
   _last_page = oled_page;
   _next_render_due = now;
-  corium::Registry::every(this, loop_ms());
+  corium::Registry::every(&display, loop_ms());
 }
 
 // false = asleep
@@ -262,7 +260,7 @@ bool SSD1306Display::awake(unsigned long now) {
   if (!_present) return true;
   if (!display.lit()) {
     if (oled_on) { clearBuffer(); setPowerSave(1); oled_on = false; _send_rows_left = 0; }
-    corium::Registry::every(this, DARK_LOOP_MS);   // not 0, so power events still get through
+    corium::Registry::every(&display, DARK_LOOP_MS);   // not 0, so power events still get through
     return false;
   }
   if (!oled_on) {
@@ -270,7 +268,7 @@ bool SSD1306Display::awake(unsigned long now) {
     oled_page = PAGE_MAIN;
     oled_on = true;
     oled_last_update = now - MAIN_FULL_MS;
-    corium::Registry::every(this, LOOP_MS);
+    corium::Registry::every(&display, LOOP_MS);
   }
   return true;
 }
@@ -375,11 +373,11 @@ void SSD1306Display::queue_rows(uint8_t dirty) {
 
 void SSD1306Display::loop(unsigned long now) {
   if (!_started) {
-    corium::Registry::every(this, 0);
+    corium::Registry::every(&display, 0);
     return;
   }
   if (_ota_lock) {
-    corium::Registry::every(this, LOCKED_LOOP_MS);
+    corium::Registry::every(&display, LOCKED_LOOP_MS);
     return;
   }
   // One row a loop
@@ -411,8 +409,8 @@ void SSD1306Display::take_events(unsigned long now) {
     _next_render_due = now;
   }
 #endif
-  uint16_t ev = corium::Registry::events(this);
-  if (ev & ~(1u << Display::TOPIC_POWER)) _sent_mark = 2;   // the other topics are all sends
+  uint16_t ev = display.events();
+  if (ev & ((1u << corium::Module::TOPIC_SENT) | (1u << Topic::PING))) _sent_mark = 2;   // a send or a ping
   if (ev & (1u << Display::TOPIC_POWER)) _next_render_due = now;   // lit or dark
 }
 
@@ -427,7 +425,7 @@ void SSD1306Display::draw_frame(unsigned long now) {
 void SSD1306Display::next_frame(unsigned long now) {
   uint32_t at = now + loop_ms();
   if (!corium::reached(at, _next_render_due)) at = _next_render_due;
-  corium::Registry::dueAt(this, at);
+  corium::Registry::dueAt(&display, at);
 }
 
 // k is 10 for tenths, only under 10. false if there are no counts
@@ -877,7 +875,7 @@ void SSD1306Display::setup() {
     _present = false;
     corium::Log::console(PSTR("OLED: No display detected at 0x3C/0x3D (sda=%d scl=%d)"),
                          _pin_sda, _pin_scl);
-    corium::Registry::every(this, NOPANEL_LOOP_MS);
+    corium::Registry::every(&display, NOPANEL_LOOP_MS);
     setFontPosTop();
     return;
   }
@@ -1015,7 +1013,7 @@ void SSD1306Display::screen_mode(unsigned long now, bool auto_off) {
   oled_on = true;
   oled_last_update = 0;
   _next_render_due = now + 1500;   // the message stays up for 1.5 s
-  corium::Registry::every(this, LOOP_MS);
+  corium::Registry::every(&display, LOOP_MS);
 }
 #endif
 
@@ -1388,7 +1386,7 @@ void SSD1306Display::endOTABanner() {
   _ota_lock = false;
   oled_last_update = 0;
   _next_render_due = corium::fastMillis();
-  corium::Registry::every(this, loop_ms());
+  corium::Registry::every(&display, loop_ms());
 }
 
 bool SSD1306Display::screen(const uint8_t*& buf, uint16_t& w, uint16_t& h) {

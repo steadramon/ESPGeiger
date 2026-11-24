@@ -86,6 +86,7 @@ class Registry {
 
     static void setSafeMode(bool on);   // before preWifiAll
     static bool quarantined(Module* m);
+    static void share(Module* m, Module* owner) { m->_slot = owner->_slot; }   // m rides its owner's slot
 
     // Corium's own loop work, between modules
     static constexpr uint8_t IN_TCP = 0xFD, IN_PORTAL = 0xFE, IN_NONE = 0xFF;

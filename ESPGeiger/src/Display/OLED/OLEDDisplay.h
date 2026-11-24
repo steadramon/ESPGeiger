@@ -51,7 +51,7 @@ class EGHttpServer;
 #define OLED_SCL      5
 #endif
 
-class SSD1306Display : public corium::Module, public DisplayBackend {
+class SSD1306Display : public DisplayBackend {
 public:
     enum DisplayType : uint8_t {
       DISP_SSD1306        = 0,
@@ -76,9 +76,6 @@ public:
 #else
     bool isShort() const { return false; }
 #endif
-
-    const char* name() override { return PSTR("oled"); }
-    uint8_t priority() override { return CORIUM_PRIORITY_HARDWARE; }
 
     void start() override;
     void button(unsigned long now, int8_t dir) override;

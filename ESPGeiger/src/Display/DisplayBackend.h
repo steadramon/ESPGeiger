@@ -24,6 +24,8 @@
 class DisplayBackend {
   public:
     virtual void start() = 0;
+    // Display's loop, runs when the backend asked for it with every() or dueAt() on display
+    virtual void loop(unsigned long now) { (void)now; }
     virtual void button(unsigned long now, int8_t dir) = 0;
     virtual void fx(unsigned long now) { button(now, 1); }
     // Page-major buffer, h 0 means a round display, false if there's none

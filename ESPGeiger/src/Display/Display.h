@@ -76,9 +76,9 @@ class Display : public corium::Module {
     bool toggle_auto_off(unsigned long now);
     void offline()                    { backend()->offline(); }
     void wipe(int seconds)            { backend()->wipe(seconds); }
-    void presses(unsigned long now);
+    void presses(unsigned long now, uint16_t ev);
 #else
-    void presses(unsigned long) {}
+    void presses(unsigned long, uint16_t) {}
 #endif
     void keep_on()                    { _auto_off = false; }
     void wake(unsigned long now) {
@@ -88,10 +88,14 @@ class Display : public corium::Module {
 
     enum Sleep : uint8_t { AWAKE, TIMED_OUT, OFF_HOURS };
     Sleep sleep(unsigned long now);
-    // Runs on new counts, presses, taps and wakes
-    void loop(unsigned long now) override {
-      presses(now);
-      refresh(now);
+    // Runs on new counts, presses, taps and wakes, then the backend's own due times
+    void loop(unsigned long now) override;
+    // The backend's topics since it last asked, so Display can take presses itself
+    uint16_t events() {
+      gather();
+      uint16_t e = _ev;
+      _ev = 0;
+      return e;
     }
     // Posted from loop() when the display goes lit or dark
     static constexpr uint8_t TOPIC_POWER = Topic::POWER;
@@ -136,7 +140,11 @@ class Display : public corium::Module {
       _lit = lit;
       corium::Registry::emit(TOPIC_POWER);
     }
+    // Counts and presses stay Display's, the rest waits for the backend
+    void gather();
     bool _lit = true;
+    uint16_t _ev = 0;
+    uint16_t _own = 0;
     uint8_t _taps = 0;
     unsigned long _tap_ms = 0;
     void find_rows() {

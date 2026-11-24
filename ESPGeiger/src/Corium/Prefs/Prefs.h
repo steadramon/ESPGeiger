@@ -237,6 +237,11 @@ class Prefs {
 public:
   // Call once modules are registered
   static void begin();
+#ifdef CORIUM_PREFS_ALSO   // how many
+  // Prefs for a module with no slot of its own: listed after its owner's group,
+  // skipped and quarantined with it. Before begin()
+  static bool also(class Module* m, class Module* owner);
+#endif
 
   // module in SRAM, key in SRAM or PROGMEM. Unknown gives "" or 0
   static const char* getString(const char* module, const char* key);

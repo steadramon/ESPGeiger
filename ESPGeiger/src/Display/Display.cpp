@@ -28,13 +28,14 @@
 #include "Corium/Output/QuietWindow.h"
 #include "Corium/Output/LedSignal.h"
 #include "App/LedPatterns.h"
+#include "App/FeatureBits.h"
 #include "App/Notice.h"
 #include "Corium/WebPortal/WebPortal.h"
 #include "Counter/Counter.h"
 #include <EGHttpServer.h>
 
 Display display;
-CORIUM_REGISTER_MODULE(display)
+CORIUM_REGISTER_FEATURE(display, FEAT_OLED)
 
 CORIUM_PSTR(K_RST,      "rst");
 CORIUM_PSTR(K_FLIP,     "flip");
@@ -238,6 +239,30 @@ void Display::onPrefsLoaded() {
   s_backend->start();
 }
 
+#ifdef GEIGER_PUSHBUTTON
+static constexpr uint16_t PRESSES = (1u << Topic::PRESS) | (1u << Topic::BACK) | (1u << Topic::LONG);
+#else
+static constexpr uint16_t PRESSES = 0;
+#endif
+
+void Display::gather() {
+  uint16_t ev = corium::Registry::events(this);
+  _ev |= ev & ~PRESSES;
+  _own |= ev & (PRESSES | (1u << Counter::TOPIC_COUNTS));
+}
+
+// Counts and presses are Display's own, then the backend's loop
+void Display::loop(unsigned long now) {
+  gather();
+  uint16_t own = _own;
+  _own = 0;
+  if (own) {
+    presses(now, own);
+    refresh(now);
+  }
+  if (s_backend) s_backend->loop(now);
+}
+
 void Display::onPrefsSaved() {
   read_timing(_timeout_ms);
   s_backend->reload();
@@ -296,8 +321,7 @@ bool Display::toggle_auto_off(unsigned long now) {
 }
 
 // A short press pages on or back, a long one flips the screen mode
-void Display::presses(unsigned long now) {
-  uint16_t ev = corium::Registry::events(this);
+void Display::presses(unsigned long now, uint16_t ev) {
   if (ev & (1u << Topic::PRESS)) button(now, (ev & (1u << Topic::BACK)) ? -1 : 1);
   if (ev & (1u << Topic::LONG)) corium::LedSignal::play(toggle_auto_off(now) ? LED_DISP_ON : LED_DISP_OFF);
 }

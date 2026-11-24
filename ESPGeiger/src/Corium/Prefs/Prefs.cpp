@@ -93,6 +93,11 @@ const char corium::WRITE_FAILED[] PROGMEM = "flash write failed";
 const char corium::AUTH_HELP[] PROGMEM = APP_AUTH_HELP;
 
 static GroupShadow    s_groups[CORIUM_PREFS_MAX_GROUPS];
+#ifdef CORIUM_PREFS_ALSO
+// Modules that only keep prefs, with the module whose slot they ride
+static struct { corium::Module* m; corium::Module* owner; } s_also[CORIUM_PREFS_ALSO];
+static uint8_t        s_also_n = 0;
+#endif
 static size_t         s_group_count = 0;
 static bool           s_begun = false;
 static bool           s_restart_pending = false;
@@ -186,6 +191,14 @@ const char* skipped_default(const char* module, const char* key) {
     int j = find_pref_index(g, key);
     return j < 0 ? nullptr : g->prefs.defaultVal(j);
   }
+#ifdef CORIUM_PREFS_ALSO
+  for (uint8_t i = 0; i < s_also_n; i++) {
+    const corium::PrefGroup* g = s_also[i].m->prefsGroup();
+    if (!g || strcmp(g->moduleId, module) != 0) continue;
+    int j = find_pref_index(g, key);
+    return j < 0 ? nullptr : g->prefs.defaultVal(j);
+  }
+#endif
   return nullptr;
 }
 
@@ -648,6 +661,14 @@ void add_group(corium::Module* m, const corium::PrefGroup* g) {
 
 } // anonymous namespace
 
+#ifdef CORIUM_PREFS_ALSO
+bool corium::Prefs::also(corium::Module* m, corium::Module* owner) {
+  if (s_also_n >= sizeof(s_also) / sizeof(s_also[0])) return false;
+  s_also[s_also_n++] = { m, owner };
+  return true;
+}
+#endif
+
 void corium::Prefs::begin() {
   if (s_begun) return;
   s_group_count = 0;
@@ -662,6 +683,14 @@ void corium::Prefs::begin() {
     corium::Module* m = corium::Registry::get(i);
     const corium::PrefGroup* g = m->prefsGroup();
     if (g) add_group(m, g);
+#ifdef CORIUM_PREFS_ALSO
+    for (uint8_t a = 0; a < s_also_n; a++) {
+      if (s_also[a].owner != m) continue;
+      corium::Registry::share(s_also[a].m, m);
+      const corium::PrefGroup* ag = s_also[a].m->prefsGroup();
+      if (ag && s_group_count < CORIUM_PREFS_MAX_GROUPS) add_group(s_also[a].m, ag);
+    }
+#endif
   }
 
   adopt_moved();    // current data before any legacy file
