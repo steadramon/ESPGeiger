@@ -22,11 +22,17 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "Corium/Platform/Flash.h"
+#include "Corium/Platform/Chip.h"
 #include <IPAddress.h>
 #include "Corium/Module/Module.h"
 #include "BlipPacket.h"
 
+#if CORIUM_ARDUINO3
+class NetworkUDP;
+typedef NetworkUDP WiFiUDP;   // arduino 3.x
+#else
 class WiFiUDP;
+#endif
 
 #ifndef UDPBLIP_DEFAULT_GROUP
 #define UDPBLIP_DEFAULT_GROUP "239.255.86.86"

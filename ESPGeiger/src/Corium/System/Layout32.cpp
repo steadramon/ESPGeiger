@@ -41,6 +41,10 @@
 #include <esp_rom_crc.h>
 #include <esp_rom_md5.h>
 #include <esp_spi_flash.h>
+#include "Corium/Platform/Chip.h"
+#if CORIUM_ARDUINO3
+#include <esp_private/cache_utils.h>
+#endif
 #include <vfs_api.h>
 
 namespace corium {
@@ -443,6 +447,21 @@ static const char* putBack() {
 // pointer late still finds it. The check runs before the op lock, so the swap sits inside that lock
 static esp_flash_os_functions_t s_open;
 
+#if CORIUM_ARDUINO3
+// the guard struct lost op_lock, it was this mutex
+CORIUM_NODISCARD static bool putCheck(uint32_t at, const uint8_t* buf, uint8_t* chk) {
+  esp_flash_t* c = esp_flash_default_chip;
+  const esp_flash_os_functions_t* os = c->os_func;
+  s_open = *os;
+  s_open.region_protected = NULL;
+  spi_flash_op_lock();
+  c->os_func = &s_open;
+  bool ok = esp_flash_erase_region(c, at, SECTOR) == ESP_OK && esp_flash_write(c, buf, at, SECTOR) == ESP_OK;
+  c->os_func = os;
+  spi_flash_op_unlock();
+  return ok && esp_flash_read(c, chk, at, SECTOR) == ESP_OK && !memcmp(buf, chk, SECTOR);
+}
+#else
 CORIUM_NODISCARD static bool putCheck(uint32_t at, const uint8_t* buf, uint8_t* chk) {
   esp_flash_t* c = esp_flash_default_chip;
   const spi_flash_guard_funcs_t* g = spi_flash_guard_get();
@@ -456,6 +475,7 @@ CORIUM_NODISCARD static bool putCheck(uint32_t at, const uint8_t* buf, uint8_t* 
   g->op_unlock();
   return ok && esp_flash_read(c, chk, at, SECTOR) == ESP_OK && !memcmp(buf, chk, SECTOR);
 }
+#endif
 
 // bufs: the old sector, the new, a read back. A practice write on the coredump first
 static const char* swap(uint8_t* old, uint8_t* neu, uint8_t* chk) {

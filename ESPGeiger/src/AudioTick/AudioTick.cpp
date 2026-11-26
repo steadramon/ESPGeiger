@@ -29,6 +29,7 @@
 #include "Corium/System/DeviceInfo.h"
 #include "Corium/System/FastMillis.h"
 #include "App/AppConfig.h"
+#include "Corium/Platform/Chip.h"
 #include "Corium/System/PinSafety.h"
 #include "Corium/Util/MathUtil.h"
 #include "Corium/Util/StringUtil.h"
@@ -255,8 +256,13 @@ void AudioTick::begin() {
     .channel_format = AUDIO_TICK_CHANNEL_FMT,
     .communication_format = I2S_COMM_FORMAT_STAND_I2S,
     .intr_alloc_flags = ESP_INTR_FLAG_LEVEL1,
+#if CORIUM_ARDUINO3
+    .dma_desc_num = 4,   // were dma_buf_count / len, anonymous unions now
+    .dma_frame_num = 256,
+#else
     .dma_buf_count = 4,
     .dma_buf_len = 256,
+#endif
     .use_apll = true,
     .tx_desc_auto_clear = true,
     .fixed_mclk = 0,

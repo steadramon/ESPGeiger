@@ -25,7 +25,12 @@
 #include "Corium/Net/IgmpRefresh.h"
 #include <IPAddress.h>
 
+#if CORIUM_ARDUINO3
+class NetworkUDP;
+typedef NetworkUDP WiFiUDP;   // arduino 3.x
+#else
 class WiFiUDP;
+#endif
 
 #ifndef UDPRX_DEFAULT_GROUP
 #define UDPRX_DEFAULT_GROUP UDPBLIP_DEFAULT_GROUP

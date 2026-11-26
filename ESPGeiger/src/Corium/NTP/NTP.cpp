@@ -30,6 +30,20 @@ CORIUM_REGISTER_MODULE(ntpclient)
 #if defined(DISABLE_NTP)
 // no sntp
 #elif defined(ESP32)
+#include <esp_arduino_version.h>
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+#include <esp_sntp.h>
+#include <esp_netif.h>
+
+// esp_sntp_* hop to lwIP's thread themselves, so not from it
+static void start_sntp(const char* server) {
+  esp_netif_init();   // brings up lwIP's thread like configTime does, only once
+  if (esp_sntp_enabled()) esp_sntp_stop();
+  esp_sntp_setoperatingmode(ESP_SNTP_OPMODE_POLL);
+  esp_sntp_setservername(0, server);
+  esp_sntp_init();
+}
+#else
 #include "sntp.h"
 #include <esp_netif.h>
 #include <lwip/tcpip.h>
@@ -46,6 +60,7 @@ static void start_sntp(const char* server) {
   esp_netif_init();   // brings up lwIP's thread like configTime does, only once
   tcpip_callback(sntp_start, (void*)server);
 }
+#endif
 #elif !defined(ESP8266)
 static void start_sntp(const char*) {}   // host build has no lwIP thread
 #endif

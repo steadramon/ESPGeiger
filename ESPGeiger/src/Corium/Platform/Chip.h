@@ -23,6 +23,16 @@
 #ifdef ESP32
 #include <sdkconfig.h>
 #include <soc/soc_caps.h>
+#if __has_include(<esp_arduino_version.h>)
+#include <esp_arduino_version.h>   // the host fakes don't have it
+#endif
+#endif
+
+// arduino-esp32 3.x on idf 5
+#if defined(ESP32) && ESP_ARDUINO_VERSION_MAJOR >= 3
+#define CORIUM_ARDUINO3 1
+#else
+#define CORIUM_ARDUINO3 0
 #endif
 
 // 8266 NMI timer, EGTimer1

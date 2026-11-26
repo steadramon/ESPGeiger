@@ -25,6 +25,7 @@
 #endif
 #include <stdint.h>
 #include "Corium/Platform/Flash.h"
+#include "Corium/Platform/Idf5.h"
 #include <NeoPixelBus.h>
 #include "Corium/Module/Module.h"
 #include "Corium/Prefs/Prefs.h"

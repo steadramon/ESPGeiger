@@ -175,9 +175,11 @@ struct PrefGroup {
   const char*     enableKey;   // on/off badge, nullptr = none
   Flash<uint16_t> maxBytes;  // its values, 0 = CORIUM_PREFS_GROUP_DEFAULT
 
+#if __cplusplus < 202002L
   // No copies, byte reads from flash fault
   PrefGroup(const PrefGroup&) = delete;
   PrefGroup& operator=(const PrefGroup&) = delete;
+#endif   // c++20 aggregates can't have them
 };
 
 // Shared keys
