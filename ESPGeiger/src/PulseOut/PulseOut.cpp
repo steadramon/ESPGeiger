@@ -29,6 +29,7 @@
 #include "Corium/System/Lifecycle.h"
 #include "App/AppConfig.h"
 #include "Corium/System/PinSafety.h"
+#include "Corium/System/FastPin.h"
 
 #include "Corium/Util/Bytes.h"
 #include "Corium/Util/StringUtil.h"
@@ -200,8 +201,13 @@ void PulseOut::park() {
   int p = corium::Prefs::getInt("pulse", EG_K_PIN);
   if (!corium::Prefs::getBool("pulse", EG_K_ENABLE) || p < 0) return;
   if (corium::PinSafety::claimOutput(p, PO_NAME)) return;   // begin says why
+  const bool high = corium::Prefs::getUInt("pulse", EG_K_POLARITY) != 0;
+  uint32_t mask;
+  bool hi;
+  // level before pinMode, else a low blip. arduino 3 digitalWrite ignores it until pinMode
+  if (corium::FastPin::bits(p, mask, hi)) corium::FastPin::write(mask, hi, high);
   pinMode(p, OUTPUT);
-  digitalWrite(p, corium::Prefs::getUInt("pulse", EG_K_POLARITY) ? HIGH : LOW);
+  digitalWrite(p, high ? HIGH : LOW);
 }
 
 // Stop new clicks on shutdown, a running one ends on its own

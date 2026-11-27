@@ -85,6 +85,10 @@ namespace LedSignal {
 
   // Runs after the modules, a pin one of them took stays theirs
   void attach() {
+#if EGLED_APB_CLK
+    // refused if anything attached before EGLed, the core logs nothing
+    if (ledcGetClockSource() != LEDC_USE_APB_CLK) Log::console(PSTR("LED: ledc clock not APB"));
+#endif
     if (s_pin < 0) return;
     if (const char* why = PinSafety::claimOutput(s_pin, PSTR("LED"))) {
       Log::console(PSTR("LED: pin=%d unsafe (%s) - off"), s_pin, why);

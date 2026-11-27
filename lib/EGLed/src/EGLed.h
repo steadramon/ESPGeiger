@@ -23,9 +23,22 @@
 #include <Arduino.h>
 
 #ifdef ESP32
-// Arduino ledc channels, timer = (ch / 2) % 4. analogWrite takes from the top
+#if __has_include(<esp_arduino_version.h>)
+#include <esp_arduino_version.h>   // the host fakes dont have it
+#endif
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+#define EGLED_LEDC3 1   // arduino 3 ledc api
+// these take the lowest free channel, 0 is hv's (not tone: Buzzer has one)
+#pragma GCC poison ledcAttach analogWrite ledcWriteTone
+#if defined(CONFIG_IDF_TARGET_ESP32) && !defined(EGLED_APB_CLK)
+#define EGLED_APB_CLK 1   // 0 = arduino's auto clock
+#endif
+#endif
 #define EGLED_HV_CHANNEL   0
+#ifndef EGLED_LEDC3
+// Arduino ledc channels, timer = (ch / 2) % 4. analogWrite takes from the top
 #define EGLED_TONE_CHANNEL 2   // own timer, else tone() retimes hv
+#endif
 #endif
 
 class EGLed {
@@ -38,6 +51,9 @@ class EGLed {
     void attach(uint8_t pin, bool low_active);   // once, for a pin known later
 
     static void setClock(MillisFn fn);   // same as EGClock::set, for all libs
+#ifdef EGLED_LEDC3
+    static uint8_t nextChannel();   // every ledc user but hv, 255 = none left, first call sets the clock
+#endif
 
     // loop only, update() runs the timing
     void blink(uint16_t on_ms, uint16_t off_ms);   // one on/off cycle
