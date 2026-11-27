@@ -49,6 +49,9 @@ namespace corium {
 namespace I2CBus {
   void pins(uint8_t sda, uint8_t scl);   // Called by whoever owns the pin prefs, no effect once the bus is up
   CORIUM_NODISCARD bool begin();   // The first user starts it, a remap later would freeze the others
+  // After begin(). One transfer at that clock, false = it didn't ack
+  CORIUM_NODISCARD bool write(uint8_t addr, const uint8_t* bytes, uint8_t n, uint32_t clock_hz);
+  CORIUM_NODISCARD bool probe(uint8_t addr);   // an address and no data
 }
 }  // namespace corium
 

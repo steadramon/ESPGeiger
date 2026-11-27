@@ -1,0 +1,9 @@
+{
+  "name": "EGLcd",
+  "version": "0.1.0",
+  "description": "HD44780 behind a PCF8574 i2c backpack, 4 bit, write only. The bus is a callback, no Wire, no heap, no delays.",
+  "keywords": "hd44780, pcf8574, lcd, lcd2004, esp8266, esp32",
+  "license": "GPL-3.0",
+  "frameworks": "arduino",
+  "platforms": ["espressif8266", "espressif32"]
+}

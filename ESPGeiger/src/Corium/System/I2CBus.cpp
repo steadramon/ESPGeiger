@@ -88,4 +88,17 @@ bool corium::I2CBus::begin() {
   return true;
 }
 
+// Wire's lock on esp32 is held from begin to end, so end always runs
+bool corium::I2CBus::write(uint8_t addr, const uint8_t* bytes, uint8_t n, uint32_t clock_hz) {
+  Wire.setClock(clock_hz);
+  Wire.beginTransmission(addr);
+  size_t put = Wire.write(bytes, n);
+  return Wire.endTransmission() == 0 && put == n;
+}
+
+bool corium::I2CBus::probe(uint8_t addr) {
+  Wire.beginTransmission(addr);
+  return Wire.endTransmission() == 0;
+}
+
 #endif
