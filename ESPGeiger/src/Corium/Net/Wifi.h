@@ -64,6 +64,7 @@ namespace Wifi {
   bool connectOrPortal();
   bool offlineNow();   // false once joined
   bool hasSavedCreds();
+  bool webKeyed();   // the AP's key is the web password, 8 or more characters
   bool portalAhead();   // true when none are saved and not offline
   bool apHeld(uint32_t now);   // AP still held, idle too long drops it
   uint32_t downMaxS();   // wifi.down_max in s, 0 = never

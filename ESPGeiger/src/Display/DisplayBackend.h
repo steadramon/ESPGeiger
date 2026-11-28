@@ -19,6 +19,7 @@
 #ifndef EG_DISPLAYBACKEND_H
 #define EG_DISPLAYBACKEND_H
 #include <stdint.h>
+#include "Corium/System/AppHooks.h"
 
 // One backend per panel family
 class DisplayBackend {
@@ -35,8 +36,15 @@ class DisplayBackend {
     virtual bool takes(uint8_t type) = 0;   // display.type it draws
     virtual void unchosen() {}              // another backend was picked
 
-    virtual void setup_wifi(const char* host) { (void)host; }
+    virtual void setup_wifi(const char* host, bool pass = false) { (void)host; (void)pass; }   // pass: it needs the web password
     virtual void safe_mode() {}   // starts the panel too
+#ifdef APP_SETUP_CODE
+    // the setup code screen, ops as AppHooks::setupCode. false = no
+    virtual bool setup_code(corium::AppHooks::SetupScreen op, const char* host, const char* code) {
+      (void)op; (void)host; (void)code;
+      return false;
+    }
+#endif
 #ifdef GEIGER_PUSHBUTTON
     virtual void offline() {}
     virtual void wipe(int seconds) { (void)seconds; }   // 0 = release to wipe

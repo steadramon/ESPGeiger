@@ -23,6 +23,8 @@
 #include "screenJS.gz.h"
 #include "Corium/Module/Registry.h"
 #include "Corium/System/DeviceInfo.h"
+#include "Corium/Net/SetupCode.h"
+#include "Corium/Net/Wifi.h"
 #include "Corium/System/FastMillis.h"
 #include "Corium/Util/Bytes.h"
 #include "Corium/Output/QuietWindow.h"
@@ -245,6 +247,8 @@ void Display::onPrefsLoaded() {
   s_backend->start();
 }
 
+void Display::setup_wifi(const char* host) { backend()->setup_wifi(host, corium::Wifi::webKeyed()); }
+
 #if DISP_HAS(DISP_LCD)
 // safe mode: no prefs, i2c pins still set
 void Display::safe_mode() {
@@ -277,8 +281,40 @@ void Display::loop(unsigned long now) {
     presses(now, own);
     refresh(now);
   }
+#ifdef APP_SETUP_CODE
+  if (code_pin(now)) return;
+#endif
   if (s_backend) s_backend->loop(now);
 }
+
+#ifdef APP_SETUP_CODE
+static const uint16_t PIN_REDRAW_MS = 10000;   // the glass may have been out and back
+
+// hotspot code stays up, awake. Backend loop waits
+bool Display::code_pin(unsigned long now) {
+  if (!s_backend) return false;
+  const char* code = corium::SetupCode::shown();
+  if (!code) {
+    if (!_pinned) return false;
+    _pinned = false;
+    (void)s_backend->setup_code(corium::AppHooks::SCREEN_END, nullptr, nullptr);
+    return false;
+  }
+#ifdef APP_NOTICE
+  if (Notice::shown()) {   // fault line has the screen
+    _pinned = false;
+    return false;
+  }
+#endif
+  if (_pinned && now - _pin_ms < PIN_REDRAW_MS) return true;
+  _pinned = true;
+  _pin_ms = now;
+  _woke.mark(now);
+  refresh(now);
+  (void)s_backend->setup_code(corium::AppHooks::SCREEN_HOTSPOT, corium::DeviceInfo::hostname(), code);
+  return true;
+}
+#endif
 
 void Display::onPrefsSaved() {
   read_timing(_timeout_ms);
@@ -312,6 +348,17 @@ static bool notice_shown() {
 
 // The first tap only wakes it
 void Display::button(unsigned long now, int8_t dir) {
+#ifdef APP_SETUP_CODE
+  // code up, tap doesn't page. Fault line first
+  if (corium::SetupCode::shown()
+#ifdef APP_NOTICE
+      && !Notice::shown()
+#endif
+      ) {
+    if (SETUP_CODE_TAP_HIDES) corium::SetupCode::hide();
+    return;
+  }
+#endif
   _woke.mark(now);
   if (!_lit) {
     refresh(now);
@@ -354,6 +401,9 @@ void Display::presses(unsigned long now, uint16_t ev) {
 
 Display::Sleep Display::sleep(unsigned long now) {
   if (!_auto_off) return AWAKE;
+#ifdef APP_SETUP_CODE
+  if (corium::SetupCode::shown()) return AWAKE;   // before off hours and the timeout
+#endif
   if (alert()) _woke.mark(now);   // an alert wakes it
   // times out once idle for longer than the timeout, hence the + 1
   if (_timeout_ms > 0) return _woke.fresh(now, _timeout_ms + 1) ? AWAKE : TIMED_OUT;

@@ -109,6 +109,10 @@ extern const char APP_NAME[];   // THING_NAME, PROGMEM, App/AppKeys.cpp
 
 // If the saved wifi fails, open the setup hotspot, then run offline
 #define APP_OFFLINE_OK
+// hotspot key is a code on screen, Corium/Net/SetupCode.h
+#ifdef SSD1306_DISPLAY
+#define APP_SETUP_CODE
+#endif
 // Button held at boot is the way back from wifi.mode 1 without serial
 #ifdef GEIGER_PUSHBUTTON
 #define CORIUM_BOOT_BUTTON

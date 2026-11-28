@@ -85,8 +85,11 @@ public:
     bool present() override { return _present; }
     bool takes(uint8_t type) override;
     void unchosen() override { load_pins(); }   // env sensor needs i2c
-    void setup_wifi(const char* host) override;
+    void setup_wifi(const char* host, bool pass = false) override;
     void safe_mode() override;
+#ifdef APP_SETUP_CODE
+    bool setup_code(corium::AppHooks::SetupScreen op, const char* host, const char* code) override;
+#endif
 #ifdef GEIGER_PUSHBUTTON
     void offline() override { wifiDisabled(); }
     void wipe(int seconds) override { if (seconds > 0) wipeCountdown(seconds); else wipeReady(); }
@@ -190,6 +193,9 @@ public:
     void draw_p1_values(const P1& p, float usv);
     bool graph_short();
     void lines(int16_t x, const char* a, const char* b, const char* c);   // 128x32, small font
+#ifdef APP_SETUP_CODE
+    bool show_code(const char* host, const char* code, bool portal);
+#endif
     void setup_driver();
     void reset_panel();
     void draw_splash();

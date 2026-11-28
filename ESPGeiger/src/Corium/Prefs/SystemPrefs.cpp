@@ -24,6 +24,7 @@
 #include "Corium/System/Fs.h"
 #include "Corium/System/KeyStore.h"
 #include "Corium/System/Lifecycle.h"
+#include "Corium/Net/SetupCode.h"
 #include "Corium/WebPortal/WebPortal.h"
 
 CORIUM_PSTR(K_NAME,           "name");
@@ -37,6 +38,10 @@ CORIUM_REGISTER_MODULE(sysprefs)
 CORIUM_PSTR(SY_L_NAM, "Friendly name");
 CORIUM_PSTR(SY_H_NAM, "Optional label for the web pages");
 CORIUM_PSTR(SY_H_WPW, "User admin, 8+ chars, also the hotspot's WiFi password, blank = no login");
+#ifdef APP_SETUP_CODE
+CORIUM_PSTR(SY_L_LCK, "Hotspot code");
+CORIUM_PSTR(SY_H_LCK, "Lock the setup hotspot with a code shown on the screen, from the next hotspot start");
+#endif
 CORIUM_PSTR(SY_L_OTA, "Arduino OTA");
 CORIUM_PSTR(SY_H_OTA, "Enable the Arduino IDE network port");
 CORIUM_PSTR(SY_L_LAT, "Latitude");
@@ -49,6 +54,9 @@ CORIUM_PSTR(SY_O_MHZ, "0|80|160|240");
 static const corium::Pref SYSTEM_PREF_ITEMS[] PROGMEM = {
   {K_NAME,        SY_L_NAM, SY_H_NAM, "",      nullptr, 0, 0,    CORIUM_NAME_MAX, corium::P_STRING, 0},
   {corium::K_WEB_PASS, corium::L_WEB_PASS, SY_H_WPW, "",      nullptr, WEB_PASS_MIN, 0, WEB_PASS_MAX, corium::P_STRING, corium::P_SENSITIVE | corium::P_LOCAL | corium::P_REBOOT},
+#ifdef APP_SETUP_CODE
+  SETUP_LOCK_ROW(SY_L_LCK, SY_H_LCK),
+#endif
   {corium::K_ESPOTA,   SY_L_OTA, SY_H_OTA, "0",     nullptr, 0, 1, 0, corium::P_BOOL, corium::P_ADVANCED | corium::P_REBOOT},
   {corium::K_ORIGIN,   nullptr,  nullptr,  "1",     nullptr, 0, 1, 0, corium::P_BOOL, corium::P_HIDDEN},
   // max backoff s, 0 = every interval

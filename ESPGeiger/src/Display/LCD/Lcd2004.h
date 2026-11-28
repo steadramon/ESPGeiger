@@ -36,8 +36,11 @@ class Lcd2004 : public DisplayBackend {
     void reload() override;
     bool present() override { return _present; }
     bool takes(uint8_t type) override { return type == DISP_LCD; }
-    void setup_wifi(const char* host) override;
+    void setup_wifi(const char* host, bool pass = false) override;
     void safe_mode() override;
+#ifdef APP_SETUP_CODE
+    bool setup_code(corium::AppHooks::SetupScreen op, const char* host, const char* code) override;
+#endif
     void resync(uint16_t skip = Hd44780I2c::NO_CLEAR);
 
     static constexpr uint8_t COLS = 20;
@@ -57,6 +60,7 @@ class Lcd2004 : public DisplayBackend {
     uint8_t flush();
     uint8_t work();
     bool show_now(PGM_P l0, PGM_P l1 = nullptr, const char* l2 = nullptr);
+    bool push();
     void blank();
 
     Hd44780I2c _lcd;

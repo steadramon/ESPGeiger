@@ -39,6 +39,9 @@
 #include "App/Health.h"
 #include "Corium/Output/Buzzer.h"
 #include "Corium/System/BootGuard.h"
+#ifdef APP_SETUP_CODE
+#include "Display/Display.h"
+#endif
 
 #if M_HAS_COUNTER
 namespace CounterRoutes { void registerRoutes(EGHttpServer& http); }
@@ -160,4 +163,10 @@ uint32_t lx_app_due(uint32_t now) { return gcounter.msUntilLoop(now); }
 void lx_app_wake() { GeigerInput::post(); }
 void lx_app_woke() { GeigerInput::take(); }
 void lx_app_counts(char* b, size_t n) { snprintf(b, n, "cpm %d  usv/h %.3f", gcounter.get_cpm(), gcounter.get_usv()); }
+#endif
+
+#ifdef APP_SETUP_CODE
+bool corium::AppHooks::setupCode(SetupScreen op, const char* host, const char* code) {
+  return display.setup_code(op, host, code);
+}
 #endif

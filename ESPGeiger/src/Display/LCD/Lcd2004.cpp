@@ -22,6 +22,7 @@
 #include <stdarg.h>
 #include <EGFormat.h>
 #include "Counter/Counter.h"
+#include "Corium/Net/SetupCode.h"
 #include "Counter/CounterMaths.h"
 #include "Display/Display.h"
 #include "Corium/Logger/Logger.h"
@@ -272,6 +273,11 @@ bool Lcd2004::show_now(PGM_P l0, PGM_P l1, const char* l2) {
   at(0, 0, l0);
   if (l1) at(1, 0, l1);
   if (l2) at(2, 0, W_FMT_S, l2);
+  return push();
+}
+
+// The frame out now. false = a send failed
+bool Lcd2004::push() {
   uint8_t r;
   while ((r = work()) == 1) delay(STEP_MS);
   if (r) corium::Log::console(PSTR("LCD: Boot screen not sent"));
@@ -397,14 +403,47 @@ bool Lcd2004::screen(const uint8_t*& buf, uint16_t& w, uint16_t& h) {
   return true;
 }
 
-void Lcd2004::setup_wifi(const char* host) {
-  if (_present) (void)show_now(PSTR("Setup portal"), PSTR("Join WiFi:"), host);
+void Lcd2004::setup_wifi(const char* host, bool pass) {
+  if (!_present) return;
+  blank();
+  at(0, 0, PSTR("Setup portal"));
+  at(1, 0, PSTR("Join WiFi:"));
+  at(2, 0, W_FMT_S, host);
+  if (pass) at(3, 0, PSTR("Pass: web password"));
+  (void)push();
 }
 
 void Lcd2004::safe_mode() {
   start();
   if (_present) (void)show_now(PSTR("Safe mode"));
 }
+
+#ifdef APP_SETUP_CODE
+// SETUP_CODE_LCD is the one switch, the screen is written either way
+bool Lcd2004::setup_code(corium::AppHooks::SetupScreen op, const char* host, const char* code) {
+  namespace AppHooks = corium::AppHooks;
+  const bool counts = SETUP_CODE_LCD && _present && s_bus_fails < BUS_FAILS;
+  switch (op) {
+    case AppHooks::SCREEN_CAN:
+      return counts && _bright && display.lit();   // backlight is the screen
+    case AppHooks::SCREEN_LIVE:
+      return counts;
+    case AppHooks::SCREEN_END:
+      _redraw = true;
+      corium::Registry::post(&display);
+      return true;
+    default:
+      break;
+  }
+  if (!counts || !_bright || !display.lit()) return false;
+  blank();
+  at(0, 0, op == AppHooks::SCREEN_PORTAL ? PSTR("Setup portal") : PSTR("WiFi lost"));
+  at(1, 0, W_FMT_S, host);
+  at(2, 0, PSTR("Pass: %s"), code);
+  at(3, 0, PSTR("192.168.4.1"));
+  return push();
+}
+#endif
 
 #endif
 #endif

@@ -19,6 +19,7 @@
 #include "Wifi.h"
 #include "WifiLink.h"
 #include "WifiSetup.h"
+#include "SetupCode.h"
 #ifdef ESP8266
 #include <ESP8266WiFi.h>
 #include <user_interface.h>
@@ -57,6 +58,46 @@ CORIUM_PSTR(K_DOWN_MAX, "down_max");
 static const uint8_t MODE_OFF = 1;
 static const uint8_t MODE_AP  = 2;
 static const size_t AP_PASS_MIN = 8;   // wpa2
+
+// the web password as the AP's key, null = open (the pages still ask)
+static const char* web_key() {
+  const char* pass = corium::Prefs::getString("sys", corium::K_WEB_PASS);
+  return strlen(pass) >= AP_PASS_MIN ? pass : nullptr;
+}
+
+bool corium::Wifi::webKeyed() { return web_key() != nullptr; }
+
+#ifdef APP_SETUP_CODE
+static const bool CODE_MODE2 = SETUP_CODE_MODE2;
+#else
+static const bool CODE_MODE2 = false;
+#endif
+
+// AP key: web password, else setup code if a screen shows it, else null = open
+static const char* ap_key(bool use_code, bool portal) {
+  const char* web = web_key();
+#ifdef APP_SETUP_CODE
+  if (use_code && !(SETUP_CODE_WEBPASS_WINS && web)) {
+    const char* code = corium::SetupCode::arm(corium::DeviceInfo::hostname(), portal);
+    if (code) return code;
+  }
+#else
+  (void)use_code;
+  (void)portal;
+#endif
+  return web;
+}
+
+// screen stopped answering. STAY_LOCKED 0: AP goes back to today's key for the session
+static void code_lost() {
+#ifdef APP_SETUP_CODE
+  if (SETUP_CODE_STAY_LOCKED || !corium::SetupCode::lost()) return;
+  corium::SetupCode::release();
+  bool hide = corium::Wifi::ap && corium::Prefs::getBool("wifi", K_AP_HIDE);
+  (void)WiFi.softAP(corium::DeviceInfo::hostname(), web_key(), 1, hide);
+  corium::Log::console(PSTR("WiFi: Screen lost, hotspot key is %s"), web_key() ? PSTR("web password") : PSTR("open"));
+#endif
+}
 
 static_assert(WIFI_SSID_MAX == EGPORTAL_SSID_MAX, "one ssid max");
 
@@ -725,10 +766,10 @@ static char* setup_portal(EGPortal* portal) {
     return true;
   });
   portal->onReset([](void*) { s_reset = true; });
-  // AP is open but every page asks for the password, same as the web UI
+  // every page asks for the password, same as the web UI
   portal->setBasicAuth(FPSTR(W_ADMIN), corium::Prefs::getString("sys", corium::K_WEB_PASS), FPSTR(APP_NAME));
   portal->setAuthHelp(corium::AUTH_HELP);
-  bool up = portal->begin(corium::DeviceInfo::hostname());
+  bool up = portal->begin(corium::DeviceInfo::hostname(), ap_key(true, true));
   reset_wifi_tx_power_default();   // after begin(), full power
   corium::Log::console(PSTR("WiFi: Setup portal %sup on AP %s"), up ? PSTR("") : PSTR("NOT "),
                        corium::DeviceInfo::hostname());
@@ -800,6 +841,7 @@ static void run_portal(EGPortal* portal, const char* ssid) {
     uint32_t now = corium::fastMillis();
     bool testing = corium::Wifi::testStep(now);   // before the poll, so Improv answers its end in AP_STA
     console.pollBoot();
+    code_lost();
     corium::Clock::stampNow();   // so the restart keeps the time
     delay(portal->busy() ? 1 : 10);   // work waiting, back in 1 ms
     if (leaving(leave, now) || !ssid) continue;   // first setup, wait forever
@@ -822,7 +864,7 @@ static bool sta_up() {
   return corium::Wifi::applyStaticConfig();
 }
 
-static bool start_ap();
+static bool start_ap(bool use_code);
 static uint32_t s_ap_seen = 0;   // the fallback AP's last client, or its start
 
 #ifdef APP_OFFLINE_OK
@@ -849,7 +891,7 @@ static void dns_down() {
 // Offline builds: own AP with the UI, and it keeps counting
 static void fallback_ap() {
   corium::Log::console(PSTR("WiFi: Saved network failed, setup hotspot"));
-  if (start_ap()) {
+  if (start_ap(true)) {
     corium::Wifi::go(corium::Wifi::HOTSPOT, JOIN_FAILED);
 #ifdef APP_OFFLINE_OK
     dns_up();
@@ -864,6 +906,9 @@ bool corium::Wifi::apHeld(uint32_t now) {
   uint32_t mins = corium::Prefs::getUInt("wifi", corium::K_HS_HOLD);   // 0 = stays up
   if (mins == 0 || now - s_ap_seen < mins * 60000UL) return true;
   (void)WiFi.softAPdisconnect(true);
+#ifdef APP_SETUP_CODE
+  corium::SetupCode::release();
+#endif
 #ifdef APP_OFFLINE_OK
   dns_down();
 #endif
@@ -917,6 +962,9 @@ CORIUM_NODISCARD static bool join_or_portal() {
   corium::Wifi::go(corium::Wifi::PORTAL, PSTR("portal"));
   run_portal(portal, have_creds ? c.ssid : nullptr);
   portal->end();
+#ifdef APP_SETUP_CODE
+  corium::SetupCode::release();
+#endif
   delete portal;
   free(notice);
   if (corium::Wifi::offlineForced) {
@@ -936,22 +984,24 @@ bool corium::Wifi::offlineNow() {
 }
 
 // Own AP with the whole UI, no network
-static bool start_ap() {
+static bool start_ap(bool use_code) {
   WiFi.mode(WIFI_AP);
   corium::Wifi::applyRuntimeNetPrefs();
-  const char* pass = corium::Prefs::getString("sys", corium::K_WEB_PASS);
   // short or no password, the AP is open but the pages still ask
-  bool locked = strlen(pass) >= AP_PASS_MIN;
+  const char* pass = ap_key(use_code, false);
   bool hide = corium::Prefs::getBool("wifi", K_AP_HIDE);
-  if (!WiFi.softAP(corium::DeviceInfo::hostname(), locked ? pass : nullptr, 1, hide)) {
+  if (!WiFi.softAP(corium::DeviceInfo::hostname(), pass, 1, hide)) {
     corium::Log::console(PSTR("WiFi: AP failed"));
+#ifdef APP_SETUP_CODE
+    corium::SetupCode::release();
+#endif
     return false;
   }
   corium::Wifi::local_ip = WiFi.softAPIP();   // what the pages and screen show
   char ip[16];
   corium::Wifi::formatIP(ip, sizeof(ip));
   corium::Log::console(PSTR("WiFi: AP %s at %s (%s)"), corium::DeviceInfo::hostname(), ip,
-                       locked ? PSTR("web password") : PSTR("open"));
+                       !pass ? PSTR("open") : pass == web_key() ? PSTR("web password") : PSTR("setup code"));
   return true;
 }
 
@@ -997,7 +1047,7 @@ bool corium::Wifi::connectOrPortal() {
   uint32_t mode = corium::Prefs::getUInt("wifi", K_MODE);
   if (mode == MODE_OFF || mode == MODE_AP) {
     corium::Wifi::offlineForced = true;
-    if (mode == MODE_AP && start_ap()) {
+    if (mode == MODE_AP && start_ap(CODE_MODE2)) {
       go(AP_MODE, PSTR("wifi.mode"));
       return false;
     }
@@ -1041,6 +1091,7 @@ void WifiModule::loop(unsigned long now) {
   }
 #endif
   if (corium::Wifi::testing() && corium::Wifi::testStep(now)) corium::Registry::dueIn(this, TEST_STEP_MS);
+  code_lost();
   if (corium::Wifi::look(now)) corium::Registry::emit(corium::Wifi::TOPIC_CHANGED);
 }
 
@@ -1060,6 +1111,9 @@ static const corium::Pref WIFI_PREF_ITEMS[] PROGMEM = {
   {K_DOWN_MAX, nullptr, nullptr, WIFI_DOWN_MAX_DEFAULT, nullptr, 0, 1440, 0, corium::P_UINT, corium::P_HIDDEN | corium::P_LOCAL},
 #ifdef APP_OFFLINE_OK
   {corium::K_HS_HOLD, nullptr, nullptr, "10",        nullptr, 0, 1440, 0, corium::P_UINT, corium::P_HIDDEN | corium::P_LOCAL},
+#endif
+#ifdef APP_SETUP_CODE
+  SETUP_CODE_ROW,
 #endif
 };
 

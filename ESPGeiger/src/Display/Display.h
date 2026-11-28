@@ -72,7 +72,12 @@ class Display : public corium::Module {
     static bool add(DisplayBackend* b);
 
     void button(unsigned long now, int8_t dir);
-    void setup_wifi(const char* host) { backend()->setup_wifi(host); }
+    void setup_wifi(const char* host);
+#ifdef APP_SETUP_CODE
+    bool setup_code(corium::AppHooks::SetupScreen op, const char* host, const char* code) {
+      return backend()->setup_code(op, host, code);
+    }
+#endif
 #if DISP_HAS(DISP_LCD)
     void safe_mode();
 #else
@@ -171,6 +176,11 @@ class Display : public corium::Module {
     corium::MRead _warn = nullptr;
 
     bool on_hours();
+#ifdef APP_SETUP_CODE
+    bool code_pin(unsigned long now);
+    bool _pinned = false;
+    unsigned long _pin_ms = 0;
+#endif
     bool _started = false;
     bool _auto_off = true;
     corium::Stamp _woke;

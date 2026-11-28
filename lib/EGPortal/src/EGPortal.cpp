@@ -100,6 +100,7 @@ static const char RESCAN_HTML[] PROGMEM =
 
 bool EGPortal::begin(const char* apSsid, const char* apPassword) {
   if (_active) return true;
+  if (apPassword && !(apPassword[0] && passOk(apPassword))) return false;   // "" is not open
 
   // STA only, AP_STA scan is unreliable
   WiFi.mode(WIFI_STA);
@@ -115,7 +116,7 @@ bool EGPortal::begin(const char* apSsid, const char* apPassword) {
   WiFi.mode(WIFI_MODE_APSTA);
 #endif
   // ch 1, on the strongest neighbour's channel some scans never heard it
-  bool up = WiFi.softAP(apSsid, (apPassword && apPassword[0]) ? apPassword : nullptr);
+  bool up = WiFi.softAP(apSsid, apPassword);
 
   IPAddress apIp = WiFi.softAPIP();
   up = _dns.begin(53, EGTcpAddr(apIp[0], apIp[1], apIp[2], apIp[3])) && up;

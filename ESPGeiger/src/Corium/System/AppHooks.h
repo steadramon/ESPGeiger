@@ -19,6 +19,9 @@
 #ifndef CORIUM_APP_HOOKS_H
 #define CORIUM_APP_HOOKS_H
 
+#include <stdint.h>
+#include "App/AppConfig.h"
+
 class EGHttpServer;
 class EGHttpResponse;
 class EGJson;
@@ -34,6 +37,11 @@ namespace AppHooks {
   void aboutJson(EGJson& j);   // /about fields
   void metrics(EGHttpResponse& res, const char* cid);   // After the measure rows
   void onCrash();   // 8266 crash callback, runs before the stack prints. No heap, Serial or libc in here
+#ifdef APP_SETUP_CODE
+  // setup code on screen. false = no such screen, not drawn, or send failed
+  enum SetupScreen : uint8_t { SCREEN_CAN, SCREEN_PORTAL, SCREEN_HOTSPOT, SCREEN_LIVE, SCREEN_END };
+  bool setupCode(SetupScreen op, const char* host, const char* code);
+#endif
 }
 }  // namespace corium
 

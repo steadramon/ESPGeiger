@@ -42,6 +42,8 @@
 #include "Corium/System/PinSafety.h"
 #include "Corium/System/Uptime.h"
 #include "Corium/Net/Wifi.h"
+#include "Corium/Net/SetupCode.h"
+#include "Corium/Util/Wipe.h"
 #include "Corium/Util/StringUtil.h"
 #include "Corium/Util/Words.h"
 #include "Counter/CounterMaths.h"
@@ -666,8 +668,10 @@ static const uint32_t BUS_RETRY_MS = 60000;
 static uint8_t s_bus_fails = 0;
 static uint32_t s_bus_retry = 0;
 static bool s_bus_skip = false;
+static bool s_draw_ok = true;   // every transfer since it was set went
 
 static void bus_result(bool ok) {
+  if (!ok) s_draw_ok = false;
   if (ok) {
     if (s_bus_fails >= BUS_FAILS) {
       corium::Log::console(PSTR("OLED: Back"));
@@ -687,7 +691,10 @@ static uint8_t oled_i2c(u8x8_t* u8x8, uint8_t msg, uint8_t arg_int, void* arg_pt
   switch (msg) {
     case U8X8_MSG_BYTE_START_TRANSFER:
       s_bus_skip = s_bus_fails >= BUS_FAILS && !corium::reached(corium::fastMillis(), s_bus_retry);
-      if (s_bus_skip) break;   // esp32 Wire holds its lock until endTransmission
+      if (s_bus_skip) {
+        s_draw_ok = false;
+        break;   // esp32 Wire holds its lock until endTransmission
+      }
       Wire.setClock(u8x8->bus_clock);
       Wire.beginTransmission(u8x8_GetI2CAddress(u8x8) >> 1);
       break;
@@ -920,7 +927,7 @@ void SSD1306Display::redraw(unsigned long now) {
   loop(now);
 }
 
-void SSD1306Display::setup_wifi(const char* s) {
+void SSD1306Display::setup_wifi(const char* s, bool pass) {
   if (!take_screen()) return;
 #if DISP_HAS_TINY
   if (isTiny()) {
@@ -931,20 +938,81 @@ void SSD1306Display::setup_wifi(const char* s) {
     char line[16];
     snprintf_P(line, sizeof(line), PSTR("AP: %s"), dash ? dash + 1 : host);
     drawStr(0, 15, line);
+    if (pass) drawStrP(0, 28, PSTR("Web password"));
     sendBuffer();
     return;
   }
 #endif
   if (isShort()) {
-    lines(0, PSTR("Setup portal"), PSTR("Join WiFi:"), s);
+    if (pass) lines(0, PSTR("Join WiFi:"), s, PSTR("Pass: web password"));
+    else lines(0, PSTR("Setup portal"), PSTR("Join WiFi:"), s);
     sendBuffer();
     return;
   }
   drawTPString(*this, 0, 10, DialogInput_plain_12, PSTR("Setup portal"));
   drawTPString(*this, 0, 24, DialogInput_plain_12, PSTR("Join WiFi:"));
   drawTPString(*this, 0, 38, DialogInput_plain_12, s);
+  if (pass) {
+    setFont(U8G2_FONT_ARIAL_10);
+    drawStrP(0, 52, PSTR("Pass: web password"));
+  }
   sendBuffer();
 }
+
+#ifdef APP_SETUP_CODE
+// true = the panel took every byte of it, which is all the bus can say
+bool SSD1306Display::show_code(const char* host, const char* code, bool portal) {
+  if (_ota_lock || !take_screen()) return false;   // the update banner keeps the glass
+  s_draw_ok = true;
+  setPowerSave(0);
+  oled_on = true;
+  if (corium::Prefs::getUInt("display", EG_K_BRIGHTNESS) < 25) setContrast(64);   // a dark panel can't be read
+  char b[corium::SetupCode::LEN_MAX + 8];
+  snprintf_P(b, sizeof(b), PSTR("Pass: %s"), code);
+  PGM_P title = portal ? PSTR("Setup portal") : PSTR("WiFi lost");
+  if (isTiny()) {
+    setFont(U8G2_FONT_ARIAL_10);
+    const char* dash = strrchr(host, '-');
+    char ap[16];
+    snprintf_P(ap, sizeof(ap), PSTR("AP: %s"), dash ? dash + 1 : host);
+    drawStr(0, 2, ap);
+    const uint8_t n = (uint8_t)strlen(code), h = n > 8 ? (n + 1) / 2 : n;   // 72 px takes 8
+    snprintf_P(b, sizeof(b), PSTR("%.*s"), h, code);
+    drawStr(0, 15, b);
+    if (n > h) drawStr(0, 28, code + h);
+  } else if (isShort()) {
+    setFont(U8G2_FONT_ARIAL_10);
+    drawStr(0, 0, host);
+    drawStr(0, 11, b);
+  } else {
+    drawTPString(*this, 0, 10, DialogInput_plain_12, title);
+    drawTPString(*this, 0, 24, DialogInput_plain_12, PSTR("Join WiFi:"));
+    drawTPString(*this, 0, 38, DialogInput_plain_12, host);
+    drawTPString(*this, 0, 52, DialogInput_plain_12, b);
+  }
+  sendBuffer();
+  ::wipe(b, sizeof(b));   // not the member wipe(seconds)
+  return s_draw_ok;
+}
+
+bool SSD1306Display::setup_code(corium::AppHooks::SetupScreen op, const char* host, const char* code) {
+  namespace AppHooks = corium::AppHooks;
+  switch (op) {
+    case AppHooks::SCREEN_CAN:
+    case AppHooks::SCREEN_LIVE:
+      return _present && s_bus_fails < BUS_FAILS;
+    case AppHooks::SCREEN_END:
+      reload();   // the brightness pref is back
+      oled_last_update = 0;   // full frame
+      _send_rows_left = 0;
+      _next_render_due = corium::fastMillis();
+      corium::Registry::every(&display, loop_ms());
+      return true;
+    default:
+      return show_code(host, code, op == AppHooks::SCREEN_PORTAL);
+  }
+}
+#endif
 
 void SSD1306Display::safe_mode() {
   start();

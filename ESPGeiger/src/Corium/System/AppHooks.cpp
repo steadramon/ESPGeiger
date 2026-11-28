@@ -29,6 +29,9 @@ APP_HOOK void corium::AppHooks::rowTail(const char*, const char*, EGHttpResponse
 APP_HOOK void corium::AppHooks::aboutJson(EGJson&) {}
 APP_HOOK void corium::AppHooks::metrics(EGHttpResponse&, const char*) {}
 APP_HOOK void corium::AppHooks::onCrash() {}
+#ifdef APP_SETUP_CODE
+APP_HOOK bool corium::AppHooks::setupCode(SetupScreen, const char*, const char*) { return false; }
+#endif
 
 APP_HOOK extern const char APP_CSS[] PROGMEM = "";
 APP_HOOK extern const char APP_THEME_JS[] PROGMEM = "";
