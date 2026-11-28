@@ -972,6 +972,36 @@ static void hass_remove(const char* r, const char* disc)
   s_mq.publish(path, "", 1, false);
 }
 
+#if !M_HAS_COUNTER
+// A station on this host had these: type letter, then the name. A walk takes them out of HA's list
+static const char HASS_GONE[] PROGMEM = "scpm\0scpm5\0scpm15\0susv\0sc_total\0bwarn\0balert\0btube\0bser_ok\0bproblem\0";
+
+// nullptr past the end
+static const char* hass_gone(uint8_t k) {
+  for (const char* g = HASS_GONE; pgm_read_byte(g); g += strlen_P(g) + 1) {
+    if (k-- == 0) return g;
+  }
+  return nullptr;
+}
+
+static uint8_t hass_count() {
+  uint8_t n = 0;
+  while (hass_row(n)) n++;
+  return n;
+}
+
+static void hass_remove_gone(const char* g, const char* disc) {
+  char name[16];
+  size_t n = strlen_P(g + 1);
+  if (n >= sizeof(name)) n = sizeof(name) - 1;
+  memcpy_P(name, g + 1, n);
+  name[n] = '\0';
+  char path[HASS_PATH_LEN];
+  hass_path(path, sizeof(path), disc, pgm_read_byte(g) == 'b' ? H_TYPE_BINSENS : H_TYPE_SENSOR, name);
+  s_mq.publish(path, "", 1, false);
+}
+#endif
+
 void MQTT_Client::stepHassDiscovery() {
   if (_hass_walk_state == HASS_IDLE) return;
   // Wait for acks to free room, a refused one would be a sensor missing in HA
@@ -981,6 +1011,11 @@ void MQTT_Client::stepHassDiscovery() {
     if (_hass_walk_state == HASS_PUBLISH) hass_publish(r, getRootTopic(), _hass_disc);
     else hass_remove(r, _hass_disc);
     _hass_idx++;
+#if !M_HAS_COUNTER
+  } else if (const char* g = hass_gone(_hass_idx - hass_count())) {
+    hass_remove_gone(g, _hass_disc);
+    _hass_idx++;
+#endif
   } else if (_hass_walk_state == HASS_PUBLISH) {
     _hass_last_s = (unsigned long)corium::DeviceInfo::uptime();
     if (_hass_last_s == 0) _hass_last_s = 1;

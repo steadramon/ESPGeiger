@@ -69,27 +69,27 @@ static bool peer_ok(const Frame& f) {
 static Reason ident_ok(const Frame& f) {
   if (!type_ok(f.type)) return R_TYPE;
   if (!id_ok(f.id) || f.seq == 0) return R_ID;
-  return R_OK;
+  return R_GOOD;
 }
 
 static Reason ranges_ok(const Frame& f) {
   if (f.type == T_CLICK && !pct_ok(f.click.hum)) return R_RANGE;
-  if (f.type != T_STATS) return R_OK;
+  if (f.type != T_STATS) return R_GOOD;
   const Stats& s = f.stats;
   if (!pct_ok(s.pwm) || !coord_ok(s.lat_x100, LAT_MAX) || !coord_ok(s.lon_x100, LON_MAX)) return R_RANGE;
-  return tube_ok(s.tube) ? R_OK : R_RANGE;
+  return tube_ok(s.tube) ? R_GOOD : R_RANGE;
 }
 
 static Reason rules_ok(const Frame& f) {
   if (f.type == T_CMD && (f.delta != 0 || !peer_ok(f))) return R_RANGE;
   if (f.type == T_ACK && (f.delta != 0 || !peer_ok(f) || f.ack.status > ACK_STATUS_MAX)) return R_RANGE;
-  return R_OK;
+  return R_GOOD;
 }
 
 // Step 8, for decode and encode: the field ranges, the label, then the rules of a command or an ack
 static Reason fields_ok(const Frame& f) {
   Reason x = ranges_ok(f);
-  if (x != R_OK) return x;
+  if (x != R_GOOD) return x;
   if (f.mac && !label_ok(f.label)) return R_LABEL;
   return rules_ok(f);
 }
@@ -113,20 +113,20 @@ static Reason plen_in(const uint8_t* p, size_t len, const Frame& f) {
   size_t plen = f.plen;
   if (plen > len) return R_PLEN;
   switch (f.type) {
-    case T_CLICK: return plen >= CLICK_MIN ? R_OK : R_PLEN;
-    case T_STATS: return plen >= STATS_MIN ? R_OK : R_PLEN;
+    case T_CLICK: return plen >= CLICK_MIN ? R_GOOD : R_PLEN;
+    case T_STATS: return plen >= STATS_MIN ? R_GOOD : R_PLEN;
     case T_CMD:
       if (plen < CMD_BASE) return R_PLEN;
-      return plen == CMD_BASE + p[ARGS_AT] ? R_OK : R_PLEN;
-    default: return plen == ACK_LEN ? R_OK : R_PLEN;
+      return plen == CMD_BASE + p[ARGS_AT] ? R_GOOD : R_PLEN;
+    default: return plen == ACK_LEN ? R_GOOD : R_PLEN;
   }
 }
 
 // Step 5. Commands and acks carry a tag and nothing else
 static Reason flags_in(uint8_t flags, uint8_t type) {
   if (flags & F_RESERVED) return R_FLAG;
-  if (type == T_CMD || type == T_ACK) return flags == F_MAC ? R_OK : R_FLAG;
-  return R_OK;
+  if (type == T_CMD || type == T_ACK) return flags == F_MAC ? R_GOOD : R_FLAG;
+  return R_GOOD;
 }
 
 static void click_in(ByteReader& r, Click& c) {
@@ -158,7 +158,7 @@ static Reason stats_in(ByteReader& r, Stats& s) {
   s.lat_x100 = r.i16();
   s.lon_x100 = r.i16();
   s.hwhash = r.le32();
-  return tube_in(tube, s.tube) ? R_OK : R_RANGE;
+  return tube_in(tube, s.tube) ? R_GOOD : R_RANGE;
 }
 
 // too many args is refused before one is read
@@ -169,7 +169,7 @@ static Reason cmd_in(ByteReader& r, Cmd& c) {
   c.args_len = r.u8();
   if (c.args_len > CMD_ARGS_MAX) return R_RANGE;
   r.bytes(c.args, c.args_len);
-  return R_OK;
+  return R_GOOD;
 }
 
 static void ack_in(ByteReader& r, Ack& a) {
@@ -183,17 +183,17 @@ static void ack_in(ByteReader& r, Ack& a) {
 static Reason body_in(const uint8_t* p, Frame& f) {
   ByteReader r(p + HDR_LEN, f.plen - HDR_LEN - CRC_LEN);
   switch (f.type) {
-    case T_CLICK: click_in(r, f.click); return R_OK;
+    case T_CLICK: click_in(r, f.click); return R_GOOD;
     case T_STATS: return stats_in(r, f.stats);
     case T_CMD: return cmd_in(r, f.cmd);
-    default: ack_in(r, f.ack); return R_OK;
+    default: ack_in(r, f.ack); return R_GOOD;
   }
 }
 
 // Step 8
 static Reason fields_in(const uint8_t* p, Frame& f) {
   Reason x = body_in(p, f);
-  if (x != R_OK) return x;
+  if (x != R_GOOD) return x;
   if (f.mac) {
     f.label = p[f.plen];
     memcpy(f.tag, p + f.plen + LABEL_LEN, TAG_LEN);
@@ -206,20 +206,20 @@ Reason decode(const uint8_t* p, size_t len, Frame& out) {
   memset(&f, 0, sizeof(f));
   uint8_t flags = 0;
   Reason x = head(p, len, f, flags);
-  if (x != R_OK) return x;
+  if (x != R_GOOD) return x;
   x = plen_in(p, len, f);
-  if (x != R_OK) return x;
+  if (x != R_GOOD) return x;
   x = flags_in(flags, f.type);
-  if (x != R_OK) return x;
+  if (x != R_GOOD) return x;
   f.mac = (flags & F_MAC) != 0;
   f.alert = (flags & F_ALERT) != 0;
   f.fault = (flags & F_FAULT) != 0;
   if (len != (size_t)f.plen + (f.mac ? TRAILER_LEN : 0)) return R_LEN;
   if (crc16(p, f.plen - CRC_LEN) != rdLe16(p + f.plen - CRC_LEN)) return R_CRC;
   x = fields_in(p, f);
-  if (x != R_OK) return x;
+  if (x != R_GOOD) return x;
   out = f;
-  return R_OK;
+  return R_GOOD;
 }
 
 // 0 = a type, flags or args that decode would refuse
@@ -305,7 +305,7 @@ static void body_out(ByteWriter& w, const Frame& f) {
 
 size_t encode(const Frame& f, uint8_t* out, size_t cap) {
   size_t plen = plen_of(f);
-  if (!plen || ident_ok(f) != R_OK || fields_ok(f) != R_OK) return 0;
+  if (!plen || ident_ok(f) != R_GOOD || fields_ok(f) != R_GOOD) return 0;
   ByteWriter w(out, cap);
   w.le24(f.id);
   w.le16(f.seq);

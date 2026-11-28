@@ -73,7 +73,7 @@ static constexpr int16_t LAT_MAX = 9000;
 static constexpr int16_t LON_MAX = 18000;
 
 // Why a frame was refused, a counter each. len is also a wrong exact length, id is also seq 0
-enum Reason : uint8_t { R_OK, R_LEN, R_TYPE, R_ID, R_PLEN, R_FLAG, R_CRC, R_RANGE, R_LABEL, R_COUNT };
+enum Reason : uint8_t { R_GOOD, R_LEN, R_TYPE, R_ID, R_PLEN, R_FLAG, R_CRC, R_RANGE, R_LABEL, R_COUNT };
 
 struct Click {
   uint16_t cpm_x10, hv_x10, boot, usv_x100;
@@ -125,7 +125,7 @@ struct Frame {
   Ack ack;
 };
 
-// Pure, no heap, reads nothing past len. out is only set when it returns R_OK
+// Pure, no heap, reads nothing past len. out is only set when it returns R_GOOD
 Reason decode(const uint8_t* p, size_t len, Frame& out);
 
 // header, body, CRC, then label and tag if f.mac. Bytes written, 0 if no fit or decode would refuse
