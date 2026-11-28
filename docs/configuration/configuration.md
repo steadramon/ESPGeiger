@@ -38,12 +38,13 @@ Some pins save with a warning shown after the save:
 
 <!-- gen:prefs sys hidden=origin -->
 
-| Setting | Key | Type | Default | Description |
-|---|---|---|---|---|
-| Friendly name | `sys.name` | String (32) | (empty) | Optional human label shown in the web UI title and `/about`. Blank falls back to the hostname (e.g. `ESPGeiger-a1b2c3`). |
-| Web password | `sys.web_pass` | String (32) | (empty) | Optional HTTP Basic Auth password (user is `admin`), 8 or more characters; a shorter one set before keeps working. Blank disables auth. Sensitive. Restart to apply. |
-| Arduino OTA | `sys.espota` | Boolean | `0` off | Firmware uploads from PlatformIO (espota) or the Arduino IDE network port. The Update page works without it. Restart to apply. |
-| Origin check | `sys.origin` | Boolean | `1` on | Refuse saves sent from other websites. |
+| Setting | Key | Type | Default | Builds | Description |
+|---|---|---|---|---|---|
+| Friendly name | `sys.name` | String (32) | (empty) | all | Optional human label shown in the web UI title and `/about`. Blank falls back to the hostname (e.g. `ESPGeiger-a1b2c3`). |
+| Web password | `sys.web_pass` | String (32) | (empty) | all | Optional HTTP Basic Auth password (user is `admin`), 8 or more characters; a shorter one set before keeps working. Blank disables auth. Sensitive. Restart to apply. |
+| Hotspot code | `sys.ap_lock` | Boolean | `1` on | OLED builds | Lock the setup hotspot with a code shown on the screen (see [Setup code](/install/setup#setup-code)). A web password of 8+ chars is used instead. No screen, no code. Changing it does not touch a hotspot that is already up, it applies from the next hotspot start |
+| Arduino OTA | `sys.espota` | Boolean | `0` off | all | Firmware uploads from PlatformIO (espota) or the Arduino IDE network port. The Update page works without it. Restart to apply. |
+| Origin check | `sys.origin` | Boolean | `1` on | all | Refuse saves sent from other websites. |
 
 <!-- /gen -->
 
@@ -332,16 +333,17 @@ Most take effect on the next restart. `wifi.sleep` applies at once; `wifi.down_m
 
 <!-- gen:prefs wifi hidden -->
 
-| Setting | Key | Type | Default | Description |
-|---|---|---|---|---|
-| `sleep` | `wifi.sleep` | Int 0-2 | `1` | Wi-Fi radio power save. `0` = light sleep (lowest power, ping varies the most), `1` = modem sleep (DTIM aligned, balanced), `2` = none (radio always on, snappiest ping, around 30 mA more current). USB-powered ESP32 devices benefit from `2`; battery builds usually prefer `1`. UDP-Receiver builds use the **RX sleep** setting on the Input tab instead of this one. |
-| `tx_power` | `wifi.tx_power` | Int 0-20 | `0` | Transmit power in dBm. `0` keeps the platform default (typically around 20 dBm). Lower values can reduce coupling with sensitive analogue circuitry on the same board and save power on battery builds, at the cost of effective range. |
-| `country` | `wifi.country` | String (3) | (empty) | ISO 2-letter country code (for example `GB`, `US`, `DE`, `JP`). Empty uses the platform default, which restricts channels in some regions. Set this if your router is on channel 12 or 13 (EU) or 14 (JP) and the device cannot see or connect to it. |
-| `phy_mode` | `wifi.phy_mode` | Int 0-3 | `0` | Wi-Fi PHY lock-down. `0` lets the device negotiate (recommended). `1` = 802.11b only, `2` = b/g, `3` = b/g/n. Use this only as a workaround for routers that fail to negotiate higher rates cleanly. |
-| `mode` | `wifi.mode` | Int 0-2 | `0` | `0` = join the saved network, `1` = no Wi-Fi at all, `2` = its own hotspot with the web UI (see [Serial](/output/serial#its-own-hotspot)). |
-| `ap_hide` | `wifi.ap_hide` | Boolean | `0` off | Hide the hotspot name in `wifi.mode` `2`. |
-| `down_max` | `wifi.down_max` | Int 0-1440 | `60` | Minutes the saved network can be gone before the device restarts to try again. It keeps retrying every 30 s meanwhile. `0` never restarts for an outage. |
-| `hs_hold` | `wifi.hs_hold` | Int 0-1440 | `10` | Minutes the setup hotspot stays up with no phone or laptop on it, after the saved network fails. Then the hotspot turns off and the device keeps counting offline. `0` keeps the hotspot up. |
+| Setting | Key | Type | Default | Builds | Description |
+|---|---|---|---|---|---|
+| `sleep` | `wifi.sleep` | Int 0-2 | `1` | all | Wi-Fi radio power save. `0` = light sleep (lowest power, ping varies the most), `1` = modem sleep (DTIM aligned, balanced), `2` = none (radio always on, snappiest ping, around 30 mA more current). USB-powered ESP32 devices benefit from `2`; battery builds usually prefer `1`. UDP-Receiver builds use the **RX sleep** setting on the Input tab instead of this one. |
+| `tx_power` | `wifi.tx_power` | Int 0-20 | `0` | all | Transmit power in dBm. `0` keeps the platform default (typically around 20 dBm). Lower values can reduce coupling with sensitive analogue circuitry on the same board and save power on battery builds, at the cost of effective range. |
+| `country` | `wifi.country` | String (3) | (empty) | all | ISO 2-letter country code (for example `GB`, `US`, `DE`, `JP`). Empty uses the platform default, which restricts channels in some regions. Set this if your router is on channel 12 or 13 (EU) or 14 (JP) and the device cannot see or connect to it. |
+| `phy_mode` | `wifi.phy_mode` | Int 0-3 | `0` | all | Wi-Fi PHY lock-down. `0` lets the device negotiate (recommended). `1` = 802.11b only, `2` = b/g, `3` = b/g/n. Use this only as a workaround for routers that fail to negotiate higher rates cleanly. |
+| `mode` | `wifi.mode` | Int 0-2 | `0` | all | `0` = join the saved network, `1` = no Wi-Fi at all, `2` = its own hotspot with the web UI (see [Serial](/output/serial#its-own-hotspot)). |
+| `ap_hide` | `wifi.ap_hide` | Boolean | `0` off | all | Hide the hotspot name in `wifi.mode` `2`. |
+| `down_max` | `wifi.down_max` | Int 0-1440 | `60` | all | Minutes the saved network can be gone before the device restarts to try again. It keeps retrying every 30 s meanwhile. `0` never restarts for an outage. |
+| `hs_hold` | `wifi.hs_hold` | Int 0-1440 | `10` | all | Minutes the setup hotspot stays up with no phone or laptop on it, after the saved network fails. Then the hotspot turns off and the device keeps counting offline. `0` keeps the hotspot up. |
+| `ap_code` | `wifi.ap_code` | String (32) | (empty) | OLED builds | The [setup code](/install/setup#setup-code) the setup hotspot is locked with. Made on the device, kept, never shown here, left out of an export. `reset wifi.ap_code` makes a new one at the next setup network. |
 
 <!-- /gen -->
 

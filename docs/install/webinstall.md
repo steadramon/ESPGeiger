@@ -76,7 +76,7 @@ Make sure the relevant drivers are installed for your device. If your device isn
 
 ![Installing...](img/webinstall_6.png)
 
-- Completed. ESPGeiger is now installed. The ESPGeiger-XXXXXX network appearing is the sign the install worked.
+- Completed. ESPGeiger is now installed. The ESPGeiger-XXXXXX network appearing is the sign the install worked. On a device with an OLED that network is locked with the code shown on the screen, see [Setup code](/install/setup#setup-code).
 
 ![Completed](img/webinstall_7.png)
 

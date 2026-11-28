@@ -39,6 +39,7 @@ The easiest way to install ESPGeiger is to use the web installer in your Chrome 
   - Installation takes up to two minutes
   - Once installed your ESP device will create its own Wi-Fi network with the name in the format of "**ESPGeiger-XXXXXX**"
   - The ESPGeiger-XXXXXX network appearing is the sign the install worked.
+  - On a device with an OLED the network is locked: its password is the code on the screen, see [Setup code](/install/setup#setup-code).
   - For [ESPGeiger-HW firmware](https://install.espgeiger.com?board=espgeigerhw) and [ESPGeiger Log firmware](https://install.espgeiger.com?board=espgeigerlog) you can follow these links directly.
 
 ## 3. Connect to Wi-Fi
@@ -46,6 +47,7 @@ The easiest way to install ESPGeiger is to use the web installer in your Chrome 
 If the installer offered to connect to Wi-Fi over USB and you said yes, skip to the last point.
 
 1. On your phone or computer, connect to the new Wi-Fi network (**ESPGeiger-XXXXXX**)
+  - A device with an OLED asks for a Wi-Fi password: type the code shown on its screen, see [Setup code](/install/setup#setup-code).
   - A configuration web page should appear once connected, if not browse to <http://192.168.4.1/>
   - Make a note of the name of the ESPGeiger (**ESPGeiger-XXXXXX**) - we will need this soon.
 2. Configure ESPGeiger to connect to your home Wi-Fi network

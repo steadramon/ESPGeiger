@@ -12,7 +12,7 @@ parent: Install
 
 After first installation ESPGeiger requires configuring for connection to a WiFi network.
 
-The ESPGeiger opens a setup portal, its own WiFi network, which allows the user to configure which WiFi network the ESPGeiger connects to. The setup portal has no WiFi password, so anyone nearby can join it while it is up. With a web password set, its pages still ask for it.
+The ESPGeiger opens a setup portal, its own WiFi network, which allows the user to configure which WiFi network the ESPGeiger connects to. With no web password and no [setup code](#setup-code) it has no WiFi password, so anyone nearby can join it while it is up. With a web password of 8 or more characters it is the network's WiFi password, and with any web password the pages still ask for it.
 
 Connecting to the setup portal should automatically show a configuration page.
 
@@ -38,6 +38,24 @@ The ESPGeiger will be available on [http://ESPGeiger-XXXXXX.local](http://ESPGei
 ### Setup portal and the web password
 
 If a web password is set, the setup portal asks for it too: user `admin`, password the web password. A new device has none, so this only shows up on a device that has dropped back to the setup portal, for example after a router change. Forgotten it? See below.
+
+### Setup code
+
+A device with an OLED screen locks its setup network with a code, so only someone who can see the screen can join. The code is 8 characters, capital letters and digits with no look-alikes (no 0, 1, 5, B, G, I, O, Q, S or Z), for example `ACDEFHJK`. Type it in capitals, as the phone's WiFi password.
+
+* It is made on the device the first time a setup network is about to start, kept, and shown on the screen while the setup network is up: the setup portal at first setup, and the hotspot the device opens when the saved WiFi is gone. While it shows, the screen stays on, through the off hours too. A fault line or an update banner is shown over it.
+* The first tap hides the code and brings the normal readings back, so the screen can be used again. The network stays locked, and the code shows again the next time a setup network starts.
+* The same code is used every time, so a phone that saved it joins again after a restart. A factory reset takes it away and the next setup network makes a new one. `reset wifi.ap_code` in the console does the same.
+* It is not on a settings page, in a config export or in the log. The live screen view (`/screen`) draws what the screen shows, so a phone already joined to the setup network sees it there, and a cable user sees one line on the serial port when the network starts.
+* The setting is **Hotspot code** under Config &rarr; System (`sys.ap_lock`), on by default. Off, the setup network is as before: open, or locked with a web password of 8 or more characters. Changing it does not touch a hotspot that is already up, it applies from the next hotspot start.
+* A web password of 8 or more characters is used as the WiFi password instead, and the code is not made.
+
+Known limits:
+
+* No screen, no code. A build without an OLED, an OLED that is not connected or does not answer, safe mode, and the MAX7219, TM1637 and LCD 2004 displays all leave the setup network as before. The device only counts a screen as working if it took every byte of the code screen, which does not prove the glass is lit or readable.
+* If the screen stops working while the setup network is up, the network stays locked. Power-cycle the device: with no working screen it then starts as before.
+* `wifi.mode 2`, the hotspot you choose to keep on, does not use the code.
+* After an update from 0.14 a phone that saved the old open setup network has to forget it. A device that has a web password of 8 or more characters now asks for it to join the setup portal too (the screen says "Pass: web password"), and a unit with a screen nobody looks at needs the code or that password the next time it opens a setup network: use the serial port or the web installer to reach it.
 
 ## Locked out of the web UI?
 

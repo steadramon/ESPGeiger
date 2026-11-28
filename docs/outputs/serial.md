@@ -54,7 +54,7 @@ The console also answers while the setup portal is up and while it joins WiFi at
 
 `set wifi.mode 2` makes the device start its own Wi-Fi hotspot each boot instead of joining a network. The hotspot is named after the hostname (e.g. `ESPGeiger-a1b2c3`), and the whole web UI is at `http://192.168.4.1` on it. Uploads and network time need the internet, so they stay off.
 
-* With a web password of 8 characters or more, the hotspot uses it as its Wi-Fi password. A shorter web password, or none, leaves the hotspot open, but the pages still ask for the web password if one is set.
+* With a web password of 8 characters or more, the hotspot uses it as its Wi-Fi password. A shorter web password, or none, leaves the hotspot open, but the pages still ask for the web password if one is set. This hotspot does not use the [setup code](/install/setup#setup-code), a known limit.
 * `set wifi.ap_hide 1` hides the hotspot's name; you then join it by typing the name.
 * Until the time is set, the **Network Config** page shows *Clock not set* with a **Set from this browser** button. Press it and SD card rows are dated from then on.
 

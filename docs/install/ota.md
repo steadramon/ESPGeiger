@@ -96,6 +96,8 @@ new release tag.
 Your settings (Wi-Fi credentials, MQTT config, tube ratio, etc.) survive
 the update - only the firmware code is replaced.
 
+After an update, if a device with an OLED cannot join its Wi-Fi when it starts, the setup network it opens is locked with a code shown on its screen (or with the web password, if one of 8 or more characters is set), see [Setup code](/install/setup#setup-code). To keep that network open, turn off **Hotspot code** under System.
+
 ## ESP32 4 MB table move
 
 Older ESP32 and ESP32-C3 boards make more room for future firmware once,

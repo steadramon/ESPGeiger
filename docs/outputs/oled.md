@@ -46,6 +46,8 @@ On builds **with** a push button, the resolution order is:
 
 On OLED and LCD builds with an SD card or HV, a fault puts one line on the screen: *SD card error* (the card failed or is full, not a card missing at boot) or *HV fault*. It goes when the fault does (the card mounts again, the HV limit trip is cleared by saving the settings) or at a tap, and that tap only clears it. No push button is needed. The fault wakes the display, but not in the off hours of the On/Off schedule: it shows at the next wake. LED displays (MAX7219, TM1637) show no fault line.
 
+While the setup network is up and locked, the OLED shows its [setup code](/install/setup#setup-code) instead of the readings. A tap hides it. The LCD 2004 does not show it.
+
 # Push-button operations
 
 ## Single press
