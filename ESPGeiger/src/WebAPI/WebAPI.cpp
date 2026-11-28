@@ -39,7 +39,7 @@
 #include "Corium/System/DeviceInfo.h"
 #include "Corium/Net/Wifi.h"
 #include "Corium/System/Clock.h"
-#include "GRNG/sha256.h"
+#include "Corium/Util/Sha256.h"
 #include "GRNG/GRNG.h"
 #include "Corium/System/TickProfile.h"
 #include "Corium/System/CrashDump.h"

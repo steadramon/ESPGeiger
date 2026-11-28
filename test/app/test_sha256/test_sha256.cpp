@@ -1,5 +1,5 @@
 /*
-  test_sha256 - the vendored SHA-256 / HMAC-SHA-256 in src/GRNG.
+  test_sha256 - the vendored SHA-256 / HMAC-SHA-256 in Corium/Util.
 
   Copyright (C) 2026 @steadramon
 
@@ -24,7 +24,7 @@
 #include <stdint.h>
 #include <string>
 
-#include "GRNG/sha256.h"
+#include "Corium/Util/Sha256.h"
 
 static Sha256Class Sha256;
 

@@ -22,7 +22,7 @@
 #include "WebAPI.h"
 #include "WebAPIKey.h"
 #include "MsgPack.h"
-#include "GRNG/sha256.h"
+#include "Corium/Util/Sha256.h"
 #include "Corium/Logger/Logger.h"
 #include "Corium/System/DeviceInfo.h"
 #include "Corium/Util/StringUtil.h"

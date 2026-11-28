@@ -21,7 +21,7 @@
 #include "GRNG.h"
 #include "Corium/System/DeviceInfo.h"
 #include "Corium/Util/MathUtil.h"
-#include "sha256.h"
+#include "Corium/Util/Sha256.h"
 #include <string.h>
 
 static uint32_t s_pool[8] = {0};
