@@ -27,6 +27,7 @@
 #include "Corium/Net/Wifi.h"
 #include "Corium/System/Clock.h"
 #include "Corium/System/FastMillis.h"
+#include "Corium/System/Lifecycle.h"
 #include "Corium/System/Uptime.h"
 #include "LinuxClock.h"
 #include "LinuxGpio.h"
@@ -240,10 +241,18 @@ void lx_delay(uint32_t ms) {
   }
 }
 
+// no source means exit, never a zero
 uint32_t lx_random32() {
   uint32_t v = 0;
 #ifdef __linux__
   if (getrandom(&v, sizeof(v), 0) == (ssize_t)sizeof(v)) return v;
+  const int fd = open("/dev/urandom", O_RDONLY);
+  const bool got = fd >= 0 && read(fd, &v, sizeof(v)) == (ssize_t)sizeof(v);
+  if (fd >= 0) close(fd);
+  if (!got) {
+    printf("linux: no random source, stopping\n");
+    lx_exit(1);
+  }
 #else
   arc4random_buf(&v, sizeof(v));
 #endif
@@ -509,6 +518,7 @@ int main(int argc, char** argv) {
     idle();
     if (!listened) listened = listening();
   }
+  corium::Lifecycle::send(corium::Lifecycle::SHUTDOWN);   // files finish
   printf("linux: stopping\n");
   lx_exit(0);
 }
