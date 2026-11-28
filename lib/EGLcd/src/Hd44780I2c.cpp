@@ -26,7 +26,6 @@ static const uint8_t BL = 8;
 // 3 nibbles then 4 bit, function set, display off, clear, entry mode, display on
 static const uint8_t INIT[] PROGMEM = { 0x30, 0x30, 0x30, 0x20, 0x28, 0x08, 0x01, 0x06, 0x0C };
 static const uint8_t NIBBLES = 4;
-static const uint8_t RESYNC_SKIP = (1 << 5) | (1 << 6);
 
 // EN high then low latches a nibble
 uint8_t Hd44780I2c::put(uint8_t* out, uint8_t v, uint8_t rs) {
@@ -40,9 +39,9 @@ uint8_t Hd44780I2c::put(uint8_t* out, uint8_t v, uint8_t rs) {
   return 4;
 }
 
-bool Hd44780I2c::init(uint8_t step, bool resync) {
+bool Hd44780I2c::init(uint8_t step, uint16_t skip) {
   if (!_bus || step >= INIT_STEPS) return false;
-  if (resync && ((RESYNC_SKIP >> step) & 1)) return true;
+  if ((skip >> step) & 1) return true;
   uint8_t v = pgm_read_byte(INIT + step);
   uint8_t o[4];
   uint8_t n = 4;
@@ -56,9 +55,12 @@ bool Hd44780I2c::init(uint8_t step, bool resync) {
   return _bus(o, n);
 }
 
-bool Hd44780I2c::backlight(bool on) {
+// The backlight bit rides on every byte, so the command carries it
+bool Hd44780I2c::power(bool on) {
   _bl = on ? BL : 0;
-  return _bus && _bus(&_bl, 1);
+  uint8_t o[4];
+  put(o, on ? 0x0C : 0x08, 0);
+  return _bus && _bus(o, 4);
 }
 
 bool Hd44780I2c::run(uint8_t cmd, const uint8_t* data, uint8_t n) {

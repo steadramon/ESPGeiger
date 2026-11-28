@@ -24,6 +24,8 @@ ESPGeiger supports a variety of Geiger counters that communicate via serial inte
 
 <!-- /gen -->
 
+The Linux build has a sixth type, `6` GQ GMC, see [GQ GMC Counters](#gq-gmc-counters).
+
 ## Expected Reporting Frequency
 
 All supported counters send one reading per second. If no valid line arrives for **<!-- gen:const GEIGERSERIAL_OK_MS ms as=s -->60 seconds<!-- /gen -->**, ESPGeiger marks the counter as disconnected. This shows in MQTT and Home Assistant as **Serial Connected** (JSON field `ser_ok`). Counters that report less often than once a minute will flip this flag.
@@ -64,7 +66,9 @@ Additional counters can be added in the code. If you own or can offer a device f
 
 ## GQ GMC Counters
 
-The Linux build can read a GQ GMC counter on a USB serial port: set the port with `--geiger-tty` and Serial type to `6` (GMC). The ESP builds can't, they have no USB host. It only asks the unit for its counts and never changes a setting on it.
+The Linux build can read a GQ GMC counter on a USB serial port: set the port with `--geiger-tty` and Serial type to `6` (GMC), see [Linux](/install/linux). The ESP builds don't have it. It only asks the unit for its counts and never changes a setting on it.
+
+The port runs at 115200; give `--geiger-baud` for a unit set to another speed. Turn off Third Party Output (Others menu) and Heartbeat on the unit: its own output spoils the replies it is asked for.
 
 This is untested on a real unit, it has only been run against a simulated one. If you have a GMC counter, please try it and report how it went on GitHub.
 

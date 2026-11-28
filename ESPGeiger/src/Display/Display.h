@@ -23,6 +23,7 @@
 #include <math.h>
 #include "Corium/Platform/Flash.h"
 #include "DisplayBackend.h"
+#include "DisplayType.h"
 #include "Corium/Measure/Measure.h"
 #include "Counter/CounterMeasures.h"
 #include "Corium/Module/Module.h"
@@ -67,11 +68,16 @@ class Display : public corium::Module {
 
     DisplayBackend* backend();   // never null
     // Each backend adds itself from its own file at static init
-    static constexpr uint8_t BACKENDS_MAX = 2;
+    static constexpr uint8_t BACKENDS_MAX = 2 + DISP_HAS(DISP_LCD);
     static bool add(DisplayBackend* b);
 
     void button(unsigned long now, int8_t dir);
     void setup_wifi(const char* host) { backend()->setup_wifi(host); }
+#if DISP_HAS(DISP_LCD)
+    void safe_mode();
+#else
+    void safe_mode() { backend()->safe_mode(); }
+#endif
 #ifdef GEIGER_PUSHBUTTON
     bool toggle_auto_off(unsigned long now);
     void offline()                    { backend()->offline(); }

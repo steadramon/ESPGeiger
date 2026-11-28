@@ -55,7 +55,7 @@
 #define CORIUM_HHMM_MAX       5
 #define CORIUM_U32_MAX_LEN    10    // 4294967295
 #define CORIUM_PREFS_FROZEN_MAX (3 * CORIUM_PREF_ID_MAX + 32)   // frozen()'s text, with the nul
-#define CORIUM_PREF_PATTERN_MAX 127  // regex or enum options
+#define CORIUM_PREF_PATTERN_MAX 135  // regex or enum options
 
 #define STR_(x) #x
 #define STR(x)  STR_(x)

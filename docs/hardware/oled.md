@@ -21,6 +21,7 @@ Set the chip type from **Config > Display > Display type** (or build flag `-DOLE
 | `2` | **SSD1309** | 2.42" 128×64 | Big, clearly readable across a room. Less common, slightly more expensive. Same protocol as SSD1306 - the firmware drives it the same way. |
 | `3`, `4` | **Tiny SSD1306**, **Tiny SH1106** | 0.42" 72x40 | ESP32 builds only. A smaller layout for the tiny panels. |
 | `9` | **SSD1306 128x32** | 0.91" 128×32 | Every OLED build, ESP8266 and ESP32, shown as `128x32` in the list. Half the height, so a smaller layout: CPM, µSv/h, status icons and a short graph. The Lolin S2 Pico has one built in (its reset is GPIO 18, set **Reset pin** to 18). |
+| `10` | **LCD 2004** | 20x4 character LCD on a PCF8574 backpack | Not an OLED: see [LCD 2004](/output/oled#lcd-2004). |
 
 If a module arrives and the display looks wrong (wrong characters, half the screen missing, snow), try the other chip IDs - it's the most common "this OLED doesn't work" cause.
 

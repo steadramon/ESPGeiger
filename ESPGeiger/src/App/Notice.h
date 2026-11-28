@@ -1,5 +1,5 @@
 /*
-  Notice.h - One short line on the OLED till the button is pressed.
+  Notice.h - One short line on the OLED and LCD till its cause ends.
 
   Copyright (C) 2026 @steadramon
 
@@ -21,7 +21,7 @@
 
 #include "App/AppConfig.h"
 
-// Takes a PROGMEM string and the latest one wins. Loop only, Display.cpp holds it
+// PROGMEM string, latest wins, owner ends it. Loop only
 namespace Notice {
 #ifdef APP_NOTICE
   void show(const char* msg);

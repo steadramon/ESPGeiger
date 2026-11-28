@@ -89,11 +89,11 @@ On the **Input** tab. Some settings only appear on specific builds. Pin, Count w
 | α Alpha | `counter.tube_alpha` | Boolean | `0` off | not test builds | The tube detects alpha radiation. Informational; passed to upstream aggregators. |
 | β Beta | `counter.tube_beta` | Boolean | `0` off | not test builds | The tube detects beta radiation. Informational. |
 | γ Gamma | `counter.tube_gamma` | Boolean | `0` off | not test builds | The tube detects gamma radiation. Informational. |
-| Serial type | `counter.serial_type` | `1` GC10, `2` GC10Next, `3` MightyOhm, `4` ESPGeiger, `5` Template | `1` GC10 | serial builds | Serial counter protocol, see [Serial Counters](/hardware/serial). Reboot required. |
-| RX pin | `counter.rx_pin` | Int -1 to max GPIO | varies by build | boards without fixed pins | Geiger counter input pin. Reboot required. |
-| GPIO chip | `counter.gpio_chip` | String (47) | (empty) | Linux build only | Blank = the board's own. A number (4), gpiochip4, a /dev path, or part of its label. Reboot required. |
-| GPIO edge | `counter.gpio_edge` | `0` Falling, `1` Rising, `2` Both | `0` Falling | Linux build only | Falling like the chips. Both counts every pulse twice. Reboot required. |
-| GPIO pull | `counter.gpio_pull` | `0` As the board has it, `1` Pull-up, `2` Pull-down | `0` As the board has it | Linux build only | Pull on the line. Reboot required. |
+| Serial type | `counter.serial_type` | `1` GC10, `2` GC10Next, `3` MightyOhm, `4` ESPGeiger, `5` Template | `1` GC10 | serial builds | Serial counter protocol, see [Serial Counters](/hardware/serial). The Linux build also has `6` GMC, see [GQ GMC Counters](/hardware/serial#gq-gmc-counters). Reboot required. |
+| RX pin | `counter.rx_pin` | Int -1 to max GPIO | varies by build | boards without fixed pins | Geiger counter input pin. On the `linux_gpio` build it is shown as GPIO line: a BCM number on a Pi, -1 = off. `--geiger-gpio LINE` fills it, and chip, edge and pull, on the first start only; after that the settings rule. Reboot required. |
+| GPIO chip | `counter.gpio_chip` | String (47) | (empty) | the `linux_gpio` build | Blank = a Pi's own (the RP1 chip on a Pi 5, else the BCM one), else the first gpiochip. A number (4), gpiochip4, a /dev path, or part of its label. Needs Linux 5.10 or newer. Reboot required. |
+| GPIO edge | `counter.gpio_edge` | `0` Falling, `1` Rising, `2` Both | `0` Falling | the `linux_gpio` build | Falling like the chips. Both counts every pulse twice. Reboot required. |
+| GPIO pull | `counter.gpio_pull` | `0` As the board has it, `1` Pull-up, `2` Pull-down | `0` As the board has it | the `linux_gpio` build | Pull on the line. Reboot required. |
 | TX pin | `counter.tx_pin` | Int -1 to max GPIO | varies by build | builds with a TX pin | Transmit pin. Reboot required. |
 | Dose ratio | `counter.ratio` | Float 1-100000 | `151.0` | all | CPM to uSv/h conversion factor |
 | Warning CPM | `counter.warn` | Int 0-9999 | `50` | all | CPM threshold for warning state |
@@ -247,10 +247,10 @@ One bus for the OLED, the [environment sensor](/configuration/env) and an [RTC c
 
 | Setting | Key | Type | Default | Builds | Description |
 |---|---|---|---|---|---|
-| Display type | `display.type` | `0` SSD1306, `1` SH1106 (1.3in), `2` SSD1309, `3` Tiny SSD1306, `4` Tiny SH1106, `5` 7-Seg (MAX7219), `6` Round (Mottram MAX7219), `7` Matrix (MAX7219), `8` 7-Seg (TM1637), `9` 128x32 | `0` SSD1306 | builds with more than one display type | OLED panel, or an LED display on builds with MAX7219 support: `3` Tiny SSD1306 and `4` Tiny SH1106 (ESP32), `5` 7-Seg (MAX7219), `6` Round (Mottram MAX7219), `7` Matrix (MAX7219), `8` 7-Seg (TM1637), `9` 128x32 SSD1306 (every OLED build). A build can pick its own with `-DDISPLAY_TYPES`, a bitmask of type numbers (`0x201` = SSD1306 + 128x32). Restart to apply. |
-| Brightness | `display.brightness` | Int 0-100 | `25` | all | Display brightness |
-| Reset pin | `display.rst` | Int 0-255 | `255` | boards without fixed pins | GPIO toggled at boot to reset the OLED, 255 = off. Restart to apply. |
-| Flip 180° | `display.flip` | Boolean | varies by build | all | Restart to apply |
+| Display type | `display.type` | `0` SSD1306, `1` SH1106 (1.3in), `2` SSD1309, `3` Tiny SSD1306, `4` Tiny SH1106, `5` 7-Seg (MAX7219), `6` Round (Mottram MAX7219), `7` Matrix (MAX7219), `8` 7-Seg (TM1637), `9` 128x32, `10` LCD 2004 | `0` SSD1306 | builds with more than one display type | OLED panel or LCD, or an LED display on builds with MAX7219 support: `3` Tiny SSD1306 and `4` Tiny SH1106 (ESP32), `5` 7-Seg (MAX7219), `6` Round (Mottram MAX7219), `7` Matrix (MAX7219), `8` 7-Seg (TM1637), `9` 128x32 SSD1306 (every OLED build), `10` LCD 2004 (every OLED build with free I2C pins). A build can pick its own with `-DDISPLAY_TYPES`, a bitmask of type numbers (`0x201` = SSD1306 + 128x32). Restart to apply. |
+| Brightness | `display.brightness` | Int 0-100 | `25` | all | Display brightness. On the LCD 2004, `0` is backlight off and any other value is on. |
+| Reset pin | `display.rst` | Int 0-255 | `255` | boards without fixed pins | GPIO toggled at boot to reset the OLED, 255 = off. Not for the LED displays or the LCD 2004. Restart to apply. |
+| Flip 180° | `display.flip` | Boolean | varies by build | all | Restart to apply. Not for the LED displays or the LCD 2004. |
 | Idle time (s) | `display.timeout` | Int 0-99999 | `120` | push-button builds | Display turns off after this many seconds of inactivity. `0` falls back to On Time / Off Time below. |
 | On time | `display.on_time` | Time HH:MM | (empty) | all | Display on-time. On push-button builds, only takes effect when Timeout is `0`. Blank means always on. |
 | Off time | `display.off_time` | Time HH:MM | (empty) | all | Display off-time. Same rules as On Time. Window crosses midnight if `from > to`. |

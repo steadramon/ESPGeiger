@@ -138,8 +138,8 @@ extern const char APP_NAME[];   // THING_NAME, PROGMEM, App/AppKeys.cpp
 #define GEIGER_SDCARD_CS 16
 #endif
 
-// One fault line on the OLED until the button is pressed (App/Notice.h). SD and HV post to it
-#if defined(SSD1306_DISPLAY) && !defined(MAX7219_DISPLAY) && defined(GEIGER_PUSHBUTTON) && (defined(GEIGER_SDCARD) || defined(ESPG_HV))
+// fault line on oled and lcd, App/Notice.h
+#if defined(SSD1306_DISPLAY) && (defined(GEIGER_SDCARD) || defined(ESPG_HV))
 #define APP_NOTICE
 #endif
 

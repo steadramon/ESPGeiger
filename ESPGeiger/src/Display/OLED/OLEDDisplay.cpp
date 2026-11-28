@@ -100,8 +100,8 @@ static constexpr uint8_t s_width = DISP_HAS_TINY ? 72 : OLED_WIDTH;
 SSD1306Display oled;
 static bool s_added = Display::add(&oled);
 
-// all but the led types
-bool SSD1306Display::takes(uint8_t type) { return !DISP_IS_MAX7219(type); }
+// all but the led and lcd types
+bool SSD1306Display::takes(uint8_t type) { return !DISP_IS_MAX7219(type) && !DISP_IS_LCD(type); }
 
 // stand-ins for ThingPulse ArialMT_Plain
 #define U8G2_FONT_ARIAL_10  u8g2_font_helvR08_tr

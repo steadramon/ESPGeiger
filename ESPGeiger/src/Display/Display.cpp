@@ -59,7 +59,7 @@ CORIUM_PSTR(DS_H_OFT, "Display off");
 CORIUM_PSTR(DS_L_FLP, "Flip 180\xC2\xB0");
 #if DISP_MANY
 CORIUM_PSTR(DS_L_TYP, "Display type");
-// One slot per type up to the last one built. Blanks keep the numbers in place, 127 max
+// slot per type, blanks keep the numbers
 static const char DS_O_TYP[] PROGMEM =
 #if DISP_HAS(0)
   "SSD1306"
@@ -120,9 +120,15 @@ static const char DS_O_TYP[] PROGMEM =
 #if DISP_HAS(9)
   "128x32"
 #endif
+#if DISPLAY_TYPES >> 10
+  "|"
+#endif
+#if DISP_HAS(DISP_LCD)
+  "LCD 2004"
+#endif
   "";
 static_assert(sizeof(DS_O_TYP) - 1 <= CORIUM_PREF_PATTERN_MAX, "display types past the options buffer");
-static_assert(DISPLAY_TYPES >> 10 == 0, "no display.type past 9");
+static_assert(DISPLAY_TYPES >> 11 == 0, "no display.type past 10");
 // highest type number built in
 static constexpr uint8_t top_type(uint32_t m) { return m > 1 ? 1 + top_type(m >> 1) : 0; }
 #define DS_TYPE_MAX top_type(DISPLAY_TYPES)
@@ -157,8 +163,8 @@ static const corium::PrefGroup DISPLAY_PREF_GROUP PROGMEM = {
 
 const corium::PrefGroup* Display::prefsGroup() { return &DISPLAY_PREF_GROUP; }
 
-#if defined(MAX7219_DISPLAY) && DISP_MANY
-static const uint16_t SHOW_OLED = DISPLAY_TYPES & ~DISP_LED_TYPES;
+#if DISP_MANY && (defined(MAX7219_DISPLAY) || DISP_HAS(DISP_LCD))
+static const uint16_t SHOW_OLED = DISPLAY_TYPES & ~DISP_LED_TYPES & ~(1u << DISP_LCD);
 static const corium::PrefShow DISPLAY_SHOW[] PROGMEM = {
 #ifndef OLED_PINS_BLOCKED
   {K_RST,  EG_K_DISP_TYPE, SHOW_OLED},
@@ -196,7 +202,7 @@ bool Display::add(DisplayBackend* b) {
 
 static DisplayBackend* chosen() {
   uint8_t type = OLED_TYPE;
-#if defined(MAX7219_DISPLAY) && DISP_MANY
+#if DISP_MANY && (defined(MAX7219_DISPLAY) || DISP_HAS(DISP_LCD))
   type = (uint8_t)corium::Prefs::getUInt("display", EG_K_TYPE);
 #endif
   for (uint8_t i = 0; i < s_count; i++) {
@@ -238,6 +244,17 @@ void Display::onPrefsLoaded() {
   }
   s_backend->start();
 }
+
+#if DISP_HAS(DISP_LCD)
+// safe mode: no prefs, i2c pins still set
+void Display::safe_mode() {
+  DisplayBackend* b = backend();
+  for (uint8_t i = 0; i < s_count; i++) {
+    if (s_all[i] != b) s_all[i]->unchosen();
+  }
+  b->safe_mode();
+}
+#endif
 
 #ifdef GEIGER_PUSHBUTTON
 static constexpr uint16_t PRESSES = (1u << Topic::PRESS) | (1u << Topic::BACK) | (1u << Topic::LONG);
@@ -283,6 +300,14 @@ void Notice::show(const char* msg) {
 void Notice::end(const char* msg) {
   if (s_notice == msg) s_notice = nullptr;
 }
+
+// not on led, no tap spent
+static bool notice_shown() {
+#ifdef MAX7219_DISPLAY
+  if (DISP_IS_MAX7219((uint8_t)corium::Prefs::getUInt("display", EG_K_TYPE))) return false;
+#endif
+  return s_notice != nullptr;
+}
 #endif
 
 // The first tap only wakes it
@@ -294,7 +319,7 @@ void Display::button(unsigned long now, int8_t dir) {
   }
 #ifdef APP_NOTICE
   // a tap clears the notice and does nothing else
-  if (s_notice) {
+  if (notice_shown()) {
     s_notice = nullptr;
     return;
   }

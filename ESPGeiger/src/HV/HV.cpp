@@ -251,6 +251,10 @@ void HV::clear_ov() {
   _ov_trip = false;
   _over_s = 0;
   _duty_trim = 0;
+#ifdef ESPGEIGER_HW32
+  if (!_fb_fault)   // the feedback latch stays till restart
+#endif
+    Notice::end(HV_NOTICE);
   force_write();
 }
 

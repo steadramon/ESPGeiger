@@ -27,12 +27,15 @@ class Hd44780I2c {
     typedef bool (*Bus)(const uint8_t* bytes, uint8_t n);
 
     static constexpr uint8_t RUN = 5;          // chars in a run
-    static constexpr uint8_t INIT_STEPS = 9;   // 5 ms apart
+    static constexpr uint8_t INIT_STEPS = 9;   // 6 ms apart
+    // Steps to skip: a resync keeps the text, so no display off and no clear
+    static constexpr uint16_t NO_CLEAR = (1 << 5) | (1 << 6);
+    // The reset nibbles take it through 1 line mode, a refresh in sync leaves them out
+    static constexpr uint16_t NO_RESET = 0x0F;
 
     void begin(Bus bus) { _bus = bus; }
-    // A resync keeps the text, so no display off and no clear
-    bool init(uint8_t step, bool resync);
-    bool backlight(bool on);
+    bool init(uint8_t step, uint16_t skip);
+    bool power(bool on);   // display and backlight
     // A command, then up to RUN data bytes
     bool run(uint8_t cmd, const uint8_t* data, uint8_t n);
 

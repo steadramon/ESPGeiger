@@ -93,7 +93,7 @@ namespace BootHooks {
 
   inline void displaySafeMode() {
 #ifdef SSD1306_DISPLAY
-    display.backend()->safe_mode();
+    display.safe_mode();
 #endif
   }
 
