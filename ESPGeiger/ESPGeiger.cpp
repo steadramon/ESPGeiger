@@ -30,7 +30,10 @@
 #include "Corium/System/Lifecycle.h"
 #include "Corium/System/Reactor.h"
 #include "GRNG/GRNG.h"
+#include "App/MeasureIds.h"
+#if M_HAS_COUNTER
 #include "Counter/Counter.h"
+#endif
 #include "Counter/CounterMeasures.h"
 #include "PulseOut/PulseOut.h"
 #include "Corium/WebPortal/WebPortal.h"
@@ -56,7 +59,9 @@ static inline void ms_poll(uint32_t now_us) {
   (void)now_us;   // if neither is built
 }
 
+#if M_HAS_COUNTER
 static void counter_second(uint32_t up) { gcounter.secondticker(up); }
+#endif
 
 static corium::WebPortal s_portal;
 
@@ -118,17 +123,27 @@ void setup()
 
   if (!safe) {
     grng.begin();
+#if M_HAS_COUNTER
     gcounter.begin();
+#endif
   }
   corium::HttpPoster::hold = ExternalPause::active;
+#if M_HAS_COUNTER
   corium::Boot::end(counter_second);
+#else
+  corium::Boot::end(nullptr);
+#endif
   BootHooks::displayResetTimeout();
 }
 
 // Every loop pass
 static inline void counter_pass(unsigned long now)
 {
+#if M_HAS_COUNTER
   if (gcounter.needs_loop(now)) gcounter.loop();
+#else
+  (void)now;
+#endif
 }
 
 void loop()

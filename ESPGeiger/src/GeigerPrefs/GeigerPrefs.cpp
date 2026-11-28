@@ -16,6 +16,7 @@
   You should have received a copy of the GNU General Public License
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
+#include "App/MeasureIds.h"
 #include "Corium/Module/Module.h"
 #include "Corium/Module/Registry.h"
 #include "Corium/Prefs/Prefs.h"
@@ -30,11 +31,14 @@
 #include "Corium/Output/PulseEngine.h"
 #include "App/LedPatterns.h"
 #include "Corium/Util/MathUtil.h"
+#if M_HAS_COUNTER
 #include "Counter/Counter.h"
 #include "Counter/CounterMaths.h"
 #include "Counter/Tube.h"
 #include "GeigerInput/GeigerInput.h"
+#endif
 #include "Corium/Platform/Chip.h"
+#if M_HAS_COUNTER
 #if GEIGER_IS_TEST(GEIGER_TYPE)
 #include "GeigerInput/GeigerInputTest.h"
 #endif
@@ -462,6 +466,8 @@ void LifePrefs::onPrefsLoaded() {
   gcounter.set_lifetime_seconds(corium::Prefs::getUInt("life", EG_K_SECS));
 }
 
+#endif   // M_HAS_COUNTER
+
 // default for led.pin, -1 = none
 #ifndef LED_SEND_RECEIVE
 #if defined(ESP8266) || defined(CONFIG_IDF_TARGET_ESP32)
@@ -481,7 +487,7 @@ void LifePrefs::onPrefsLoaded() {
 #endif
 #endif
 
-#if !defined(DISABLE_INTERNAL_BLIP) || defined(GEIGER_BLIPLED)
+#if M_HAS_COUNTER && (!defined(DISABLE_INTERNAL_BLIP) || defined(GEIGER_BLIPLED))
 #define LED_BLIP
 #define LED_LABEL  "Blip LED"
 #define LED_ENABLE K_BLIP_LED
@@ -503,18 +509,23 @@ public:
   void onPrefsLoaded() override;
   void begin() override {
     corium::Registry::on(TOPIC_SENT, this);
+#if M_HAS_COUNTER
     corium::Registry::on(Counter::TOPIC_ALARM, this);
+#endif
   }
   void loop(unsigned long now) override;
+#if M_HAS_COUNTER
 private:
   static constexpr uint32_t ALERT_MS = 1000;
   bool _alert = false;
   uint32_t _alert_at = 0;
+#endif
 };
 
 // While alert and not snoozed, play the pattern each second
 void LedPrefs::loop(unsigned long now) {
   if (corium::Registry::events(this) & (1u << TOPIC_SENT)) corium::LedSignal::play(LED_ACTIVITY);
+#if M_HAS_COUNTER
   if (!gcounter.is_alert() || gcounter.is_snoozed()) {
     _alert = false;
     return;
@@ -525,6 +536,9 @@ void LedPrefs::loop(unsigned long now) {
   }
   if (corium::dueEvery(now, _alert_at, ALERT_MS)) corium::LedSignal::play(LED_ALERT);
   corium::Registry::dueAt(this, _alert_at);
+#else
+  (void)now;
+#endif
 }
 
 static LedPrefs ledprefs;

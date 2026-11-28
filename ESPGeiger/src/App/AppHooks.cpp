@@ -28,8 +28,11 @@
 #include "Corium/Util/Words.h"
 #include "Corium/Module/Module.h"
 #include "Corium/WebPortal/WebPortal.h"
+#include "App/MeasureIds.h"
+#if M_HAS_COUNTER
 #include "Counter/Counter.h"
 #include "Counter/Tube.h"
+#endif
 #include "GRNG/GRNG.h"
 #include "WebAPI/Features.h"
 #include "App/Board.h"
@@ -37,12 +40,16 @@
 #include "Corium/Output/Buzzer.h"
 #include "Corium/System/BootGuard.h"
 
+#if M_HAS_COUNTER
 namespace CounterRoutes { void registerRoutes(EGHttpServer& http); }
+#endif
 namespace AppWeb { void routes(EGHttpServer& http); }
 
 static const corium::MenuEntry APP_MENU[] PROGMEM = {
+#if M_HAS_COUNTER
   {"/status",  "Status"},
   {"/hist",    "History"},
+#endif
   {"", ""}
 };
 
@@ -50,16 +57,20 @@ const corium::MenuEntry* corium::AppHooks::menu() { return APP_MENU; }
 
 void corium::AppHooks::routes(EGHttpServer& http) {
   GRNGRoutes::registerRoutes(http);
+#if M_HAS_COUNTER
   CounterRoutes::registerRoutes(http);
+#endif
   AppWeb::routes(http);
 }
 
 static const char HEALTH[] PROGMEM = "Health";
 
 void corium::AppHooks::infoRows(EGHttpResponse& res) {
+#if M_HAS_COUNTER
   char model[6 * CORIUM_NAME_MAX + 1];
   egesc_html(model, sizeof(model), Tube::model());
   corium::WebPortal::infoRow(res, PSTR("Geiger"), W_FMT_S, model);
+#endif
   if (const char* b = corium::DeviceInfo::boardName()) corium::WebPortal::infoRow(res, PSTR("Board"), W_FMT_S, b);
 #if BUZZER_BUILT
   if (corium::Buzzer::faulted()) corium::WebPortal::infoRow(res, corium::Buzzer::NAME, W_FMT_S, PSTR("pin held high, off until restart"));
@@ -81,6 +92,7 @@ void corium::AppHooks::statusRows(EGHttpResponse& res) {
   corium::WebPortal::infoRow(res, HEALTH, W_FMT_S, now);
 }
 
+#if M_HAS_COUNTER
 static const char* geiger_type_name() {
 #if GEIGER_IS_GPIO(GEIGER_TYPE)
   return PSTR("gpio");
@@ -90,12 +102,15 @@ static const char* geiger_type_name() {
   return PSTR("none");
 #endif
 }
+#endif
 
 void corium::AppHooks::aboutJson(EGJson& j) {
+#if M_HAS_COUNTER
   j.str(PSTR("g_mod"), Tube::model());
   j.str(PSTR("g_type"), geiger_type_name());
   j.boolean(PSTR("g_test"), GEIGER_IS_TEST(GEIGER_TYPE));
   j.boolean(PSTR("g_pcnt"), gcounter.has_pcnt());
+#endif
   j.uint(PSTR("fl"), Features::flags());
   if (const char* b = corium::DeviceInfo::boardName()) j.str(PSTR("board"), b);
   char t[40];
@@ -105,6 +120,7 @@ void corium::AppHooks::aboutJson(EGJson& j) {
   j.str(PSTR("health_boot"), t);
 }
 
+#if M_HAS_COUNTER
 void corium::AppHooks::metrics(EGHttpResponse& res, const char* cid) {
   if (corium::BootGuard::safeMode()) return;   // not counting, no histogram
   res.sendChunk(F("# HELP geiger_pulse_interval_seconds Inter-pulse intervals in seconds, log2 buckets\n"
@@ -134,8 +150,9 @@ void corium::AppHooks::metrics(EGHttpResponse& res, const char* cid) {
     PSTR("geiger_pulse_interval_seconds_count{chipid=\"%s\"} %lu\n"),
     cid, (unsigned long)cumul);
 }
+#endif
 
-#ifdef CORIUM_LINUX
+#if defined(CORIUM_LINUX) && M_HAS_COUNTER
 #include "Corium/Platform/linux/LinuxMain.h"
 
 // the Linux program's loop asks the geiger input

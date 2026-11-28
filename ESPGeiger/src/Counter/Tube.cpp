@@ -16,6 +16,8 @@
   You should have received a copy of the GNU General Public License
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
+#include "App/MeasureIds.h"
+#if M_HAS_COUNTER
 #include "Tube.h"
 #include "Corium/Prefs/Prefs.h"
 #include "GeigerPrefs/GeigerKeys.h"
@@ -51,3 +53,4 @@ uint8_t Tube::id() {
   uint32_t t = corium::Prefs::getUInt("counter", EG_K_TUBE);
   return t < COUNT ? (uint8_t)t : 0;
 }
+#endif

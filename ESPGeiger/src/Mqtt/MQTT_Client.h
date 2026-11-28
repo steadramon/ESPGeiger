@@ -22,6 +22,7 @@
 #ifdef MQTTOUT
 
 #include "App/AppConfig.h"
+#include "App/MeasureIds.h"
 #include "Corium/System/DeviceInfo.h"
 #include "GeigerInput/GeigerInput.h"
 #include "Corium/Module/Module.h"
@@ -143,12 +144,13 @@ private:
   bool publishFlag(const char* cmd, bool on);   // cmd PROGMEM
   static constexpr uint8_t PEND_STATUS = 1 << 0;
   static constexpr uint8_t PEND_PING   = 1 << 1;
-  static constexpr uint8_t PEND_WARN   = 1 << 2;
-  static constexpr uint8_t PEND_ALERT  = 1 << 3;
+  // 0 with no Counter, nothing to send
+  static constexpr uint8_t PEND_WARN   = M_HAS_COUNTER ? 1 << 2 : 0;
+  static constexpr uint8_t PEND_ALERT  = M_HAS_COUNTER ? 1 << 3 : 0;
   static constexpr uint8_t PEND_CONNECT = 1 << 4;
   static constexpr uint8_t PEND_LWT    = 1 << 5;
   static constexpr uint8_t PEND_SUB    = 1 << 6;
-  static constexpr uint8_t PEND_ALARMS = 1 << 7;   // Counter's alarm changed, compare once warm
+  static constexpr uint8_t PEND_ALARMS = M_HAS_COUNTER ? 1 << 7 : 0;   // Counter's alarm changed, compare once warm
   uint8_t _pending = 0;
   void checkAlarms();
   bool _status_late = false;   // refused, waiting for room

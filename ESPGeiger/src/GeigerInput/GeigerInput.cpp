@@ -16,6 +16,8 @@
   You should have received a copy of the GNU General Public License
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
+#include "App/MeasureIds.h"
+#if M_HAS_COUNTER
 #include "GeigerInput.h"
 #include "Counter/Counter.h"
 #include "Corium/Logger/Logger.h"
@@ -159,3 +161,4 @@ void GeigerInput::setCounter(int val, bool update) {
     _last_blip = micros();
   }
 }
+#endif

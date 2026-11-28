@@ -17,6 +17,8 @@
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+#include "App/MeasureIds.h"
+#if M_HAS_COUNTER
 #include "Counter.h"
 #include <new>
 #include <string.h>
@@ -787,3 +789,4 @@ void Counter::loop() {
     _clicks.fire((uint32_t)lb);
   }
 }
+#endif

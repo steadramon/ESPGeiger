@@ -18,6 +18,8 @@
   You should have received a copy of the GNU General Public License
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
+#include "App/MeasureIds.h"
+#if M_HAS_COUNTER
 #include <Arduino.h>
 #include <EGHttpServer.h>
 #include <EGJson.h>
@@ -499,3 +501,4 @@ void CounterRoutes::registerRoutes(EGHttpServer& http) {
   http.on(F("/cpm"),      EGHttpRequest::GET,  hSetCPM);
 #endif
 }
+#endif

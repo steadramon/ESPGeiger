@@ -16,10 +16,11 @@
   You should have received a copy of the GNU General Public License
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
+#include "App/MeasureIds.h"
+#if M_HAS_COUNTER
 #include "UdpBlip.h"
 #include "BlipPacket.h"
 #include "App/AppKeys.h"
-#include "App/MeasureIds.h"
 #include "Counter/Counter.h"
 #include "GeigerInput/GeigerInput.h"
 #include "Corium/Measure/Measure.h"
@@ -374,3 +375,4 @@ size_t UdpBlipModule::statusJson(char* buf, size_t cap) {
                      _port, _fail_count, (unsigned long)_skipped);
   return need;
 }
+#endif

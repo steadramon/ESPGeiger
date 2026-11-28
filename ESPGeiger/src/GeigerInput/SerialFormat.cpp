@@ -17,6 +17,8 @@
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+#include "App/MeasureIds.h"
+#if M_HAS_COUNTER
 #include "SerialFormat.h"
 #include <EGFormat.h>
 #include "SerialParse.h"
@@ -160,3 +162,4 @@ bool parse_cpm(uint8_t type, const char* input, int* out_cpm, int* out_cps) {
 }
 
 }
+#endif

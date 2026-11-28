@@ -18,8 +18,11 @@
 */
 #ifdef MQTTOUT
 #include "MQTT_Client.h"
+#include "App/MeasureIds.h"
+#if M_HAS_COUNTER
 #include "Counter/Counter.h"
 #include "Counter/Tube.h"
+#endif
 #include "Corium/Logger/Logger.h"
 #include "Corium/Module/Registry.h"
 #include "Corium/Net/SendSlot.h"
@@ -27,7 +30,6 @@
 #include "Counter/CounterMeasures.h"
 #include "App/AppKeys.h"
 #include "App/FeatureBits.h"
-#include "App/MeasureIds.h"
 #include "Corium/System/Clock.h"
 #include "Corium/Net/Wifi.h"
 #include "Corium/System/TickProfile.h"
@@ -281,6 +283,7 @@ void MQTT_Client::second(unsigned long now_s)
 // Only once warm, with a full CPM bucket
 void MQTT_Client::checkAlarms()
 {
+#if M_HAS_COUNTER
   if (!(_pending & PEND_ALARMS) || !gcounter.is_warm()) return;
   _pending &= ~PEND_ALARMS;
   bool warn = gcounter.is_warning();
@@ -293,6 +296,7 @@ void MQTT_Client::checkAlarms()
     _alert_sent = alert;
     _pending |= PEND_ALERT;
   }
+#endif
 }
 
 void MQTT_Client::loop(unsigned long now)
@@ -385,11 +389,15 @@ bool MQTT_Client::publishStatus()
   j.str(PSTR("time"), dateTime);
   j.uint(PSTR("ut"), (uint32_t)corium::DeviceInfo::uptime());
   j.str(PSTR("board"), corium::DeviceInfo::board());
+#if M_HAS_COUNTER
   j.str(PSTR("model"), Tube::model());
+#endif
   j.str(PSTR("ssid"), corium::Wifi::ssid);
   j.str(PSTR("ip"), ip);
   j.sint(PSTR("rssi"), (int32_t)corium::Wifi::rssi);
+#if M_HAS_COUNTER
   j.uint(PSTR("c_total"), (uint32_t)gcounter.total_clicks);
+#endif
   j.uint(PSTR("tick"), corium::TickProfile::tickUs);
   j.uint(PSTR("t_max"), corium::TickProfile::tickMaxUs);
   j.uint(PSTR("lps"), corium::TickProfile::lps);
@@ -722,17 +730,21 @@ enum { F_ID, F_KEY, F_NAME, F_UNIT, F_ICON, F_PREC, F_DEV, F_FLAGS, F_ROW };
 // In walk order, an empty id ends it
 static const char HASS_ROWS[] PROGMEM =
   // tele/sensor
+#if M_HAS_COUNTER
   HROW("cpm",      "",   "CPM",          "CPM",        "pulse",          "",  DC_NONE,  "")
   HROW("cpm5",     "",   "CPM5",         "CPM",        "pulse",          "",  DC_NONE,  "")
   HROW("cpm15",    "",   "CPM15",        "CPM",        "pulse",          "",  DC_NONE,  "")
   HROW("usv",      "",   "\u00B5Sv/h",   "\u00B5Sv/h", "radioactive",    "2", DC_NONE,  "")
+#endif
 #if M_HAS_HV
   HROW("hv",       "",   "HV",           "V",          "lightning-bolt", "",  DC_NONE,  HR_OPT)
 #endif
   HROW("temp",     "t",  "Temperature",  "°C",         "thermometer",    "",  DC_TEMP,  HR_OPT)
   HROW("humidity", "h",  "Humidity",     "%",          "water-percent",  "",  DC_HUMID, HR_OPT)
   HROW("pressure", "p",  "Pressure",     "hPa",        "gauge",          "",  DC_PRES,  HR_OPT)
+#if M_HAS_COUNTER
   HROW("c_total",  "",   "Total Clicks", "",           "counter",        "",  DC_NONE,  HR_STATUS HR_TOTAL)
+#endif
   // tele/status
   HROW("tick",     "",   "Tick",         "\u00B5s",    "timer-outline",  "",  DC_NONE,  HR_STATUS HR_DIAG)
   HROW("t_max",    "",   "Max Tick",     "\u00B5s",    "timer-alert-outline", "", DC_NONE, HR_STATUS HR_DIAG)
@@ -744,6 +756,7 @@ static const char HASS_ROWS[] PROGMEM =
   HROW("cpu_temp", "",   "CPU Temperature", "°C",      "chip",           "1", DC_TEMP,  HR_STATUS HR_DIAG)
 #endif
   // binary
+#if M_HAS_COUNTER
   HROW("warn",     "",   "Warning",      "",           "alert-outline",  "",  DC_PROB,  HR_BIN)
   HROW("alert",    "",   "Alert",        "",           "alert-octagram-outline", "", DC_SAFETY, HR_BIN)
 #if GEIGER_IS_SERIAL(GEIGER_TYPE) && !GEIGER_IS_TEST(GEIGER_TYPE)
@@ -752,6 +765,7 @@ static const char HASS_ROWS[] PROGMEM =
   HROW("tube",     "",   "Tube Active",  "",           "radioactive",    "",  DC_CONN,  HR_BIN)
 #endif
   HROW("problem",  "",   "Tube Problem", "",           "alert-circle-outline", "", DC_PROB, HR_BIN)
+#endif
   HROW("health",   "",   "Health",       "",           "heart-pulse",    "",  DC_NONE,  HR_DIAG HR_TEXT)
 #if M_HAS_HV
   HROW("hv_fault", "",   "HV Fault",     "",           "flash-alert",    "",  DC_PROB,  HR_BIN HR_OPT)
@@ -1010,8 +1024,10 @@ void MQTT_Client::begin()
   s_mq.onMessage(mq_message, this);
   s_mq.onAck(mq_ack, this);
   corium::Registry::every(this, LOOP_MS);
+#if M_HAS_COUNTER
   corium::Registry::on(Counter::TOPIC_ALARM, this);
   _pending |= PEND_ALARMS;   // in case an alarm is already up when it's turned on
+#endif
 }
 
 // Disconnect and start again on the new settings
