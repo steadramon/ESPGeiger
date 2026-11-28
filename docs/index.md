@@ -17,7 +17,7 @@ ESPGeiger is free, open-source firmware for ESP8266 and ESP32 boards. Wire it to
 Readings
 * 🔴 Live CPM and µSv/h, with 1, 5 and 15 minute averages.
 * 📈 Live charts and 24 hours of history in the web page.
-* 🖥️ Readings on an SSD1306, SH1106 or SSD1309 OLED, or a 128x32 SSD1306. The panel is found at boot; set the chip type on the Config page.
+* 🖥️ Readings on an SSD1306, SH1106 or SSD1309 OLED, a 128x32 SSD1306, or a 20x4 LCD. The OLED panel is found at boot; set the chip type on the Config page.
 * 🕰️ Lifetime clicks, lifetime dose and install age, kept across restarts.
 
 Sending data
@@ -30,6 +30,7 @@ Sending data
 
 Counters and hardware
 * ✅ Works with pulse output and serial output Geiger counters.
+* 🐧 Runs as a program on a Raspberry Pi or any Linux host, see [Linux](/install/linux).
 * 📟 Counts with interrupts, or the ESP32's PCNT hardware counter.
 * 🎛️ Debounce and filtering you can set, for noisy inputs.
 * 💡 A WS2812 NeoPixel that flashes with the count rate and changes colour with the trend.

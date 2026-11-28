@@ -20,12 +20,14 @@ Six steps from a bare board to a working counter. Each one links to the full pag
 
 Optional:
 
-- OLED screen (SSD1306 0.96-inch 128x64; SH1106, SSD1309 and the 0.91-inch 128x32 SSD1306 also work)
+- OLED screen (SSD1306 0.96-inch 128x64; SH1106, SSD1309 and the 0.91-inch 128x32 SSD1306 also work) or a 20x4 LCD on an I2C backpack
 - [ESPGeiger Log](/hardware/espgeigerlog) kit
 
 _OR_
 
 - [ESPGeigerHW Geiger Counter](/hardware/espgeigerhw) kit
+
+No board: a Raspberry Pi or any Linux host can run ESPGeiger as a program, see [Linux](/install/linux).
 
 ## 2. Flash the firmware
 
@@ -82,6 +84,6 @@ Readings show on the device's own web page straight away. To send them somewhere
 - Home Assistant or an MQTT broker: [MQTT](/output/mqtt), [Home Assistant](/output/ha)
 - Public maps: [ESPGeiger Stations](/output/webapi), [Radmon.org](/output/radmon), [GMCMAP](/output/gmc), [ThingSpeak](/output/thingspeak)
 - Your own server: [Webhook](/output/webhook), [JSON and Prometheus](/output/integrations)
-- On the device: [OLED](/output/oled), [NeoPixel](/output/neopixel), [SD card](/output/sdcard)
+- On the device: [OLED and LCD](/output/oled), [NeoPixel](/output/neopixel), [SD card](/output/sdcard)
 
 Each page says what to fill in. The full list is under [Outputs](/output).
