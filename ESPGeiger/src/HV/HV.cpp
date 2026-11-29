@@ -42,6 +42,9 @@
 #if CORIUM_HAS_LEDC
 #include "hal/clk_gate_ll.h"
 #include "soc/ledc_struct.h"
+#if CORIUM_ARDUINO3
+#include "driver/ledc.h"
+#endif
 #endif
 #include "GeigerInput/GeigerInput.h"
 #if !GEIGER_IS_PULSE(GEIGER_TYPE)
@@ -62,6 +65,10 @@ void corium::AppHooks::onCrash() { EGTimer1::pwm_stop(); }
 #include "Corium/WebPortal/WebPortal.h"
 #include "HVJS_BUNDLE.gz.h"
 #include "App/Notice.h"
+
+#if defined(EG_HVREGS) && CORIUM_HAS_LEDC
+#define HV_REGS 1
+#endif
 
 CORIUM_PSTR(HV_NOTICE, "HV fault");
 CORIUM_PSTR(K_DUTY,   "duty");
@@ -191,6 +198,119 @@ corium::LegacyRows HV::legacyAliases() { return HW_LEGACY; }
 HV::HV() {
 }
 
+#if !CORIUM_HAS_TIMER1 && !CORIUM_ARDUINO3
+#define HV_WRITE(pin, d)  ledcWrite(EGLED_HV_CHANNEL, d)
+#define HV_DETACH(pin)    ledcDetachPin(pin)
+#endif
+#if CORIUM_ARDUINO3
+// 1 = classic esp32: HV owns the high speed group, 2.0.17 calls, AUTO clock
+// 0 = Arduino ledc api and its global clock (APB on classic, see EGLed)
+#ifndef HV_CLK_AUTO
+#define HV_CLK_AUTO 1
+#endif
+#if HV_CLK_AUTO && defined(SOC_LEDC_SUPPORT_HS_MODE)
+#define HV_OWN_GROUP 1
+#endif
+
+static void gate_off();   // below
+
+static bool s_attached;   // set_freq before begin() only keeps the number
+static constexpr int HV_LATCH_MS = 20;   // two periods at 100 Hz: a duty of 0 is in before the pin is let go
+
+#ifdef HV_OWN_GROUP
+// EGLed takes the low speed group, high speed is HV's: no Arduino attach, one timer config
+// then the pin, as 2.0.17. Pin never live on a clock that isn't the final one, starts at 0
+static bool hv_timer(int, int freq) {
+  ledc_timer_config_t t = {};
+  t.speed_mode = LEDC_HIGH_SPEED_MODE;
+  t.timer_num = LEDC_TIMER_0;   // channel 0's, (chan / 2) % 4
+  t.duty_resolution = (ledc_timer_bit_t)HV_PWM_BITS;
+  t.freq_hz = (uint32_t)freq;
+  t.clk_cfg = LEDC_AUTO_CLK;
+  return ledc_timer_config(&t) == ESP_OK;
+}
+
+static void hv_write(int pin, int duty) {
+  if (pin < 0 || !s_attached) return;
+  uint32_t d = (uint32_t)duty;
+  if (d == (1u << HV_PWM_BITS) - 1) d++;   // all bits set is full on, as ledcWrite did
+  ledc_set_duty(LEDC_HIGH_SPEED_MODE, (ledc_channel_t)EGLED_HV_CHANNEL, d);
+  ledc_update_duty(LEDC_HIGH_SPEED_MODE, (ledc_channel_t)EGLED_HV_CHANNEL);
+}
+
+static bool hv_attach(int pin, int freq) {
+  gate_off();
+  if (!hv_timer(pin, freq)) return false;
+  ledc_channel_config_t c = {};
+  c.gpio_num = pin;
+  c.speed_mode = LEDC_HIGH_SPEED_MODE;
+  c.channel = (ledc_channel_t)EGLED_HV_CHANNEL;
+  c.timer_sel = LEDC_TIMER_0;
+  c.intr_type = LEDC_INTR_DISABLE;
+  c.duty = 0;   // not the one it had, 2.0.17 took that
+  c.hpoint = 0;
+  if (ledc_channel_config(&c) != ESP_OK) return false;
+  s_attached = true;
+  return true;
+}
+
+static void hv_detach(int pin) {
+  if (!s_attached) return;
+  hv_write(pin, 0);
+  delay(HV_LATCH_MS);
+  pinMatrixOutDetach((uint8_t)pin, false, false);
+  s_attached = false;
+}
+#else
+static bool hv_timer(int pin, int freq) {
+  return ledcChangeFrequency((uint8_t)pin, (uint32_t)freq, HV_PWM_BITS) != 0;
+}
+
+// Arduino 3 takes the pin, 0 as a channel would be GPIO0
+static void hv_write(int pin, int duty) {
+  if (pin >= 0 && s_attached) ledcWrite((uint8_t)pin, (uint32_t)duty);
+}
+
+static bool hv_attach(int pin, int freq) {
+  gate_off();
+  if (!ledcAttachChannel((uint8_t)pin, (uint32_t)freq, HV_PWM_BITS, EGLED_HV_CHANNEL)) return false;
+  s_attached = true;
+  hv_write(pin, 0);   // the attach took the duty the channel had
+  return true;
+}
+
+// detach pauses the timer: 0 in first or the next attach takes the old duty
+static void hv_detach(int pin) {
+  if (!s_attached) return;
+  hv_write(pin, 0);
+  delay(HV_LATCH_MS);
+  ledcDetach((uint8_t)pin);
+  s_attached = false;
+}
+#endif
+#define HV_WRITE(pin, d)  hv_write(pin, d)
+#define HV_DETACH(pin)    hv_detach(pin)
+#endif
+
+#if HV_REGS
+// rig only: the HV timer and channel as the chip has them, the same line on 2.0.17 and Arduino 3
+static bool s_regs;   // after begin()
+static void hv_regs(const char* why, int freq) {
+  auto& ch = LEDC.channel_group[0].channel[EGLED_HV_CHANNEL];
+  unsigned t = ch.conf0.timer_sel;
+  auto& tm = LEDC.timer_group[0].timer[t].conf;
+#ifdef SOC_LEDC_SUPPORT_HS_MODE
+  unsigned tick = tm.tick_sel;   // 1 APB, 0 REF_TICK
+#else
+  unsigned tick = 0;   // c3: the global clock only
+#endif
+  corium::Log::console(PSTR("HVREGS %s f %d timer %u div %u tick %u gclk %u res %u duty %u hp %u out %u"),
+                       why, freq, t, (unsigned)tm.clock_divider, tick, (unsigned)LEDC.conf.apb_clk_sel,
+                       (unsigned)tm.duty_resolution, (unsigned)ch.duty.duty, (unsigned)ch.hpoint.hpoint,
+                       (unsigned)ch.conf0.sig_out_en);
+}
+#endif
+
 bool HV::set_freq(int freq) {
   freq = clamp(freq, GEIGERHW_MIN_FREQ, GEIGERHW_MAX_FREQ);
 #if CORIUM_HAS_TIMER1
@@ -200,17 +320,24 @@ bool HV::set_freq(int freq) {
   // Old duty at a lower freq means a longer on-time, so cap the duty first
   int cap = hv_duty_cap(freq, GEIGERHW_MAX_ON_US);
   if (_cur_duty > cap) {
-    ledcWrite(EGLED_HV_CHANNEL, cap);
+    HV_WRITE(_pwm_pin, cap);
     _cur_duty = cap;
   }
 #endif
   // returns 0 if refused, the old timer keeps running
+#if CORIUM_ARDUINO3
+  if (s_attached && !hv_timer(_pwm_pin, freq)) {
+#else
   if (!ledcChangeFrequency(EGLED_HV_CHANNEL, freq, HV_PWM_BITS)) {
+#endif
     pwm_off(freq);
     return false;
   }
 #endif
   _freq = freq;
+#if HV_REGS
+  if (s_regs) hv_regs("freq", freq);
+#endif
   return true;
 }
 
@@ -219,7 +346,7 @@ bool HV::set_freq(int freq) {
 void HV::pwm_off(int freq) {
   corium::Log::console(PSTR("HV: PWM can't run %d Hz - HV inactive"), freq);
   if (_pwm_pin >= 0) {
-    ledcDetachPin(_pwm_pin);
+    HV_DETACH(_pwm_pin);
     pinMode(_pwm_pin, OUTPUT);
     digitalWrite(_pwm_pin, LOW);
   }
@@ -271,7 +398,7 @@ void HV::write_duty() {
 #if CORIUM_HAS_TIMER1
   EGTimer1::pwm_set((uint32_t)_freq, (uint32_t)eff_duty, HV_PWM_MAX);
 #else
-  ledcWrite(EGLED_HV_CHANNEL, eff_duty);
+  HV_WRITE(_pwm_pin, eff_duty);
 #endif
   _cur_duty = eff_duty;
 }
@@ -282,12 +409,16 @@ void HV::hold(bool restarting) {
 #ifdef ESPGEIGER_HW32
   _ramp = 0;   // soft start again if the OTA fails
 #endif
+#if CORIUM_ARDUINO3
+  if (!restarting) write_duty();   // a second write inside a period waits for the first
+#else
   write_duty();
+#endif
   if (!restarting) return;
 #if CORIUM_HAS_TIMER1
   EGTimer1::pwm_stop();   // leaves the pin low
 #else
-  ledcWrite(EGLED_HV_CHANNEL, 0);
+  HV_WRITE(_pwm_pin, 0);
 #endif
 }
 
@@ -364,8 +495,18 @@ void HV::begin() {
       corium::Registry::every(this, 0);
     }
 #else
+#if CORIUM_ARDUINO3
+    if (!hv_attach(_pwm_pin, _freq)) pwm_off(_freq);
+#else
     if (ledcSetup(EGLED_HV_CHANNEL, _freq, HV_PWM_BITS)) ledcAttachPin(_pwm_pin, EGLED_HV_CHANNEL);
     else pwm_off(_freq);
+#endif
+#endif
+#if HV_REGS
+    if (_pwm_pin >= 0) {
+      s_regs = true;
+      hv_regs("begin", _freq);
+    }
 #endif
     if (_pwm_pin >= 0) {
       corium::Lifecycle::on(hv_lifecycle);
@@ -496,8 +637,8 @@ void HV::check_feedback() {
   _fb_bad_s = hv_bad_count(_fb_bad_s, mv, _cur_duty > 1, GEIGERHW_FB_LOW_MV, GEIGERHW_FB_HIGH_MV);
   if (_fb_bad_s < GEIGERHW_FB_BAD_S) return;
   _fb_fault = true;
-  ledcWrite(EGLED_HV_CHANNEL, 0);
-  ledcDetachPin(_pwm_pin);
+  HV_WRITE(_pwm_pin, 0);
+  HV_DETACH(_pwm_pin);
   pinMode(_pwm_pin, INPUT);   // base pull-down holds it off
   corium::Log::console(PSTR("HV: Feedback %d mV out of range, off until restart"), mv);
   corium::Registry::emit(TOPIC_FAULT);
@@ -562,7 +703,7 @@ bool HV::apply_freq_duty_safe(int new_freq, int new_duty) {
 #if CORIUM_HAS_TIMER1
     EGTimer1::pwm_set((uint32_t)_freq, 1, HV_PWM_MAX);
 #else
-    ledcWrite(EGLED_HV_CHANNEL, 1);
+    HV_WRITE(_pwm_pin, 1);
 #endif
     delay(20);
   }
@@ -798,6 +939,10 @@ void HV::registerRoutes(EGHttpServer& http) {
 #ifdef ESPG_HV_ADC
 static void cmd_hv() { corium::Log::console(PSTR("HV: %d"), (int)hv.hvReading.get()); }
 CORIUM_REGISTER_CMD(hv, cmd_hv)
+#endif
+#if HV_REGS
+static void cmd_hvregs() { hv_regs("cmd", hv.get_freq()); }
+CORIUM_REGISTER_CMD(hvregs, cmd_hvregs)
 #endif
 #ifdef EG_HV_STALL_TEST
 static void cmd_t1stop() { timer1_disable(); }
