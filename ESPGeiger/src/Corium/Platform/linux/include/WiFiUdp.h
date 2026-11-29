@@ -28,6 +28,7 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <sys/uio.h>
 #include <IPAddress.h>
 
 // LinuxMain.cpp: from --bind
@@ -50,19 +51,57 @@ public:
     fd_ = -1;
     rxlen_ = rxpos_ = 0;
     txn_ = 0;
+    empty_ = wild_ = false;
   }
 
+  // real length, read() gets the first 1500 only
   int parsePacket() {
     rxlen_ = rxpos_ = 0;
+    empty_ = false;
     if (fd_ < 0) return 0;
     sockaddr_in from = {};
-    socklen_t fl = sizeof(from);
-    ssize_t n = recvfrom(fd_, rx_, sizeof(rx_), 0, (sockaddr*)&from, &fl);
-    if (n <= 0) return 0;
-    rxlen_ = (size_t)n;
+    iovec iv = {rx_, sizeof(rx_)};
+    msghdr mh = {};
+    mh.msg_name = &from;
+    mh.msg_namelen = sizeof(from);
+    mh.msg_iov = &iv;
+    mh.msg_iovlen = 1;
+    int flags = 0;
+#ifdef __linux__
+    flags = MSG_TRUNC;   // the return is the length it had
+#endif
+    ssize_t n = recvmsg(fd_, &mh, flags);
+    if (n < 0) return 0;
+    if (n == 0) {   // told apart from none by emptied()
+      empty_ = true;
+      return 0;
+    }
+    size_t real = (size_t)n;
+#ifndef __linux__
+    if (mh.msg_flags & MSG_TRUNC) real = sizeof(rx_) + 1;   // cut, real length unknown
+#endif
+    rxlen_ = real < sizeof(rx_) ? real : sizeof(rx_);
     memcpy(rip_, &from.sin_addr, 4);
     rport_ = ntohs(from.sin_port);
-    return (int)n;
+    return (int)real;
+  }
+  // last parsePacket() was empty, the chips can't tell
+  bool emptied() const { return empty_; }
+  // bound 0.0.0.0, can take a group too
+  bool wildcard() const { return wild_; }
+  // interface picked by the kernel
+  bool joinGroup(IPAddress group) {
+#ifdef __APPLE__
+    (void)group;
+    return false;   // no group on a Mac
+#else
+    if (fd_ < 0) return false;
+    ip_mreq m = {};
+    uint8_t g[4] = {group[0], group[1], group[2], group[3]};
+    memcpy(&m.imr_multiaddr, g, 4);
+    m.imr_interface.s_addr = htonl(INADDR_ANY);
+    return setsockopt(fd_, IPPROTO_IP, IP_ADD_MEMBERSHIP, &m, sizeof(m)) == 0;
+#endif
   }
   int available() { return (int)(rxlen_ - rxpos_); }
   int read() { return rxpos_ < rxlen_ ? rx_[rxpos_++] : -1; }
@@ -112,6 +151,9 @@ private:
   // group socket binds the group, joins on the --bind interface (0.0.0.0 = kernel picks)
   uint8_t open(uint16_t port, bool multicast, IPAddress group) {
     stop();
+#ifdef __APPLE__
+    if (multicast) return 0;   // see joinGroup()
+#endif
     int s = socket(AF_INET, SOCK_DGRAM, 0);
     if (s < 0) return 0;
     fcntl(s, F_SETFD, FD_CLOEXEC);
@@ -131,6 +173,7 @@ private:
       memcpy(&sa.sin_addr, g, 4);
     } else {
       sa.sin_addr = ifc;
+      wild_ = ifc.s_addr == htonl(INADDR_ANY);
     }
     if (bind(s, (sockaddr*)&sa, sizeof(sa)) < 0) {
       close(s);
@@ -159,6 +202,7 @@ private:
   uint16_t rport_ = 0;
   sockaddr_in to_ = {};
   bool open_ = false;
+  bool empty_ = false, wild_ = false;
 };
 
 #endif
