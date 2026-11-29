@@ -43,7 +43,7 @@ struct Now {
 // What happened to a frame, one counter each. The first eight are the decoder's, in its order
 enum Count : uint8_t {
   C_LEN, C_TYPE, C_ID, C_PLEN, C_FLAG, C_CRC, C_RANGE, C_LABEL,
-  C_DIR, C_BLOCKED, C_MAC, C_NOKEY, C_BUSY, C_OLD, C_UNKNOWN, C_FULL, C_BADLIST,
+  C_DIR, C_BLOCKED, C_MAC, C_NOKEY, C_BUSY, C_OLD, C_UNKNOWN, C_FULL, C_BADLIST, C_DGRAM,
   C_DUP, C_ACCEPT,
   C_COUNT
 };
@@ -130,6 +130,8 @@ public:
 
   // The one way in. Returns what was done with the frame
   Count ingest(const uint8_t* p, size_t len, uint8_t medium, int8_t rssi, const Now& now);
+  // too long or partial datagram, refused before the decoder
+  Count note_dgram();
 
   // Master and keys. Each runs the key change when it worked
   Op make_master(Keys::Rand rnd);

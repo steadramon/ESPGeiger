@@ -26,6 +26,8 @@
 
 #ifdef ESPG_GATEWAY
 
+#include "Feed.h"
+
 class EGHttpServer;
 class EGHttpResponse;
 class EGJson;
@@ -34,6 +36,7 @@ namespace gw {
 
 // The gateway's own, GwModule.cpp
 Table& table();
+Feed& feed();
 Now now();
 
 // GwRows.cpp: a node is its row values, the same ids and keys as a station's

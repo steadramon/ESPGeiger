@@ -28,6 +28,8 @@
 namespace gw {
 
 extern const char K_NOKEY[];
+extern const char K_UDP[];
+extern const char K_UDP_PORT[];
 
 const corium::PrefGroup* prefs_group();
 // What prefs hold, none where it is not good hex with a generation

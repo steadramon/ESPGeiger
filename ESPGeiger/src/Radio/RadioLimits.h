@@ -94,6 +94,33 @@
 #define GW_BADKNOWN_END 0
 #endif
 
+// the UDP frame feed (Gateway/Feed.cpp). Its own port, not UdpBlip's 57340
+#ifndef GW_UDP_PORT
+#define GW_UDP_PORT 57341
+#endif
+// 1 = new gateway listens at once, 0 = user turns it on. No radio, nothing else heard
+#ifndef GW_UDP_DEFAULT_ON
+#define GW_UDP_DEFAULT_ON 1
+#endif
+// the group UdpBlip's senders use (UDPBLIP_DEFAULT_GROUP), four bytes
+#ifndef GW_UDP_GROUP
+#define GW_UDP_GROUP 239, 255, 86, 86
+#endif
+// datagrams per loop pass, then it yields. Over the 6 the ESP32 queue holds
+#ifndef GW_UDP_PER_PASS
+#define GW_UDP_PER_PASS 8
+#endif
+// the loop's period with the feed on. The Linux program wakes for a datagram, the rest poll
+#ifndef GW_UDP_POLL_MS
+#define GW_UDP_POLL_MS (GW_LINUX ? 1000 : 5)
+#endif
+// a bind that failed is tried again this often, not on every pass
+#ifndef GW_UDP_RETRY_MS
+#define GW_UDP_RETRY_MS 5000
+#endif
+
+static_assert(GW_UDP_PER_PASS >= 1 && GW_UDP_PER_PASS <= 255, "the pass counts in a byte");
+static_assert(GW_UDP_PORT >= 1 && GW_UDP_PORT <= 65535, "a port");
 static_assert(GW_ROWS > GW_ROOM_OPEN && GW_ROWS <= 256, "row numbers are 8 bit");
 static_assert(GW_BLOCK_MAX >= 1 && GW_BLOCK_MAX <= 1024, "the block file counts in 16 bits");
 static_assert(GW_DERIVE_BURST <= 255 && GW_NEWID_BURST <= 255, "buckets count in a byte");

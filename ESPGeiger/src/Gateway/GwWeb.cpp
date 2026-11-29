@@ -186,7 +186,24 @@ static void known_banner(EGHttpResponse& res, const Table& t) {
   res.sendChunk(F("<form method=POST action=/keys/carryon style=display:inline><button>Carry on without the old list</button></form></div>"));
 }
 
+// the UDP feed that is on and could not bind
+static void feed_banner(EGHttpResponse& res, const Feed& f) {
+  char b[200];
+  if (f.state() == Feed::F_BOUND && !f.group_ok()) {
+    snprintf_P(b, sizeof(b), PSTR("<div class='a ae'>The UDP feed is on port %u but has not joined its group (%s): frames sent to the group are not heard, those sent to this address are. It tries again.</div>"),
+               (unsigned)f.port(), f.group_why());
+    res.sendChunk(b);
+    return;
+  }
+  if (f.state() != Feed::F_FAILED) return;
+  const char* why = f.err() == Feed::E_MEM ? "no memory" : (GW_FEED_TWO ? "the port is taken or not allowed" : "could not open it");
+  snprintf_P(b, sizeof(b), PSTR("<div class='a ae'>The UDP feed could not start on port %u: %s. Frames over UDP are not heard. <a href=/param>Settings</a>.</div>"),
+             (unsigned)f.port(), why);
+  res.sendChunk(b);
+}
+
 static void banners(EGHttpResponse& res, const Table& t) {
+  feed_banner(res, feed());
   if (!t.keys.has()) res.sendChunk(F("<div class='a ae'>No master yet. <a href=/keys>Make one</a>, or turn on 'also show nodes without a key'. Make a master to keep pins over a restart.</div>"));
   block_banner(res, t, true);
   if (t.known_unsaved()) res.sendChunk(F("<div class='a ae'>The known list could not be saved.</div>"));

@@ -19,6 +19,7 @@
 
 #include "GwApp.h"
 #include "GwPrefs.h"
+#include "Feed.h"
 #ifdef ESPG_GATEWAY
 #include <string.h>
 #include "App/Health.h"
@@ -26,6 +27,8 @@
 #include "Corium/Logger/Logger.h"
 #include "Corium/Module/Module.h"
 #include "Corium/Module/Registry.h"
+#include "Corium/Net/Wifi.h"
+#include "Corium/Net/WifiStable.h"
 #include "Corium/Prefs/Prefs.h"
 #include "Corium/Prefs/SystemPrefs.h"
 #include "Corium/System/DeviceInfo.h"
@@ -36,9 +39,14 @@
 namespace gw {
 
 static Table s_table;
+static Feed s_feed(s_table);
 
 Table& table() {
   return s_table;
+}
+
+Feed& feed() {
+  return s_feed;
 }
 
 Now now() {
@@ -75,6 +83,8 @@ public:
   void registerRoutes(EGHttpServer& http) override { routes(http, s_table); }
   void begin() override;
   void loop(unsigned long now) override;
+  size_t statusJson(char* buf, size_t cap) override;
+  void pace();
 
 private:
   bool _up = false;
@@ -84,7 +94,9 @@ static GwModule gwmodule;
 CORIUM_REGISTER_MODULE(gwmodule)
 
 static void on_lifecycle(corium::Lifecycle::Event e) {
-  if (e == corium::Lifecycle::SHUTDOWN) s_table.shutdown();
+  if (e != corium::Lifecycle::SHUTDOWN) return;
+  s_feed.stop();   // nothing more comes in while the lists are written
+  s_table.shutdown();
 }
 
 // Saved or loaded: the switch, and a master the Keys page did not change
@@ -97,6 +109,16 @@ void GwModule::onPrefsLoaded() {
   else if (memcmp(&m, &had, sizeof(m)) != 0) s_table.reload_keys(m);
   wipe(&m, sizeof(m));
   wipe(&had, sizeof(had));
+  uint32_t port = corium::Prefs::getUInt("gw", K_UDP_PORT);
+  s_feed.configure(corium::Prefs::getBool("gw", K_UDP), (port > 0 && port < 65536) ? (uint16_t)port : GW_UDP_PORT);
+  if (!_up) return;
+  pace();
+  corium::Registry::post(this);   // binds next pass, not next period
+}
+
+// as often as a datagram can wait, 1 s with no feed
+void GwModule::pace() {
+  corium::Registry::every(this, s_feed.on() ? GW_UDP_POLL_MS : 1000);
 }
 
 void GwModule::begin() {
@@ -104,39 +126,39 @@ void GwModule::begin() {
   _up = true;
   s_table.begin(now());
   if (!corium::Lifecycle::on(on_lifecycle)) corium::Log::console(PSTR("Gateway: No shutdown hook, anchors reach flash on the timer only"));
-  corium::Registry::every(this, 1000);
+  pace();
   if (!s_table.blocks_open()) corium::Log::console(PSTR("Gateway: Block list missing or unreadable, every frame is refused"));
 }
 
 void GwModule::loop(unsigned long) {
   Now n = now();
+  bool link = corium::Wifi::connected;
+  bool more = s_feed.loop(n, link, corium::Wifi::connectedAtMs);
   s_table.tick(n);
   health().set(H_NO_INPUT, s_table.quiet(n.s));
+  health().set(H_FEED, s_feed.state() == Feed::F_FAILED);
+  health().set(H_NOGROUP, s_feed.state() == Feed::F_BOUND && !s_feed.group_ok());
+  if (more) corium::Registry::post(this);   // cap reached, rest isn't left to the period
+}
+
+size_t GwModule::statusJson(char* buf, size_t cap) {
+  static const char* const STATE[] = {"off", "wait", "bound", "failed"};
+  static const char* const ERR[] = {"", "memory", "bind"};
+  const char* why = s_feed.group_why();   // bound with no group: the reason is the err
+  return snprintf_P(buf, cap, PSTR("\"gw\":{\"feed\":\"%s\",\"port\":%u,\"group\":%u,\"err\":\"%s\",\"read\":%lu,\"rebinds\":%lu}"),
+                    STATE[s_feed.state()], (unsigned)s_feed.port(), s_feed.group_ok() ? 1u : 0u, *why ? why : ERR[s_feed.err()],
+                    (unsigned long)s_feed.datagrams(), (unsigned long)s_feed.rebinds());
+}
+
+
 }
 
 #ifdef CORIUM_LINUX
-// gwrx HEX [udp|lora|433]: a frame as it would arrive, for a test run. Says only what became of it
-static void cmd_gwrx() {
-  const char* hex_s = corium::Console::next();
-  const char* med = corium::Console::next();
-  uint8_t medium = !med || !strcmp(med, "udp") ? MED_UDP : (!strcmp(med, "lora") ? MED_LORA : MED_433);
-  uint8_t b[radio::FRAME_MAX];
-  size_t n = 0;
-  for (size_t i = 0; hex_s && hex_s[i] && hex_s[i + 1] && n < sizeof(b); i += 2, n++) {
-    char two[3] = {hex_s[i], hex_s[i + 1], 0};
-    b[n] = (uint8_t)strtoul(two, nullptr, 16);
-  }
-  if (!n) {
-    corium::Log::console(PSTR("gwrx HEX [udp|lora|433]"));
-    return;
-  }
-  Count c = s_table.ingest(b, n, medium, -70, now());
-  corium::Log::console(PSTR("gwrx: %s"), count_name(c));
-}
-CORIUM_REGISTER_CMD(gwrx, cmd_gwrx)
+#include "Corium/Platform/linux/LinuxMain.h"
+// a datagram ends the loop's wait, pass runs now
+void lx_app_wake() { corium::Registry::post(&gw::gwmodule); }
+void lx_app_woke() {}
 #endif
-
-}
 
 uint32_t gw_nodes() { return gw::nodes_live(gw::table(), gw::now()); }
 uint32_t gw_frames() { return gw::frames_taken(gw::table()); }

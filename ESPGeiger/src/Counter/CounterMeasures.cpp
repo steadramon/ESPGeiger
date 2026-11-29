@@ -258,7 +258,7 @@ void measures_begin() {
 
 // The input bit and the device's. A gateway's no_input = no frames are coming in
 size_t health_text(char* buf, size_t cap, uint16_t bits) {
-  static const char GW_NAMES[] PROGMEM = "silent\0storm\0chatter\0no_input\0";
+  static const char GW_NAMES[] PROGMEM = "silent\0storm\0chatter\0no_input\0feed\0nogroup\0";
   static const char DEV_NAMES[] PROGMEM = CORIUM_DEV_NAMES;
   return corium::StatusWord::text(buf, cap, bits, GW_NAMES, DEV_NAMES);
 }

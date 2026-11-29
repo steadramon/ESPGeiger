@@ -22,24 +22,32 @@
 #include <string.h>
 #include "Corium/Logger/Logger.h"
 #include "Corium/Util/Wipe.h"
+#include "Radio/RadioLimits.h"
 
 namespace gw {
 
 // The masters are never drawn, exported, kept over an import or echoed
 const char K_NOKEY[] PROGMEM = "nokey";
+const char K_UDP[] PROGMEM = "udp";
+const char K_UDP_PORT[] PROGMEM = "udp_port";
 CORIUM_PSTR(K_MASTER, "master");
 CORIUM_PSTR(K_MASTER_PREV, "master_prev");
 CORIUM_PSTR(K_MGEN, "mgen");
 CORIUM_PSTR(K_MGEN_PREV, "mgen_prev");
 CORIUM_PSTR(GW_L_NOKEY, "Also show nodes without a key");
-CORIUM_PSTR(GW_H_NOKEY, "Unchecked: as trustworthy as the radio channel. They show here and in /json only, never on MQTT or the uplink");
+CORIUM_PSTR(GW_H_NOKEY, "Unchecked: as trustworthy as the radio channel, and anyone who can reach the UDP feed can send one. They show here and in /json only, never on MQTT or the uplink");
 CORIUM_PSTR(GW_P_HEX, "[0-9a-f]{32}");
+CORIUM_PSTR(GW_L_UDP, "Take frames over UDP");
+CORIUM_PSTR(GW_H_UDP, "Nodes and gateways send one frame to a datagram. The multicast group of UdpBlip and this gateway's own address");
+CORIUM_PSTR(GW_L_UDP_PORT, "UDP port for frames");
 
 static const uint16_t SECRET = corium::P_SENSITIVE | corium::P_LOCAL | corium::P_HIDDEN;
 static const uint16_t QUIET = corium::P_LOCAL | corium::P_HIDDEN;
 
 static const corium::Pref GW_PREF_ITEMS[] PROGMEM = {
   {K_NOKEY,       GW_L_NOKEY, GW_H_NOKEY, "0", nullptr,   0, 1,  0, corium::P_BOOL,   corium::P_LOCAL},
+  {K_UDP,         GW_L_UDP,   GW_H_UDP,   GW_UDP_DEFAULT_ON ? "1" : "0", nullptr, 0, 1, 0, corium::P_BOOL, 0},
+  {K_UDP_PORT,    GW_L_UDP_PORT, nullptr, STR(GW_UDP_PORT), nullptr, 1, 65535, 0, corium::P_UINT, corium::P_ADVANCED},
   {K_MASTER,      nullptr,    nullptr,    "",  GW_P_HEX,  0, 0, 32, corium::P_STRING, SECRET},
   {K_MASTER_PREV, nullptr,    nullptr,    "",  GW_P_HEX,  0, 0, 32, corium::P_STRING, SECRET},
   {K_MGEN,        nullptr,    nullptr,    "0", nullptr,   0, 15, 0, corium::P_UINT,   QUIET},

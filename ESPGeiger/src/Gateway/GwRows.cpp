@@ -125,7 +125,7 @@ static const NodeRead NODE_READ[] = {n_cpm, n_usv, n_hv, n_temp, n_hum, n_pres, 
 static_assert(sizeof(NODE_READ) / sizeof(NODE_READ[0]) == sizeof(NODE_ROWS) / sizeof(NODE_ROWS[0]), "a reader for each row");
 
 static const char COUNT_NAMES[] PROGMEM =
-  "len\0type\0id\0plen\0flag\0crc\0range\0label\0dir\0blocked\0mac\0nokey\0busy\0old\0unknown\0full\0badlist\0dup\0accept\0";
+  "len\0type\0id\0plen\0flag\0crc\0range\0label\0dir\0blocked\0mac\0nokey\0busy\0old\0unknown\0full\0badlist\0dgram\0dup\0accept\0";
 static const char* const MEDIUM_NAMES[MED_COUNT] = {"udp", "lora", "433"};
 
 const char* count_name(uint8_t c) {
@@ -264,7 +264,7 @@ uint32_t frames_taken(const Table& t) {
 // everything the gateway said no to, not the duplicates
 uint32_t frames_refused(const Table& t) {
   uint32_t n = 0;
-  for (uint8_t c = 0; c <= C_BADLIST; c++) n += t.cnt[c];
+  for (uint8_t c = 0; c <= C_DGRAM; c++) n += t.cnt[c];
   return n;
 }
 

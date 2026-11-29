@@ -124,6 +124,10 @@ Count Table::ingest(const uint8_t* p, size_t len, uint8_t medium, int8_t rssi, c
   return f.mac ? tagged(f, p, rx, now) : plain(f, rx, now);
 }
 
+Count Table::note_dgram() {
+  return bump(C_DGRAM);
+}
+
 bool Table::dup(Row& r, uint16_t boot, uint16_t seq, uint8_t medium) {
   for (uint8_t i = 0; i < r.dn; i++) {
     if (r.dboot[i] == boot && r.dseq[i] == seq) {

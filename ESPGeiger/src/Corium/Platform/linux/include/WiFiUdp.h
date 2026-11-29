@@ -31,6 +31,11 @@
 #include <sys/uio.h>
 #include <IPAddress.h>
 
+// macOS firewall prompt for a multicast listener: no group sockets there (Feed::group_why)
+#ifdef __APPLE__
+#define LX_NO_GROUP_WHY "no group on macOS"
+#endif
+
 // LinuxMain.cpp: from --bind
 const char* lx_bind_addr();
 void lx_watch(int fd);   // data on this fd ends the loop's wait
