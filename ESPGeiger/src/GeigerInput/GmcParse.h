@@ -32,8 +32,9 @@ namespace Gmc {
 static const uint32_t MAX_CPM = SerialFormat::SERIAL_MAX_COUNT;
 static const uint32_t MAX_CPS = MAX_CPM / 60;
 
-// GETVER replies taken: RFC1201 sends 14, a GMC-500+ 15. A half reply is not one
-static const uint8_t VER_MIN = 14;
+// GETVER lengths: RFC1201 sends 14, a GMC-500+ 15, a GMC-800 13
+// (GQTERM/SFGL14 both name it; RFC1801 states no fixed length)
+static const uint8_t VER_MIN = 13;
 static const uint8_t VER_MAX = 24;
 
 enum Read : uint8_t { R_OK, R_SHORT, R_LONG, R_RANGE };

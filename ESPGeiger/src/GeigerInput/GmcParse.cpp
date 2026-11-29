@@ -42,6 +42,7 @@ static const Model MODELS[] PROGMEM = {
   {"GMC-600+Re 2.2", 2},
   {"GMC-600+Re 2.3", 2},
   {"GMC-600",        4},
+  {"GMC-800",        4},
 };
 
 uint8_t ver_width(const uint8_t* b, uint8_t n) {

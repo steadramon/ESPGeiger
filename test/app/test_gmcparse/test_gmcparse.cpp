@@ -51,7 +51,8 @@ static void ver_600plus(void) {   // GeigerLog: below firmware 2.4 two bytes, fr
 }
 
 static void ver_bounds(void) {
-  TEST_ASSERT_EQUAL_UINT8(0, width("GMC-500+Re 2."));   // 13: a half reply
+  TEST_ASSERT_EQUAL_UINT8(0, width("GMC-500+Re 2"));    // 12: a half reply
+  TEST_ASSERT_EQUAL_UINT8(4, width("GMC-800Re1.08"));   // 13: the floor, a real GMC-800 reply
   TEST_ASSERT_EQUAL_UINT8(2, width("GMC-300Re 2.10"));                              // 14
   const uint8_t big[Gmc::VER_MAX + 1] = { 'G', 'M', 'C', '-', '5', '0', '0', '+', 'R', 'e', ' ', '2', '.', '2', '8' };
   TEST_ASSERT_EQUAL_UINT8(4, Gmc::ver_width(big, Gmc::VER_MAX));
