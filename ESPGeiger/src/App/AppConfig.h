@@ -124,6 +124,9 @@ extern const char APP_NAME[];   // THING_NAME, PROGMEM, App/AppKeys.cpp
 #ifdef ESPG_HV
 #define CORIUM_OTA_SAME_ENV
 #endif
+#ifdef EG_HVREGS
+#define CORIUM_MAX_CMDS 9
+#endif
 // Proto or v1, read at boot
 #ifdef ESPGEIGER_HW32
 #define CORIUM_BOARD_NAME

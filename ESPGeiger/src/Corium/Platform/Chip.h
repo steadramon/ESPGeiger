@@ -56,6 +56,13 @@
 #define CORIUM_HAS_LEDC 0
 #endif
 
+// the original esp32, the one with the ledc high speed group
+#ifdef CONFIG_IDF_TARGET_ESP32
+#define CORIUM_ESP32_CLASSIC 1
+#else
+#define CORIUM_ESP32_CLASSIC 0
+#endif
+
 // pulse counter, not on the c3
 #if defined(ESP32) && SOC_PCNT_SUPPORTED
 #define CORIUM_HAS_PCNT 1

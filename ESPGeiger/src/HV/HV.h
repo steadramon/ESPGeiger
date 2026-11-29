@@ -125,6 +125,14 @@ static_assert(HV_PWM_MAX == (1 << HV_PWM_BITS) - 1, "HV_PWM_MAX is the top of HV
 #endif
 #endif
 
+// Arduino 3: ms between LEDC register readbacks, off if changed. 0 = never
+#ifndef HV_GUARD_MS
+#define HV_GUARD_MS 1000
+#endif
+#if CORIUM_ARDUINO3 && HV_GUARD_MS
+#define HV_GUARD 1
+#endif
+
 #ifdef GEIGERHW_MAX_ON_US
 static_assert(GEIGERHW_MAX_DUTY <= GEIGERHW_MAX_ON_US * GEIGERHW_MAX_FREQ * 1024LL / 1000000,
               "GEIGERHW_MAX_DUTY over the on-time cap");
@@ -217,6 +225,13 @@ class HV : public corium::Module {
       bool fb_fault() const { return false; }
       bool hv_low() const { return false; }
 #endif
+#if HV_GUARD
+      bool guard_fault() const { return _guard_fault; }
+#else
+      bool guard_fault() const { return false; }
+#endif
+      // off until restart, the notice stays up
+      bool latched() const { return fb_fault() || guard_fault(); }
       // reported as ov in /hvjson
       enum : uint8_t { HV_OK, HV_OVER, HV_FB_FAULT, HV_LOW };
       uint8_t status() const {
@@ -234,6 +249,11 @@ class HV : public corium::Module {
       EGRingAvg<uint16_t, HV_TRIM_N> hvReading;
     private:
       void check_handler();
+#if HV_GUARD
+      void check_guard();
+      bool guard_look();   // true = it tripped
+      bool _guard_fault = false;   // latched until restart
+#endif
       void pwm_off(int freq);
       void sample_adc();
       void adc_second(unsigned long now);

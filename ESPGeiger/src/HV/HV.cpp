@@ -44,6 +44,10 @@
 #include "soc/ledc_struct.h"
 #if CORIUM_ARDUINO3
 #include "driver/ledc.h"
+#include "driver/gpio.h"
+#if HV_GUARD
+#include "soc/gpio_struct.h"
+#endif
 #endif
 #endif
 #include "GeigerInput/GeigerInput.h"
@@ -211,11 +215,89 @@ HV::HV() {
 #if HV_CLK_AUTO && defined(SOC_LEDC_SUPPORT_HS_MODE)
 #define HV_OWN_GROUP 1
 #endif
+#if HV_CLK_AUTO && CORIUM_ESP32_CLASSIC && !defined(HV_OWN_GROUP)
+#error "classic esp32 HV runs the high speed group itself (SOC_LEDC_SUPPORT_HS_MODE), or build -DHV_CLK_AUTO=0"
+#endif
 
 static void gate_off();   // below
 
 static bool s_attached;   // set_freq before begin() only keeps the number
 static constexpr int HV_LATCH_MS = 20;   // two periods at 100 Hz: a duty of 0 is in before the pin is let go
+static_assert(HV_LATCH_MS * GEIGERHW_MIN_FREQ >= 2000, "HV_LATCH_MS is under two periods at GEIGERHW_MIN_FREQ");
+
+// stopped timer latches no duty. Classic: an update waits for an earlier one (ledc_ll_set_duty_start)
+static bool hv_paused() {
+  return LEDC.timer_group[0].timer[LEDC.channel_group[0].channel[EGLED_HV_CHANNEL].conf0.timer_sel].conf.pause;
+}
+
+// 0 by register, no IDF update call (classic waits in it). Timer must run or it never latches
+static bool hv_zero() {
+  auto& ch = LEDC.channel_group[0].channel[EGLED_HV_CHANNEL];
+  if (hv_paused()) return false;
+#ifdef SOC_LEDC_SUPPORT_HS_MODE
+  if (ch.conf1.duty_start) return false;   // an update is still waiting
+#endif
+  ch.duty.duty = 0;
+  ch.conf1.duty_start = 1;
+  return true;
+}
+
+#if HV_GUARD
+// what the chip holds for HV: timer, divider, resolution, clock, pause, pad matrix word,
+// output enable, idle level, duty. Duty is HV's last write (s_duty), rest as the attach left it
+struct HvLedc {
+  uint32_t div, pad, duty;
+  uint8_t timer, res, clk, pause, out, idle;
+};
+static HvLedc s_set;
+static uint32_t s_duty;       // HV's last write, as the register holds it
+static uint32_t s_guard_at;   // fastMillis, the next look
+
+static HvLedc hv_read(int pin) {
+  auto& ch = LEDC.channel_group[0].channel[EGLED_HV_CHANNEL];
+  unsigned t = ch.conf0.timer_sel;
+  auto& tm = LEDC.timer_group[0].timer[t].conf;
+  HvLedc r;
+  r.timer = (uint8_t)t;
+  r.div = tm.clock_divider;
+  r.res = tm.duty_resolution;
+  r.pause = tm.pause;
+  r.out = ch.conf0.sig_out_en;
+  r.idle = ch.conf0.idle_lv;   // ledc_stop(.., 1) holds the pad high
+  r.duty = ch.duty.duty >> 4;
+  r.pad = GPIO.func_out_sel_cfg[pin].val;   // signal, invert and enable
+#ifdef SOC_LEDC_SUPPORT_HS_MODE
+  r.clk = tm.tick_sel;   // the high speed timer picks its own
+#else
+  r.clk = LEDC.conf.apb_clk_sel;   // c3: the one global clock
+#endif
+  return r;
+}
+
+static bool hv_same(const HvLedc& r) {
+  if (r.pause || r.div != s_set.div || r.timer != s_set.timer || r.res != s_set.res || r.clk != s_set.clk || r.pad != s_set.pad) return false;
+  return r.out == s_set.out && r.idle == s_set.idle && r.duty == s_duty;
+}
+
+// after the timer config and the attach, what the chip holds for it. The next look is a period on
+static void hv_note(int pin) {
+  s_set = hv_read(pin);
+  s_guard_at = corium::fastMillis() + HV_GUARD_MS;
+}
+
+// retune writes divider and clock only, rest kept
+static void hv_renote(int pin) {
+  HvLedc r = hv_read(pin);
+  s_set.div = r.div;
+  s_set.clk = r.clk;
+}
+#endif
+
+// all bits set is full on, as ledcWrite did
+static inline uint32_t hv_reg(int duty) {
+  uint32_t d = (uint32_t)duty;
+  return d == (uint32_t)HV_PWM_MAX ? d + 1 : d;
+}
 
 #ifdef HV_OWN_GROUP
 // EGLed takes the low speed group, high speed is HV's: no Arduino attach, one timer config
@@ -231,11 +313,13 @@ static bool hv_timer(int, int freq) {
 }
 
 static void hv_write(int pin, int duty) {
-  if (pin < 0 || !s_attached) return;
-  uint32_t d = (uint32_t)duty;
-  if (d == (1u << HV_PWM_BITS) - 1) d++;   // all bits set is full on, as ledcWrite did
+  if (pin < 0 || !s_attached || hv_paused()) return;
+  uint32_t d = hv_reg(duty);
   ledc_set_duty(LEDC_HIGH_SPEED_MODE, (ledc_channel_t)EGLED_HV_CHANNEL, d);
   ledc_update_duty(LEDC_HIGH_SPEED_MODE, (ledc_channel_t)EGLED_HV_CHANNEL);
+#if HV_GUARD
+  s_duty = d;
+#endif
 }
 
 static bool hv_attach(int pin, int freq) {
@@ -251,11 +335,28 @@ static bool hv_attach(int pin, int freq) {
   c.hpoint = 0;
   if (ledc_channel_config(&c) != ESP_OK) return false;
   s_attached = true;
+#if HV_GUARD
+  s_duty = 0;
+  hv_note(pin);
+#endif
   return true;
+}
+
+// pad low first, then the 0 and channel off by register, as gate_off
+static void hv_raw_off(int pin) {
+  gpio_set_level((gpio_num_t)pin, 0);
+  pinMatrixOutDetach((uint8_t)pin, false, false);
+  hv_zero();   // the timer runs on, the 0 latches by itself
+  gate_off();
+  s_attached = false;
 }
 
 static void hv_detach(int pin) {
   if (!s_attached) return;
+  if (hv_paused()) {   // the 0 can't latch
+    hv_raw_off(pin);
+    return;
+  }
   hv_write(pin, 0);
   delay(HV_LATCH_MS);
   pinMatrixOutDetach((uint8_t)pin, false, false);
@@ -268,7 +369,11 @@ static bool hv_timer(int pin, int freq) {
 
 // Arduino 3 takes the pin, 0 as a channel would be GPIO0
 static void hv_write(int pin, int duty) {
-  if (pin >= 0 && s_attached) ledcWrite((uint8_t)pin, (uint32_t)duty);
+  if (pin < 0 || !s_attached || hv_paused()) return;
+  ledcWrite((uint8_t)pin, (uint32_t)duty);
+#if HV_GUARD
+  s_duty = hv_reg(duty);
+#endif
 }
 
 static bool hv_attach(int pin, int freq) {
@@ -276,12 +381,30 @@ static bool hv_attach(int pin, int freq) {
   if (!ledcAttachChannel((uint8_t)pin, (uint32_t)freq, HV_PWM_BITS, EGLED_HV_CHANNEL)) return false;
   s_attached = true;
   hv_write(pin, 0);   // the attach took the duty the channel had
+#if HV_GUARD
+  hv_note(pin);
+#endif
   return true;
+}
+
+// pad low first (bus is ledc, digitalWrite does nothing), then 0 and channel off by register as gate_off. Core's tables last
+static void hv_raw_off(int pin) {
+  gpio_set_level((gpio_num_t)pin, 0);
+  pinMatrixOutDetach((uint8_t)pin, false, false);
+  bool zero = hv_zero();
+  gate_off();
+  if (zero) delay(HV_LATCH_MS);   // the detach pauses the timer, the 0 latches first
+  ledcDetach((uint8_t)pin);
+  s_attached = false;
 }
 
 // detach pauses the timer: 0 in first or the next attach takes the old duty
 static void hv_detach(int pin) {
   if (!s_attached) return;
+  if (hv_paused()) {   // the 0 can't latch
+    hv_raw_off(pin);
+    return;
+  }
   hv_write(pin, 0);
   delay(HV_LATCH_MS);
   ledcDetach((uint8_t)pin);
@@ -316,6 +439,9 @@ bool HV::set_freq(int freq) {
 #if CORIUM_HAS_TIMER1
   force_write();  // loop() posts freq and duty together
 #else
+#if HV_GUARD
+  guard_look();   // a change made before this retune is seen, not taken in by it
+#endif
 #ifdef GEIGERHW_MAX_ON_US
   // Old duty at a lower freq means a longer on-time, so cap the duty first
   int cap = hv_duty_cap(freq, GEIGERHW_MAX_ON_US);
@@ -333,6 +459,9 @@ bool HV::set_freq(int freq) {
     pwm_off(freq);
     return false;
   }
+#if HV_GUARD
+  if (s_attached) hv_renote(_pwm_pin);
+#endif
 #endif
   _freq = freq;
 #if HV_REGS
@@ -378,17 +507,13 @@ void HV::clear_ov() {
   _ov_trip = false;
   _over_s = 0;
   _duty_trim = 0;
-#ifdef ESPGEIGER_HW32
-  if (!_fb_fault)   // the feedback latch stays till restart
-#endif
+  if (!latched())   // a latch stays till restart
     Notice::end(HV_NOTICE);
   force_write();
 }
 
 void HV::write_duty() {
-#ifdef ESPGEIGER_HW32
-  if (_fb_fault) return;   // pin has been released
-#endif
+  if (latched()) return;   // pin has been released
   // Duty 1 while tripped or held
   int eff_duty = (_ov_trip || _held) ? 1 : clamp(_duty + _duty_trim, 1, max_duty());
 #ifdef ESPGEIGER_HW32
@@ -535,6 +660,9 @@ void HV::loop(unsigned long now) {
 #ifdef ESPG_HV_ADC
   sample_adc();
 #endif
+#if HV_GUARD
+  check_guard();
+#endif
 #if CORIUM_HAS_TIMER1
   check_handler();
 #endif
@@ -594,6 +722,29 @@ void HV::check_handler() {
 }
 #endif
 
+#if HV_GUARD
+// anything else on HV's timer, channel or pad (tone(), analogWrite()): gate off, like a feedback fault
+bool HV::guard_look() {
+  if (!s_attached || hv_same(hv_read(_pwm_pin))) return false;
+  _guard_fault = true;
+  hv_raw_off(_pwm_pin);
+#ifdef ESPG_HV_ADC
+  unstash_trim();   // learned beside someone else's waveform
+#endif
+  pinMode(_pwm_pin, OUTPUT);
+  digitalWrite(_pwm_pin, LOW);
+  corium::Log::console(PSTR("HV: LEDC changed behind HV, off until restart"));
+  corium::Registry::emit(TOPIC_FAULT);
+  Notice::show(HV_NOTICE);
+  return true;
+}
+
+void HV::check_guard() {
+  if (!s_attached || !corium::dueEvery(corium::fastMillis(), s_guard_at, HV_GUARD_MS)) return;
+  guard_look();
+}
+#endif
+
 #ifdef ESPG_HV_ADC
 // Median gets rid of the ADC spikes from WiFi
 void HV::sample_adc() {
@@ -632,12 +783,12 @@ void HV::check_overvoltage(int volts) {
 #ifdef ESPGEIGER_HW32
 // An open divider reads ~0 while driving, an open low leg reads the top of the ADC
 void HV::check_feedback() {
-  if (_fb_fault || _pwm_pin < 0 || !_adc_n) return;
+  if (latched() || _pwm_pin < 0 || !_adc_n) return;
   int mv = (int)(hv_median2(_adc, _adc_n) / 2);
   _fb_bad_s = hv_bad_count(_fb_bad_s, mv, _cur_duty > 1, GEIGERHW_FB_LOW_MV, GEIGERHW_FB_HIGH_MV);
   if (_fb_bad_s < GEIGERHW_FB_BAD_S) return;
   _fb_fault = true;
-  HV_WRITE(_pwm_pin, 0);
+  HV_WRITE(_pwm_pin, 0);   // 2.0.17: the detach has no 0 of its own, keep
   HV_DETACH(_pwm_pin);
   pinMode(_pwm_pin, INPUT);   // base pull-down holds it off
   corium::Log::console(PSTR("HV: Feedback %d mV out of range, off until restart"), mv);
@@ -654,6 +805,7 @@ static int trim_band(int ratio) {
 #ifdef ESPGEIGER_HW32
 // Uses last second's reading
 void HV::note_low() {
+  if (latched()) return;
   bool top = _hv_target > 0 && _vd_ratio > 0 && hv_no_room(_duty, _duty_trim, _trim_max, max_duty());
   int err = (int)_hv_target - (int)hvReading.get();
   _low_s = hv_low_count(_low_s, err, trim_band(_vd_ratio), top);
@@ -662,7 +814,7 @@ void HV::note_low() {
 
 // One duty step every trim_s when outside the band, up to +-trim_max
 void HV::trim_step() {
-  if (++_trim_age_s < _trim_s) return;
+  if (latched() || ++_trim_age_s < _trim_s) return;
   _trim_age_s = 0;
   int err = (int)_hv_target - (int)hvReading.get();
   int band = trim_band(_vd_ratio);
@@ -808,7 +960,14 @@ static void hHv(EGHttpRequest& req, EGHttpResponse& res, void*) {
   corium::WebPortal::endPage(res);
 }
 
+static bool hv_is_off(EGHttpResponse& res) {
+  if (!hv.latched()) return false;
+  res.send(409, FPSTR(HTTP_CT_PLAIN), F("Not saved: HV is off until restart"));
+  return true;
+}
+
 static void hHvSet(EGHttpRequest& req, EGHttpResponse& res, void*) {
+  if (hv_is_off(res)) return;
   // arg() returns a shared buffer, parse each one straight away
   int new_freq = -1, new_duty = -1, new_ratio = -1, new_target = -1;
   int32_t v;
@@ -825,6 +984,7 @@ static void hHvSet(EGHttpRequest& req, EGHttpResponse& res, void*) {
       res.send(400, FPSTR(HTTP_CT_PLAIN), F("Not saved: the PWM can't run that frequency, HV off"));
       return;
     }
+    if (hv_is_off(res)) return;   // the look in set_freq tripped
     changed = true;
   }
   if (new_ratio >= 0)  { hv.set_vd_ratio(new_ratio); changed = true; }
@@ -888,10 +1048,10 @@ static bool m_hv(corium::MValue* v) {
   return true;
 }
 
-// Over the limit, or the feedback fault latched
+// Over the limit, or a fault latched
 static bool m_hv_fault(corium::MValue* v) {
   if (hv.get_pwm_pin() < 0 || hv.get_vd_ratio() == 0) return false;
-  v->b = hv.ov_tripped() || hv.fb_fault();
+  v->b = hv.ov_tripped() || hv.latched();
   return true;
 }
 
