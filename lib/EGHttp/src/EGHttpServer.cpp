@@ -295,9 +295,21 @@ bool EGHttpServer::on(const __FlashStringHelper* path, EGHttpRequest::Method met
     say(PSTR("[EGHttp] route not added: %s"), (PGM_P)path);
     return false;
   }
+#if EGHTTP_ORIGIN_ROUTES
+  _routes[_routeCount++] = { (PGM_P)path, method, h, user, false };
+#else
   _routes[_routeCount++] = { (PGM_P)path, method, h, user };
+#endif
   return true;
 }
+
+#if EGHTTP_ORIGIN_ROUTES
+bool EGHttpServer::onSameSite(const __FlashStringHelper* path, EGHttpRequest::Method method, Handler h, void* user) {
+  if (!on(path, method, h, user)) return false;
+  _routes[_routeCount - 1].site = true;
+  return true;
+}
+#endif
 
 // before begin(), after on()
 bool EGHttpServer::onUpload(const __FlashStringHelper* path, BodyHandler bh, void* user) {
@@ -948,7 +960,12 @@ bool EGHttpServer::argsFit(const Slot* s, const EGHttpRequest& req) const {
 
 // Checks 403, then 401, then 400. Used for normal requests and uploads
 uint16_t EGHttpServer::refusal(const Slot* s, const EGHttpRequest& req) const {
-  if (s_sameOrigin && crossSite(s)) {
+#if EGHTTP_ORIGIN_ROUTES
+  bool site = s_sameOrigin || (s->routeIdx < _routeCount && _routes[s->routeIdx].site);
+#else
+  bool site = s_sameOrigin;
+#endif
+  if (site && crossSite(s)) {
     say(PSTR("[EGHttp] POST from another site refused"));
     return 403;
   }

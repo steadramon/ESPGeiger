@@ -95,6 +95,9 @@
   // esp32 only, lwIP drops SYNs past this; the 8266 keeps EGTcp's backlog
   #define EGHTTP_MAX_INFLIGHT 10
 #endif
+#ifndef EGHTTP_ORIGIN_ROUTES
+  #define EGHTTP_ORIGIN_ROUTES 0   // 1 = onSameSite(), a route that is always checked
+#endif
 // EGHTTP_DEBUG traces to Serial
 
 class EGHttpServer;
@@ -196,6 +199,10 @@ class EGHttpServer {
     // before begin(), first match wins; handlers run in tick()
     bool on(const __FlashStringHelper* path, EGHttpRequest::Method method, Handler h, void* user = nullptr);
     bool onUpload(const __FlashStringHelper* path, BodyHandler bh, void* user = nullptr);
+#if EGHTTP_ORIGIN_ROUTES
+    // As on(), and a POST from another site is refused here whatever setSameOrigin says
+    bool onSameSite(const __FlashStringHelper* path, EGHttpRequest::Method method, Handler h, void* user = nullptr);
+#endif
     void onNotFound(Handler h, void* user = nullptr);   // default a plain 404
 
     // empty = no auth, user:password up to EGHTTP_AUTH_MAX
@@ -267,6 +274,9 @@ class EGHttpServer {
       EGHttpRequest::Method method;
       Handler handler;
       void* user;
+#if EGHTTP_ORIGIN_ROUTES
+      bool site;
+#endif
     };
     struct Upload {
       uint8_t route;
