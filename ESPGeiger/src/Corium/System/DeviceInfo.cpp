@@ -110,7 +110,7 @@ void corium::DeviceInfo::begin() {
 
   // Set the mode first, else the MAC can read all FF
   corium::Wifi::staMode(s_hostname);
-  strlcpy(s_mac, corium::Wifi::macStr().c_str(), sizeof(s_mac));
+  Chip::macText(s_mac, sizeof(s_mac));
 }
 
 const char* corium::DeviceInfo::hostname()    { return s_hostname; }

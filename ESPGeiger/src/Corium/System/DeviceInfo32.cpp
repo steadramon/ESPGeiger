@@ -82,6 +82,13 @@ void corium::DeviceInfo::Chip::flashText(char* buf, size_t cap) {
   snprintf_P(buf, cap, PSTR("%s %luMHz"), mode, mhz);
 }
 
+// The efuse MAC, arduino 3 read 00:00.. here with the netif not up
+void corium::DeviceInfo::Chip::macText(char* buf, size_t cap) {
+  uint8_t m[6] = {0};
+  esp_read_mac(m, ESP_MAC_WIFI_STA);
+  snprintf_P(buf, cap, PSTR("%02X:%02X:%02X:%02X:%02X:%02X"), m[0], m[1], m[2], m[3], m[4], m[5]);
+}
+
 // Same frag sum as umm_malloc on the 8266
 uint8_t corium::DeviceInfo::Chip::heapRead(uint32_t* lfb) {
   uint32_t free_ = ESP.getFreeHeap();

@@ -20,6 +20,7 @@
 #include "DeviceInfo.h"
 #include "DeviceInfoChip.h"
 #include "CrashDump.h"
+#include "Corium/Net/WifiSetup.h"
 extern "C" {
 #include <user_interface.h>
 }
@@ -48,6 +49,10 @@ void corium::DeviceInfo::Chip::flashText(char* buf, size_t cap) {
   const unsigned long mhz = (unsigned long)(ESP.getFlashChipSpeed() / 1000000ul);
   snprintf_P(buf, cap, PSTR("%06lx %s %luMHz"),
              (unsigned long)(ESP.getFlashChipId() & 0xFFFFFFul), mode, mhz);
+}
+
+void corium::DeviceInfo::Chip::macText(char* buf, size_t cap) {
+  strlcpy(buf, corium::Wifi::macStr().c_str(), cap);
 }
 
 uint8_t corium::DeviceInfo::Chip::heapRead(uint32_t* lfb) {

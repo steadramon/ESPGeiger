@@ -20,6 +20,7 @@
 #include "Corium/System/DeviceInfo.h"
 #include "Corium/System/DeviceInfoChip.h"
 #include "Corium/System/CrashDump.h"
+#include "Corium/Net/WifiSetup.h"
 
 uint8_t corium::DeviceInfo::bootRamBuf[256];   // zero, seed is hwRandom
 extern "C" void* umm_last_fail_alloc_addr = nullptr;   // nothing sets it here
@@ -31,6 +32,10 @@ const char* corium::DeviceInfo::chip() { return "Linux"; }
 uint32_t corium::DeviceInfo::Chip::id() { return ESP.getChipId(); }   // MAC, else machine id, else random
 
 void corium::DeviceInfo::Chip::flashText(char* buf, size_t cap) { snprintf_P(buf, cap, PSTR("none")); }
+
+void corium::DeviceInfo::Chip::macText(char* buf, size_t cap) {
+  strlcpy(buf, corium::Wifi::macStr().c_str(), cap);
+}
 
 uint8_t corium::DeviceInfo::Chip::heapRead(uint32_t* lfb) {
   *lfb = ESP.getMaxFreeBlockSize();
