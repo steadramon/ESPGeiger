@@ -31,6 +31,8 @@ The MQTT discovery topic can be adjusted within the ESPGeiger [Config pages](/co
 | `ESPGeiger-<device_id> Humidity` | % | Relative humidity in % - BME280 / AHT family only | `45.6` | 60 s |
 | `ESPGeiger-<device_id> Pressure` | hPa | Atmospheric pressure in hPa - BME280 / BMP280 only | `1013.2` | 60 s |
 | `ESPGeiger-<device_id> Total Clicks` | | Cumulative clicks since boot. | `43200` | 60 s |
+| `ESPGeiger-<device_id> Nodes` | | Known nodes heard lately, gateway builds only | `3` | 60 s |
+| `ESPGeiger-<device_id> Frames taken` | | Radio frames taken since start, gateway builds only | `1042` | 60 s |
 
 <!-- /gen -->
 
@@ -68,6 +70,7 @@ Appear under the device's **Diagnostic** section in Home Assistant, not the main
 | `ESPGeiger-<device_id> Uptime` | s | Seconds since boot | `120` | 60 s |
 | `ESPGeiger-<device_id> Free Memory` | B | Free heap in bytes | `16928` | 60 s |
 | `ESPGeiger-<device_id> CPU Temperature` | °C | Chip die temperature, not ambient (ESP32 only) | `45.3` | 60 s |
+| `ESPGeiger-<device_id> Frames refused` | | Frames the gateway said no to, any reason, gateway builds only | `17` | 60 s |
 | `ESPGeiger-<device_id> Health` | | `ok`, or what is wrong, comma split: `silent`, `storm`, `chatter`, `no_input`, `hv_low`, `hv_high`, `hv_fb`, then the device: `crashed`, `noclock`, `savefail`, `lowheap` | `ok` | 60 s |
 
 <!-- /gen -->

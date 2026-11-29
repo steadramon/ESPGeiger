@@ -21,6 +21,7 @@
 #ifdef ESPG_GATEWAY
 #include <stdio.h>
 #include <string.h>
+#include "Corium/Logger/Logger.h"
 #include "Corium/System/Fs.h"
 #include "Corium/Util/ByteIO.h"
 #include "Corium/Util/Crc16.h"
@@ -34,11 +35,30 @@ static bool with_suffix(const char* path, const char* suffix, char (&out)[PATH_M
   return snprintf(out, sizeof(out), "%s%s", path, suffix) < (int)sizeof(out);
 }
 
+// the file is what was meant to be in it
+static bool holds(const char* path, const uint8_t* buf, size_t len) {
+  File f = corium::Fs::openR(path);
+  if (!f) return false;
+  bool ok = f.size() == len;
+  uint8_t chunk[64];
+  for (size_t at = 0; ok && at < len; at += sizeof(chunk)) {
+    size_t n = len - at < sizeof(chunk) ? len - at : sizeof(chunk);
+    ok = f.read(chunk, n) == n && memcmp(chunk, buf + at, n) == 0;
+  }
+  f.close();
+  return ok;
+}
+
 bool stage_write(const char* path, const uint8_t* buf, size_t len) {
   char staged[PATH_MAX_LEN];
   if (!with_suffix(path, SUFFIX_NEW, staged)) return false;
   if (!corium::Fs::writeWhole(staged, buf, len)) return false;
   if (corium::Fs::rename(staged, path)) return true;
+  // renamed, dir sync failed: flash has the new file, caller keeps it
+  if (!corium::Fs::exists(staged) && holds(path, buf, len)) {
+    corium::Log::console(PSTR("Gateway: %s moved, not synced"), path);
+    return true;
+  }
   (void)corium::Fs::remove(staged);
   return false;
 }
@@ -60,7 +80,9 @@ bool set_aside(const char* path) {
   char bad[PATH_MAX_LEN];
   if (!with_suffix(path, SUFFIX_BAD, bad)) return false;
   if (corium::Fs::rename(path, bad)) return true;
-  return corium::Fs::remove(path);
+  if (!corium::Fs::remove(path)) return false;
+  corium::Fs::touch(bad);   // nothing to look at, but a restart finds it was set aside
+  return true;
 }
 
 // ---- block list
@@ -99,10 +121,15 @@ static bool block_decode(const uint8_t* buf, size_t len, uint32_t* ids, uint16_t
 }
 
 void Blocks::begin() {
-  static uint8_t buf[BLOCK_FILE_MAX];
+  Scratch s(BLOCK_FILE_MAX);
+  uint8_t* buf = s.p;
   _n = 0;
+  if (!buf) {
+    _state = B_NOROOM;   // no room: nothing taken, file untouched
+    return;
+  }
   size_t len;
-  Rd r = read_whole(PATH_BLOCKS, buf, sizeof(buf), &len);
+  Rd r = read_whole(PATH_BLOCKS, buf, BLOCK_FILE_MAX, &len);
   if (r == RD_NONE) {
     char bad[PATH_MAX_LEN];
     _state = with_suffix(PATH_BLOCKS, SUFFIX_BAD, bad) && corium::Fs::exists(bad) ? B_BAD : B_NONE;
@@ -129,12 +156,14 @@ bool Blocks::has(uint32_t id) const {
 }
 
 bool Blocks::save() {
-  static uint8_t buf[BLOCK_FILE_MAX];
-  size_t len = block_encode(_ids, _n, buf);
-  return stage_write(PATH_BLOCKS, buf, len);
+  Scratch s(BLOCK_FILE_MAX);
+  if (!s.p) return false;
+  size_t len = block_encode(_ids, _n, s.p);
+  return stage_write(PATH_BLOCKS, s.p, len);
 }
 
 BlockErr Blocks::add(uint32_t id, bool no_list) {
+  if (_state == B_NOROOM) return BE_NOROOM;
   if (_state == B_BAD || (_state == B_NONE && !no_list)) return BE_STATE;
   if (has(id)) return BE_OK;
   if (_n >= GW_BLOCK_MAX) return BE_FULL;
@@ -148,6 +177,7 @@ BlockErr Blocks::add(uint32_t id, bool no_list) {
 }
 
 BlockErr Blocks::remove(uint32_t id) {
+  if (_state == B_NOROOM) return BE_NOROOM;
   if (_state != B_OK) return BE_STATE;
   uint16_t at = find(id);
   if (at == 0xFFFF) return BE_OK;
@@ -161,6 +191,7 @@ BlockErr Blocks::remove(uint32_t id) {
 }
 
 BlockErr Blocks::merge(const uint32_t* ids, size_t n) {
+  if (_state == B_NOROOM) return BE_NOROOM;
   if (_state != B_OK) return BE_STATE;
   uint16_t had = _n;
   for (size_t i = 0; i < n; i++) {
@@ -178,7 +209,7 @@ BlockErr Blocks::merge(const uint32_t* ids, size_t n) {
 
 bool Blocks::ensure() {
   if (_state == B_OK) return true;
-  if (_state == B_BAD) return false;
+  if (_state == B_BAD || _state == B_NOROOM) return false;
   _n = 0;
   if (!save()) return false;
   _state = B_OK;
@@ -186,6 +217,7 @@ bool Blocks::ensure() {
 }
 
 bool Blocks::fresh(const uint32_t* ids, size_t n) {
+  if (_state == B_NOROOM) return false;
   uint32_t keep[GW_BLOCK_MAX];
   uint16_t had = _n;
   State was = _state;

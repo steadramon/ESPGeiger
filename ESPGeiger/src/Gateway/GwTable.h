@@ -43,7 +43,7 @@ struct Now {
 // What happened to a frame, one counter each. The first eight are the decoder's, in its order
 enum Count : uint8_t {
   C_LEN, C_TYPE, C_ID, C_PLEN, C_FLAG, C_CRC, C_RANGE, C_LABEL,
-  C_DIR, C_BLOCKED, C_MAC, C_NOKEY, C_BUSY, C_OLD, C_UNKNOWN, C_FULL,
+  C_DIR, C_BLOCKED, C_MAC, C_NOKEY, C_BUSY, C_OLD, C_UNKNOWN, C_FULL, C_BADLIST,
   C_DUP, C_ACCEPT,
   C_COUNT
 };
@@ -51,8 +51,12 @@ static_assert(radio::R_COUNT - 1 == C_LABEL + 1, "the decoder's reasons come fir
 
 // What a user action says
 enum Op : uint8_t {
-  OP_OK, OP_HAVE, OP_NONE, OP_PREV, OP_SAME, OP_CONFIRM, OP_STATE, OP_WRITE, OP_SAVE, OP_FULL, OP_NOROW
+  OP_OK, OP_HAVE, OP_NONE, OP_PREV, OP_SAME, OP_CONFIRM, OP_STATE, OP_WRITE, OP_SAVE, OP_FULL, OP_NOROW,
+  OP_PINS, OP_RAND, OP_NOROOM, OP_QUEUE
 };
+
+// known list not trusted: set aside, other master's, or no memory to read
+enum KnownBad : uint8_t { KB_OK, KB_DAMAGED, KB_FOREIGN, KB_NOROOM };
 
 static constexpr uint16_t RF_KNOWN = 1 << 0;
 static constexpr uint16_t RF_PINNED = 1 << 1;
@@ -108,6 +112,8 @@ struct Bad {
   uint32_t last_s;
 };
 
+struct KnownPin;
+
 class Table {
 public:
   Keys keys;
@@ -137,11 +143,22 @@ public:
   // Nodes
   Op pin(uint32_t id);
   Op forget(uint32_t id);
+  // Forget after the reply: the owner's next tick does it. OP_QUEUE = four are waiting already
+  Op queue_forget(uint32_t id);
   Op set_alias(uint32_t id, const char* text);
   Op set_uplink(uint32_t id, bool on);
+  // way out of a damaged or foreign list: saves what is held, plain frames taken again
+  Op carry_on();
   Op block(uint32_t id);
   Op unblock(uint32_t id);
+  // Ids to the block list, the rows and entries they had go. A new list only where there is none
+  Op merge_blocks(const uint32_t* ids, size_t n);
   Op new_blocks(const uint32_t* ids, size_t n);
+
+  // The masters changed under the table (a console set or reset): take them, forget what was for the old ones
+  void reload_keys(const Masters& m);
+  // No frame taken for GW_QUIET_S, counted from the start
+  bool quiet(uint32_t now_s) const { return now_s - _accept_s > GW_QUIET_S; }
 
   // 8.3: a verified frame, strictly ahead, on a known node the user put on the uplink, not blocked
   bool uplink_ok(const Row& r) const;
@@ -159,6 +176,9 @@ public:
 
   bool blocks_open() const;
   bool known_unsaved() const { return _unsaved; }
+  // list damaged, foreign or unread: no tagless frame till put right (GW_BADKNOWN_PLAIN)
+  bool known_bad() const { return _known_bad != KB_OK; }
+  KnownBad known_why() const { return _known_bad; }
 
   uint32_t cnt[C_COUNT] = {};
   uint32_t derived = 0;   // key derivations made for frames
@@ -183,25 +203,46 @@ private:
   void seen(Row& r, uint16_t boot, uint16_t seq, const Rx& rx, const Now& now);
   void values(Row& r, const radio::Frame& f, const Now& now);
   void learn(Row& r);
+  bool flush_anchors();
+  void run_forgets();
+  bool drop_row(uint32_t id, bool* known);
+  Op after_blocks(const uint32_t* ids, size_t n);
   void keys_changed();
   void seat(Row& r);
   void derive(Row& r, int slot);
   bool save_known();
   int read_known(Entry* ent, size_t* n);
   void take_known(const Entry& e);
-  void load_known();
+  uint16_t load_known(bool boot);
+  uint16_t stash_pins(KnownPin* pins);
+  uint16_t restore_pins(const KnownPin* pins, uint16_t np);
+  Op key_op(KeyErr e) const;
   void drop_known();
   Op apply_keys(KeyErr e, const Masters& before, bool had, bool keep_known);
   Op blocks_op(BlockErr e) const;
+  Op set_lists(const uint32_t* blocked, size_t n);
+  Op lists_op() const;
+  static void unseen(Row& r);
   void note_save(bool ok);
+  // a user's action: a save inside it ends a bad known list
+  struct Act {
+    bool& on;
+    explicit Act(bool& b) : on(b) { on = true; }
+    ~Act() { on = false; }
+  };
 
   Row _rows[GW_ROWS] = {};
   Bad _bad[GW_BAD_RING] = {};
   uint8_t _bad_at = 0;
   bool _dirty = false;    // anchors moved since the last save
   bool _unsaved = false;  // a change to who is known has not reached flash
+  KnownBad _known_bad = KB_OK;
+  bool _user = false;   // a save is the user's
+  uint32_t _forget[4] = {};
+  uint8_t _nforget = 0;
   uint32_t _saved_s = 0;
   uint32_t _now_s = 0;   // the last time the owner gave
+  uint32_t _accept_s = 0;   // when a frame was last taken
   uint32_t _derive_last = 0, _newid_last = 0;
   uint8_t _derive_tokens = GW_DERIVE_BURST, _newid_tokens = GW_NEWID_BURST;
 };

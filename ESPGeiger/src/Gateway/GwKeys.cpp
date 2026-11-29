@@ -24,11 +24,19 @@
 
 namespace gw {
 
-static void fill(uint8_t* out, Keys::Rand rnd) {
+// false = same word four times (all zero), no master
+static bool fill(uint8_t* out, Keys::Rand rnd) {
+  uint32_t first = 0;
+  bool same = true;
   for (size_t i = 0; i < radio::MASTER_LEN; i += 4) {
     uint32_t v = rnd();
     memcpy(out + i, &v, 4);
+    if (i == 0) first = v;
+    same = same && v == first;
+    wipe(&v, sizeof(v));
   }
+  wipe(&first, sizeof(first));
+  return !same;
 }
 
 void Keys::settle() {
@@ -54,11 +62,16 @@ void Keys::clear() {
 
 KeyErr Keys::make(Rand rnd) {
   if (has()) return KE_HAVE;
+  uint8_t fresh[radio::MASTER_LEN];
+  bool ok = fill(fresh, rnd);
   clear();
-  fill(_m.cur, rnd);
-  _m.gen = radio::GEN_MIN;
+  if (ok) {
+    memcpy(_m.cur, fresh, sizeof(fresh));
+    _m.gen = radio::GEN_MIN;
+  }
+  wipe(fresh, sizeof(fresh));
   settle();
-  return KE_OK;
+  return ok ? KE_OK : KE_RAND;
 }
 
 KeyErr Keys::set(const radio::MasterStr& cur, const radio::MasterStr* prev, bool confirm) {
@@ -78,9 +91,16 @@ KeyErr Keys::set(const radio::MasterStr& cur, const radio::MasterStr* prev, bool
 KeyErr Keys::rotate(Rand rnd) {
   if (!has()) return KE_NONE;
   if (has_prev()) return KE_PREV;
+  uint8_t fresh[radio::MASTER_LEN];
+  bool ok = fill(fresh, rnd);
+  if (!ok) {
+    wipe(fresh, sizeof(fresh));
+    return KE_RAND;
+  }
   memcpy(_m.prev, _m.cur, radio::MASTER_LEN);
   _m.pgen = _m.gen;
-  fill(_m.cur, rnd);
+  memcpy(_m.cur, fresh, sizeof(fresh));
+  wipe(fresh, sizeof(fresh));
   _m.gen = radio::gen_next(_m.gen);
   settle();
   return KE_OK;

@@ -79,6 +79,21 @@
 #define GW_ANCHOR_FLUSH_S 600
 #endif
 
+// no frame taken for this long is a gateway that is not hearing anything
+#ifndef GW_QUIET_S
+#define GW_QUIET_S 900
+#endif
+
+// known list damaged or foreign: 0 = tagless frames refused, 1 = taken as if fine
+#ifndef GW_BADKNOWN_PLAIN
+#define GW_BADKNOWN_PLAIN 0
+#endif
+
+// what ends it: 0 = a user's save (pin, name, uplink, key change, Carry on), 1 = any clean save
+#ifndef GW_BADKNOWN_END
+#define GW_BADKNOWN_END 0
+#endif
+
 static_assert(GW_ROWS > GW_ROOM_OPEN && GW_ROWS <= 256, "row numbers are 8 bit");
 static_assert(GW_BLOCK_MAX >= 1 && GW_BLOCK_MAX <= 1024, "the block file counts in 16 bits");
 static_assert(GW_DERIVE_BURST <= 255 && GW_NEWID_BURST <= 255, "buckets count in a byte");

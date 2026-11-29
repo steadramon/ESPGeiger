@@ -466,9 +466,11 @@ uint16_t MQTT_Client::publishSensor()
 // legacy stat/ topics
 struct StatTopic { char id[6]; char topic[6]; };
 static const StatTopic STAT_TOPICS[] PROGMEM = {
+#if M_HAS_COUNTER   // a gateway has no count rows
   {"cpm", "CPM"}, {"cpm5", "CPM5"}, {"cpm15", "CPM15"}, {"usv", "uSv"},
 #ifndef DISABLE_MQTT_CPS
   {"cps", "CPS"},
+#endif
 #endif
 #if M_HAS_HV
   {"hv", "HV"},
@@ -765,6 +767,11 @@ static const char HASS_ROWS[] PROGMEM =
   HROW("tube",     "",   "Tube Active",  "",           "radioactive",    "",  DC_CONN,  HR_BIN)
 #endif
   HROW("problem",  "",   "Tube Problem", "",           "alert-circle-outline", "", DC_PROB, HR_BIN)
+#endif
+#if !M_HAS_COUNTER
+  HROW("nodes",    "",   "Nodes",        "",           "radio-tower",    "",  DC_NONE,  "")
+  HROW("frames",   "",   "Frames taken", "",           "counter",        "",  DC_NONE,  HR_TOTAL)
+  HROW("refused",  "",   "Frames refused", "",         "cancel",         "",  DC_NONE,  HR_TOTAL HR_DIAG)
 #endif
   HROW("health",   "",   "Health",       "",           "heart-pulse",    "",  DC_NONE,  HR_DIAG HR_TEXT)
 #if M_HAS_HV

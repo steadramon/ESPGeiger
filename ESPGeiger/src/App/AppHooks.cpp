@@ -155,6 +155,15 @@ void corium::AppHooks::metrics(EGHttpResponse& res, const char* cid) {
 }
 #endif
 
+#if !M_HAS_COUNTER
+#include "Gateway/GwApp.h"
+
+void corium::AppHooks::metrics(EGHttpResponse& res, const char* cid) {
+  if (corium::BootGuard::safeMode()) return;
+  gw::metrics(gw::table(), res, cid, gw::now());
+}
+#endif
+
 #if defined(CORIUM_LINUX) && M_HAS_COUNTER
 #include "Corium/Platform/linux/LinuxMain.h"
 

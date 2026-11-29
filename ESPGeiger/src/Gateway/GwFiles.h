@@ -22,6 +22,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include "Radio/RadioLimits.h"
 
 #ifdef ESPG_GATEWAY
@@ -30,8 +31,18 @@ namespace gw {
 
 static constexpr char PATH_BLOCKS[] = "/blocks";
 static constexpr char PATH_KNOWN[] = "/known";
+static constexpr char PATH_KNOWN_BAD[] = "/known.bad";
 static constexpr char SUFFIX_NEW[] = ".new";   // a write that did not land, never read back
 static constexpr char SUFFIX_BAD[] = ".bad";   // a file that failed its check, kept to look at
+
+// A buffer for one read or write of a file, given back when done. p is null when there was no room
+struct Scratch {
+  uint8_t* p;
+  explicit Scratch(size_t n) : p((uint8_t*)malloc(n)) {}
+  ~Scratch() { free(p); }
+  Scratch(const Scratch&) = delete;
+  Scratch& operator=(const Scratch&) = delete;
+};
 
 // Whole file or none. The old file stands until the rename
 bool stage_write(const char* path, const uint8_t* buf, size_t len);
@@ -39,7 +50,7 @@ bool stage_write(const char* path, const uint8_t* buf, size_t len);
 enum Rd : uint8_t { RD_NONE, RD_OK, RD_BAD };
 // RD_BAD = there, but cut, too big for cap or unreadable
 Rd read_whole(const char* path, uint8_t* buf, size_t cap, size_t* n);
-// path to path.bad, true = it is out of the way now
+// path to path.bad, true = moved. With no .bad left an empty one marks it, restart still knows
 bool set_aside(const char* path);
 
 // ---- the block list
@@ -47,11 +58,12 @@ bool set_aside(const char* path);
 static constexpr size_t BLOCK_HEAD = 6;
 static constexpr size_t BLOCK_FILE_MAX = BLOCK_HEAD + 3 * GW_BLOCK_MAX + 2;
 
-enum BlockErr : uint8_t { BE_OK, BE_FULL, BE_WRITE, BE_STATE };
+enum BlockErr : uint8_t { BE_OK, BE_FULL, BE_WRITE, BE_STATE, BE_NOROOM };
 
 class Blocks {
 public:
-  enum State : uint8_t { B_NONE, B_OK, B_BAD };
+  // B_NOROOM: no memory to read it, file may be good, not overwritten
+  enum State : uint8_t { B_NONE, B_OK, B_BAD, B_NOROOM };
 
   void begin();
   State state() const { return _state; }

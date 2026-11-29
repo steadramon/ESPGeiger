@@ -21,6 +21,7 @@
 #ifdef ESPG_GATEWAY
 #include <string.h>
 #include "Corium/Logger/Logger.h"
+#include "Corium/System/Fs.h"
 #include "Corium/Util/TokenBucket.h"
 #include "Corium/Util/Wipe.h"
 
@@ -85,6 +86,7 @@ bool Table::uplink_ok(const Row& r) const {
 
 Count Table::bump(Count c) {
   cnt[c]++;
+  if (c == C_ACCEPT) _accept_s = _now_s;
   return c;
 }
 
@@ -162,7 +164,8 @@ Count Table::tagged(const Frame& f, const uint8_t* p, const Rx& rx, const Now& n
 Count Table::admit(const Frame& f, const Rx& rx, const Now& now, radio::Slot slot, const uint8_t (&key)[radio::KEY_LEN]) {
   Row* row = find_row(f.id);
   uint16_t boot = frame_boot(f);
-  if (row && dup(*row, boot, f.seq, rx.medium)) return bump(C_DUP);
+  // plain frames can be forged, counts once a good tag anchors the row
+  if (row && (row->flags & RF_ANCHOR) && dup(*row, boot, f.seq, rx.medium)) return bump(C_DUP);
   if (row && (row->flags & RF_ANCHOR) && !radio::ahead(boot, f.seq, row->aboot, row->aseq)) {
     return refuse(C_OLD, f.id, now, boot, row->aboot);
   }
@@ -183,6 +186,7 @@ Count Table::plain(const Frame& f, const Rx& rx, const Now& now) {
   // latched: no tag, no frame, whatever the switch
   if (row && (row->flags & (RF_LATCH | RF_ANCHOR))) return refuse(C_MAC, f.id, now, 0, 0);
   if (!show_nokey) return refuse(C_NOKEY, f.id, now, 0, 0);
+  if (_known_bad != KB_OK && !GW_BADKNOWN_PLAIN) return refuse(C_BADLIST, f.id, now, 0, 0);
   if (row && dup(*row, frame_boot(f), f.seq, rx.medium)) return bump(C_DUP);
   if (!row) {
     if (!takeToken(now.s, _newid_last, _newid_tokens, GW_NEWID_EVERY_S, GW_NEWID_BURST, true)) return bump(C_UNKNOWN);
@@ -274,8 +278,19 @@ void Table::values(Row& r, const Frame& f, const Now& now) {
   r.hw[0] = h;
 }
 
+// first good tag: what unchecked frames left in the row goes
+void Table::unseen(Row& r) {
+  r.dn = r.dat = 0;
+  memset(r.tally, 0, sizeof(r.tally));
+  r.boots = 0;
+  r.cadence = 0;
+  r.media = 0;
+  r.flags &= ~RF_HEARD;
+}
+
 // The frame is taken
 void Table::accept(Row& r, const Frame& f, const Rx& rx, const Now& now, bool l1, radio::Slot slot) {
+  if (l1 && !(r.flags & RF_ANCHOR)) unseen(r);
   seen(r, frame_boot(f), f.seq, rx, now);
   if (l1) {
     r.flags |= RF_L1 | RF_ANCHOR;
@@ -291,10 +306,7 @@ void Table::accept(Row& r, const Frame& f, const Rx& rx, const Now& now, bool l1
 // A good tag that moved the anchor: known now, and latched
 void Table::learn(Row& r) {
   if (!(r.flags & RF_KNOWN)) {
-    if (known_count() >= GW_KNOWN_MAX) {
-      bump(C_FULL);
-      return;
-    }
+    if (known_count() >= GW_KNOWN_MAX) return;   // shown, not learned: the page says the list is full
     r.flags |= RF_KNOWN;
   } else if (r.flags & RF_LATCH) {
     return;
@@ -334,10 +346,14 @@ void Table::keys_changed() {
 void Table::note_save(bool ok) {
   _unsaved = !ok;
   _saved_s = _now_s;
-  if (ok) {
-    _dirty = false;
-  } else {
+  if (!ok) {
     corium::Log::console(PSTR("Gateway: Known list not saved"));
+    return;
+  }
+  _dirty = false;
+  if (_known_bad != KB_OK && (GW_BADKNOWN_END || _user)) {   // saved whole again: the set aside one is not wanted
+    _known_bad = KB_OK;
+    if (!corium::Fs::remove(PATH_KNOWN_BAD)) corium::Log::console(PSTR("Gateway: Old known list stays"));
   }
 }
 
@@ -347,8 +363,16 @@ static uint8_t kflags(uint16_t f) {
 
 bool Table::save_known() {
   if (!keys.has()) return true;   // pins stay in RAM
-  static uint8_t buf[KNOWN_FILE_MAX];
-  static Entry ent[GW_KNOWN_MAX];
+  if (_known_bad == KB_NOROOM) {   // the file was never read, what is held now is not all of it
+    _unsaved = true;
+    return false;
+  }
+  Scratch es(sizeof(Entry) * GW_KNOWN_MAX), bs(KNOWN_FILE_MAX);
+  if (!es.p || !bs.p) {
+    note_save(false);
+    return false;
+  }
+  Entry* ent = reinterpret_cast<Entry*>(es.p);
   size_t n = 0;
   for (const Row& r : _rows) {
     if (!r.id || !(r.flags & RF_KNOWN) || n >= GW_KNOWN_MAX) continue;
@@ -361,10 +385,16 @@ bool Table::save_known() {
     e.boot = anchored ? r.aboot : 0;
     e.seq = anchored ? r.aseq : 0;
   }
-  size_t len = known_encode(ent, n, keys.sid(), buf, sizeof(buf));
-  bool ok = len && stage_write(PATH_KNOWN, buf, len);
+  size_t len = known_encode(ent, n, keys.sid(), bs.p, KNOWN_FILE_MAX);
+  bool ok = len && stage_write(PATH_KNOWN, bs.p, len);
   note_save(ok);
   return ok;
+}
+
+// false = something to save did not save. A list that was never read has nothing to flush
+bool Table::flush_anchors() {
+  if (!(_dirty || _unsaved) || !keys.has() || _known_bad == KB_NOROOM) return true;
+  return save_known();
 }
 
 void Table::drop_known() {
@@ -373,29 +403,43 @@ void Table::drop_known() {
   }
 }
 
-// The list on flash if it is this master's or the one before it. 1 = taken, 2 = the previous master's
+// list on flash: 1 = taken, 2 = previous master's, 3 = another's, 0 = none.
+// unreadable, cut, over size or damaged: set aside, gateway says so
 int Table::read_known(Entry* ent, size_t* n) {
-  static uint8_t buf[KNOWN_FILE_MAX];
-  size_t len;
-  Rd rd = read_whole(PATH_KNOWN, buf, sizeof(buf), &len);
-  if (rd == RD_NONE) return 0;
-  uint32_t sid = 0;
-  if (rd != RD_OK || !known_decode(buf, len, &sid, ent, GW_KNOWN_MAX, n)) {
-    corium::Log::console(PSTR("Gateway: Known list damaged, set aside"));
-    (void)set_aside(PATH_KNOWN);
+  Scratch bs(KNOWN_FILE_MAX);
+  if (!bs.p) {
+    _known_bad = KB_NOROOM;
     return 0;
   }
-  if (sid == keys.sid()) return 1;
-  if (keys.has_prev() && sid == keys.sid_prev()) return 2;
+  size_t len;
+  Rd rd = read_whole(PATH_KNOWN, bs.p, KNOWN_FILE_MAX, &len);
+  if (rd == RD_NONE) {   // none = first boot, unless one was set aside
+    if (corium::Fs::exists(PATH_KNOWN_BAD)) _known_bad = KB_DAMAGED;
+    return 0;
+  }
+  uint32_t sid = 0;
+  if (rd != RD_OK || !known_decode(bs.p, len, &sid, ent, GW_KNOWN_MAX, n)) {
+    corium::Log::console(PSTR("Gateway: Known list damaged, set aside"));
+    (void)set_aside(PATH_KNOWN);
+    _known_bad = KB_DAMAGED;
+    return 0;
+  }
+  bool cur = sid == keys.sid();
+  if (cur || (keys.has_prev() && sid == keys.sid_prev())) {
+    if (corium::Fs::exists(PATH_KNOWN_BAD)) _known_bad = KB_DAMAGED;   // the old one is still not dealt with
+    return cur ? 1 : 2;
+  }
   corium::Log::console(PSTR("Gateway: Known list is for another master, not used"));
-  return 0;
+  _known_bad = KB_FOREIGN;   // the save that replaces it fixes this
+  return 3;
 }
 
 // An entry of the list joined with what is in RAM
 void Table::take_known(const Entry& e) {
+  if (blocks.has(e.id)) return;
   Row* r = find_row(e.id);
+  if ((!r || !(r->flags & RF_KNOWN)) && known_count() >= GW_KNOWN_MAX) return;
   if (!r) {
-    if (known_count() >= GW_KNOWN_MAX) return;
     r = alloc(e.id, true);
     if (!r) return;
   }
@@ -404,35 +448,97 @@ void Table::take_known(const Entry& e) {
   memcpy(r->alias, e.alias, ALIAS_LEN);
   r->alias[ALIAS_LEN - 1] = 0;
   if (e.flags & KF_LATCH) {
+    if (!(r->flags & RF_ANCHOR)) unseen(*r);
     r->flags |= RF_LATCH | RF_ANCHOR;
     r->aboot = e.boot;
     r->aseq = e.seq;
   }
 }
 
-void Table::load_known() {
-  if (!keys.has()) return;
-  static Entry ent[GW_KNOWN_MAX];
+struct KnownPin {
+  uint32_t id;
+  uint8_t flags;
+  char alias[ALIAS_LEN];
+};
+
+// Pins made with no master are set aside, so the file gets the room first
+uint16_t Table::stash_pins(KnownPin* pins) {
+  uint16_t np = 0;
+  for (Row& r : _rows) {
+    if (!r.id || !(r.flags & RF_KNOWN) || np >= GW_KNOWN_MAX) continue;
+    pins[np].id = r.id;
+    pins[np].flags = kflags(r.flags);
+    memcpy(pins[np].alias, r.alias, ALIAS_LEN);
+    np++;
+    r.flags &= ~(RF_KNOWN | RF_PINNED | RF_UPLINK | RF_LATCH);
+  }
+  return np;
+}
+
+// What room is left takes them. Gives the pins that did not fit
+uint16_t Table::restore_pins(const KnownPin* pins, uint16_t np) {
+  uint16_t lost = 0;
+  for (uint16_t i = 0; i < np; i++) {
+    Row* r = find_row(pins[i].id);
+    if (r && (r->flags & RF_KNOWN)) continue;   // the file had it
+    if (blocks.has(pins[i].id)) continue;
+    if (!r || known_count() >= GW_KNOWN_MAX) {
+      lost++;
+      continue;
+    }
+    r->flags |= RF_KNOWN | ((pins[i].flags & KF_PINNED) ? RF_PINNED : 0) | ((pins[i].flags & KF_UPLINK) ? RF_UPLINK : 0);
+    memcpy(r->alias, pins[i].alias, ALIAS_LEN);
+  }
+  return lost;
+}
+
+// The file first, then the pins. Gives the pins that did not fit
+uint16_t Table::load_known(bool boot) {
+  _known_bad = KB_OK;
+  if (!keys.has()) return 0;
+  Scratch es(sizeof(Entry) * GW_KNOWN_MAX), ps(sizeof(KnownPin) * GW_KNOWN_MAX);
+  if (!es.p || !ps.p) {
+    _known_bad = KB_NOROOM;
+    return 0;
+  }
+  Entry* ent = reinterpret_cast<Entry*>(es.p);
+  KnownPin* pins = reinterpret_cast<KnownPin*>(ps.p);
+  uint16_t np = stash_pins(pins);
   size_t n = 0;
   int from = read_known(ent, &n);
-  for (size_t i = 0; from && i < n; i++) take_known(ent[i]);
-  if (from == 2) (void)save_known();   // stamped with the new master
+  for (size_t i = 0; (from == 1 || from == 2) && i < n; i++) take_known(ent[i]);
+  uint16_t lost = restore_pins(pins, np);
+  if (lost) corium::Log::console(PSTR("Gateway: %u pins did not fit the known list"), (unsigned)lost);
+  if (from == 2 || (from == 3 && !boot)) (void)save_known();   // stamped with the new master
+  return lost;
+}
+
+void Table::reload_keys(const Masters& m) {
+  (void)flush_anchors();
+  keys.load(m);
+  drop_known();
+  (void)load_known(false);
+  keys_changed();
 }
 
 void Table::begin(const Now& now) {
   _now_s = now.s;
+  _accept_s = now.s;
   _saved_s = now.s;
+  _nforget = 0;
   blocks.begin();
-  load_known();
+  (void)load_known(true);
   keys_changed();
 }
 
 void Table::tick(const Now& now) {
   _now_s = now.s;
+  run_forgets();
   if ((_dirty || _unsaved) && keys.has() && now.s - _saved_s >= GW_ANCHOR_FLUSH_S) (void)save_known();
 }
 
 void Table::shutdown() {
+  run_forgets();
   if ((_dirty || _unsaved) && keys.has()) (void)save_known();
 }
 
@@ -443,56 +549,95 @@ Op Table::blocks_op(BlockErr e) const {
     case BE_OK: return OP_OK;
     case BE_FULL: return OP_FULL;
     case BE_WRITE: return OP_WRITE;
+    case BE_NOROOM: return OP_NOROOM;
     default: return OP_STATE;
+  }
+}
+
+Op Table::key_op(KeyErr e) const {
+  switch (e) {
+    case KE_OK: return OP_OK;
+    case KE_HAVE: return OP_HAVE;
+    case KE_NONE: return OP_NONE;
+    case KE_PREV: return OP_PREV;
+    case KE_SAME: return OP_SAME;
+    case KE_RAND:
+      corium::Log::console(PSTR("Gateway: The random source gave nothing usable, no master made"));
+      return OP_RAND;
+    default: return OP_CONFIRM;
   }
 }
 
 // A key change that worked is saved, then runs. One that did not save is taken back
 Op Table::apply_keys(KeyErr e, const Masters& before, bool had, bool keep_known) {
-  switch (e) {
-    case KE_OK: break;
-    case KE_HAVE: return OP_HAVE;
-    case KE_NONE: return OP_NONE;
-    case KE_PREV: return OP_PREV;
-    case KE_SAME: return OP_SAME;
-    default: return OP_CONFIRM;
-  }
-  if (persist && !persist(keys.save())) {
+  if (e != KE_OK) return key_op(e);
+  Masters now = keys.save();
+  bool saved = !persist || persist(now);
+  wipe(&now, sizeof(now));
+  if (!saved) {
     keys.load(before);
     return OP_SAVE;
   }
   if (!keep_known && had) drop_known();
-  if (!keep_known) load_known();
+  uint16_t lost = keep_known ? 0 : load_known(false);
   keys_changed();
   if (!keep_known && known_count()) (void)save_known();   // pins from before the master are kept now
   if (keep_known) (void)save_known();   // a cut before this is covered, list reads with previous master too
+  return lost ? OP_PINS : OP_OK;
+}
+
+// Why a list could not be had
+Op Table::lists_op() const {
+  switch (blocks.state()) {
+    case Blocks::B_BAD: return OP_STATE;
+    case Blocks::B_NOROOM: return OP_NOROOM;
+    default: return OP_WRITE;
+  }
+}
+
+// A list of blocked ids goes with a master: there is one, an empty one if there was none, and the backup's ids are in it
+Op Table::set_lists(const uint32_t* blocked, size_t n) {
+  if (!blocks.ensure()) return lists_op();
+  BlockErr be = blocks.merge(blocked, n);
+  if (be != BE_OK) return blocks_op(be);
+  bool known = false;
+  for (size_t i = 0; i < n; i++) {   // what the master brings in is saved after it, these just go
+    Row* r = radio::id_ok(blocked[i]) ? find_row(blocked[i]) : nullptr;
+    if (!r) continue;
+    known = known || (r->flags & RF_KNOWN);
+    clear(*r);
+  }
+  if (known) _unsaved = true;   // master's save has none to write, the tick sees to it
   return OP_OK;
 }
 
 Op Table::make_master(Keys::Rand rnd) {
-  if (keys.has()) return OP_HAVE;
-  if (!blocks.ensure()) return blocks.state() == Blocks::B_BAD ? OP_STATE : OP_WRITE;
+  Act act(_user);
   Masters before = keys.save();
-  Op r = apply_keys(keys.make(rnd), before, false, false);
+  KeyErr e = keys.make(rnd);
+  Op op = e == KE_OK ? set_lists(nullptr, 0) : OP_OK;
+  if (e == KE_OK && op != OP_OK) keys.load(before);   // the lists said no
+  else op = apply_keys(e, before, false, false);
   wipe(&before, sizeof(before));
-  return r;
+  return op;
 }
 
 Op Table::set_master(const radio::MasterStr& cur, const radio::MasterStr* prev, bool confirm,
                      const uint32_t* blocked, size_t n_blocked) {
-  if (keys.has() && !confirm) return OP_CONFIRM;
-  if (prev && prev->gen == cur.gen) return OP_SAME;
-  if (!blocks.ensure()) return blocks.state() == Blocks::B_BAD ? OP_STATE : OP_WRITE;
-  BlockErr be = blocks.merge(blocked, n_blocked);
-  if (be != BE_OK) return blocks_op(be);
+  if (!flush_anchors()) return OP_WRITE;
+  Act act(_user);
   bool had = keys.has();
   Masters before = keys.save();
-  Op r = apply_keys(keys.set(cur, prev, confirm), before, had, false);
+  KeyErr e = keys.set(cur, prev, confirm);
+  Op op = e == KE_OK ? set_lists(blocked, n_blocked) : OP_OK;
+  if (e == KE_OK && op != OP_OK) keys.load(before);
+  else op = apply_keys(e, before, had, false);
   wipe(&before, sizeof(before));
-  return r;
+  return op;
 }
 
 Op Table::rotate(Keys::Rand rnd) {
+  Act act(_user);
   Masters before = keys.save();
   Op r = apply_keys(keys.rotate(rnd), before, true, true);
   wipe(&before, sizeof(before));
@@ -500,6 +645,9 @@ Op Table::rotate(Keys::Rand rnd) {
 }
 
 Op Table::clear_prev() {
+  // list is stamped with previous master till the restamp lands, else it would go
+  if (keys.has_prev() && _unsaved && !save_known()) return OP_WRITE;
+  Act act(_user);
   Masters before = keys.save();
   Op r = apply_keys(keys.clear_prev(), before, true, true);
   wipe(&before, sizeof(before));
@@ -507,7 +655,7 @@ Op Table::clear_prev() {
 }
 
 bool Table::show_key(uint32_t id, char out[radio::KEYSTR_CHARS + 1]) const {
-  if (!keys.has() || !radio::id_ok(id) || id > radio::ID_MASK || blocks.has(id)) return false;
+  if (!keys.has() || !blocks_open() || !radio::id_ok(id) || id > radio::ID_MASK || blocks.has(id)) return false;
   radio::KeyStr k = {};
   k.gen = keys.held().cur;
   k.id = id;
@@ -520,6 +668,7 @@ bool Table::show_key(uint32_t id, char out[radio::KEYSTR_CHARS + 1]) const {
 }
 
 Op Table::pin(uint32_t id) {
+  Act act(_user);
   if (!radio::id_ok(id) || id > radio::ID_MASK) return OP_NOROW;
   Row* r = find_row(id);
   if (r && (r->flags & RF_KNOWN)) return OP_OK;
@@ -531,17 +680,53 @@ Op Table::pin(uint32_t id) {
   return save_known() ? OP_OK : OP_WRITE;
 }
 
-Op Table::forget(uint32_t id) {
+// The row goes. known = it was known, the list wants a save
+bool Table::drop_row(uint32_t id, bool* known) {
   Row* r = find_row(id);
-  if (!r) return OP_NOROW;
-  bool known = (r->flags & RF_KNOWN) != 0;
+  if (!r) return false;
+  if (r->flags & RF_KNOWN) *known = true;
   clear(*r);
+  return true;
+}
+
+Op Table::forget(uint32_t id) {
+  bool known = false;
+  if (!drop_row(id, &known)) return OP_NOROW;
   keys_changed();
   if (known && !save_known()) return OP_WRITE;
   return OP_OK;
 }
 
+// Everything queued goes at once: the caches and the list are done once
+void Table::run_forgets() {
+  uint8_t n = _nforget;
+  _nforget = 0;
+  bool known = false, any = false;
+  for (uint8_t i = 0; i < n; i++) any = drop_row(_forget[i], &known) || any;
+  if (!any) return;
+  keys_changed();
+  if (known && !save_known()) corium::Log::console(PSTR("Gateway: Forget not saved"));
+}
+
+Op Table::queue_forget(uint32_t id) {
+  if (!find_row(id)) return OP_NOROW;
+  for (uint8_t i = 0; i < _nforget; i++) {
+    if (_forget[i] == id) return OP_OK;
+  }
+  if (_nforget >= sizeof(_forget) / sizeof(_forget[0])) return OP_QUEUE;
+  _forget[_nforget++] = id;
+  return OP_OK;
+}
+
+Op Table::carry_on() {
+  if (_known_bad == KB_NOROOM) return OP_NOROOM;
+  if (_known_bad == KB_OK) return OP_OK;
+  Act act(_user);
+  return save_known() ? OP_OK : OP_WRITE;
+}
+
 Op Table::set_alias(uint32_t id, const char* text) {
+  Act act(_user);
   Row* r = find_row(id);
   if (!r || !(r->flags & RF_KNOWN)) return OP_NOROW;
   memset(r->alias, 0, ALIAS_LEN);
@@ -553,30 +738,50 @@ Op Table::set_alias(uint32_t id, const char* text) {
 }
 
 Op Table::set_uplink(uint32_t id, bool on) {
+  Act act(_user);
   Row* r = find_row(id);
   if (!r || !(r->flags & RF_KNOWN)) return OP_NOROW;
   r->flags = (r->flags & ~RF_UPLINK) | (on ? RF_UPLINK : 0);
   return save_known() ? OP_OK : OP_WRITE;
 }
 
+// Ids that were just blocked lose their rows and entries, and the caches go
+Op Table::after_blocks(const uint32_t* ids, size_t n) {
+  bool known = false;
+  for (size_t i = 0; i < n; i++) {
+    Row* r = radio::id_ok(ids[i]) ? find_row(ids[i]) : nullptr;
+    if (!r) continue;
+    known = known || (r->flags & RF_KNOWN);
+    clear(*r);
+  }
+  keys_changed();
+  if (known && !save_known()) return OP_WRITE;
+  return OP_OK;
+}
+
 Op Table::block(uint32_t id) {
   if (!radio::id_ok(id) || id > radio::ID_MASK) return OP_NOROW;
   BlockErr e = blocks.add(id, !keys.has());
   if (e != BE_OK) return blocks_op(e);
-  Row* r = find_row(id);
-  bool known = r && (r->flags & RF_KNOWN);
-  if (r) clear(*r);
-  keys_changed();
-  if (known && !save_known()) return OP_WRITE;
-  return OP_OK;
+  return after_blocks(&id, 1);
 }
 
 Op Table::unblock(uint32_t id) {
   return blocks_op(blocks.remove(id));
 }
 
+Op Table::merge_blocks(const uint32_t* ids, size_t n) {
+  if (!keys.has() && !blocks.ensure()) return lists_op();   // no master: a list is started, as Block does
+  BlockErr e = blocks.merge(ids, n);
+  if (e != BE_OK) return blocks_op(e);
+  return after_blocks(ids, n);
+}
+
+// Only where there is no good list: a good one is not thrown away by a button
 Op Table::new_blocks(const uint32_t* ids, size_t n) {
-  return blocks.fresh(ids, n) ? OP_OK : OP_WRITE;
+  if (blocks.state() == Blocks::B_OK) return OP_STATE;
+  if (!blocks.fresh(ids, n)) return blocks.state() == Blocks::B_NOROOM ? OP_NOROOM : OP_WRITE;
+  return after_blocks(ids, n);
 }
 
 }

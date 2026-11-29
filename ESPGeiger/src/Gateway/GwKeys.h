@@ -28,7 +28,7 @@
 namespace gw {
 
 // What a change to the masters can say no with
-enum KeyErr : uint8_t { KE_OK, KE_HAVE, KE_NONE, KE_PREV, KE_SAME, KE_CONFIRM };
+enum KeyErr : uint8_t { KE_OK, KE_HAVE, KE_NONE, KE_PREV, KE_SAME, KE_CONFIRM, KE_RAND };
 
 // Gen 0 = none. The two held generations always differ
 struct Masters {

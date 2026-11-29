@@ -200,12 +200,28 @@ void upload_testmode(const char* tag) {
 #include "App/Health.h"
 #include "CounterMeasures.h"
 #include "Corium/System/BootGuard.h"
+#include "Gateway/GwApp.h"
 
+static const char MP_NODES[]   PROGMEM = "gateway_nodes";
+static const char MH_NODES[]   PROGMEM = "Known nodes heard lately";
+static const char MP_FRAMES[]  PROGMEM = "gateway_frames_taken_total";
+static const char MH_FRAMES[]  PROGMEM = "Frames taken";
+static const char MP_REFUSED[] PROGMEM = "gateway_frames_refused_total";
+static const char MH_REFUSED[] PROGMEM = "Frames refused, any reason";
+
+enum : uint8_t { P_UT = 1, P_MEM, P_RSSI, P_NODES, P_FRAMES, P_REFUSED };
 static const corium::MProm CORE_PROM[] PROGMEM = {
   CORIUM_M_PROM_UT,
   CORIUM_M_PROM_MEM,
   CORIUM_M_PROM_RSSI,
+  {MP_NODES, nullptr, MH_NODES},
+  {MP_FRAMES, nullptr, MH_FRAMES},
+  {MP_REFUSED, nullptr, MH_REFUSED},
 };
+
+static bool m_nodes(corium::MValue* v)   { v->u = gw_nodes(); return true; }
+static bool m_frames(corium::MValue* v)  { v->u = gw_frames(); return true; }
+static bool m_refused(corium::MValue* v) { v->u = gw_refused(); return true; }
 
 static constexpr uint8_t JV = corium::M_OUT_JSON | corium::M_OUT_VARS;
 
@@ -217,10 +233,13 @@ static bool m_health(corium::MValue* v) {
 }
 
 static const corium::MRow CORE[] PROGMEM = {
-  CORIUM_M_ROW_UPTIME(JV, 1),
-  CORIUM_M_ROW_MEM(JV, 2),
+  CORIUM_M_ROW_UPTIME(JV, P_UT),
+  CORIUM_M_ROW_MEM(JV, P_MEM),
   CORIUM_M_ROW_MEM_RAW(corium::M_OUT_JSON | corium::M_OUT_PS),
-  CORIUM_M_ROW_RSSI(JV, 3),
+  CORIUM_M_ROW_RSSI(JV, P_RSSI),
+  CORIUM_M_PROW("nodes",    "nl",  m_nodes,   corium::M_U32,  0, corium::MU_NONE,    JV | EGM_OUT_MQTT, 0, P_NODES),
+  CORIUM_M_PROW("frames",   "",    m_frames,  corium::M_U32,  0, corium::MU_NONE,    JV | EGM_OUT_MQTT, corium::M_COUNTER, P_FRAMES),
+  CORIUM_M_PROW("refused",  "",    m_refused, corium::M_U32,  0, corium::MU_NONE,    JV | EGM_OUT_MQTT, corium::M_COUNTER, P_REFUSED),
   CORIUM_M_ROW_ID(corium::M_OUT_VARS),
   CORIUM_M_ROW_NAME(corium::M_OUT_VARS),
   CORIUM_M_ROW("health",    "",    m_health,  corium::M_STR,  0, corium::MU_NONE,    JV | EGM_OUT_MQTT, 0),
