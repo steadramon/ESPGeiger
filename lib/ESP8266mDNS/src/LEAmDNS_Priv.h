@@ -35,6 +35,20 @@ namespace esp8266
 namespace MDNSImplementation
 {
 
+// ESPGeiger: unauth packet limits. RDLEN_GUARD: rdlength vs what's left in
+// the packet, before the allocation (Transfer.cpp). MAX_RRS: records held
+// per packet in _parseResponse's list, ~280 B each (Control.cpp). MAX_TXT_
+// ITEMS: TXT items chained per record, well-formed but packed (Transfer.cpp).
+#ifndef LEAMDNS_RDLEN_GUARD
+#define LEAMDNS_RDLEN_GUARD 1
+#endif
+#ifndef LEAMDNS_MAX_RRS
+#define LEAMDNS_MAX_RRS 16
+#endif
+#ifndef LEAMDNS_MAX_TXT_ITEMS
+#define LEAMDNS_MAX_TXT_ITEMS 32
+#endif
+
 // Enable class debug functions
 #define ESP_8266_MDNS_INCLUDE
     //#define DEBUG_ESP_MDNS_RESPONDER

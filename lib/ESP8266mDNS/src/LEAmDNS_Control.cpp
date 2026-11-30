@@ -766,6 +766,18 @@ namespace MDNSImplementation
                 = (p_MsgHeader.m_u16ANCount + p_MsgHeader.m_u16NSCount + p_MsgHeader.m_u16ARCount);
             for (uint32_t an = 0; ((bResult) && (an < u32NumberOfAnswerRRs)); ++an)
             {
+                // ESPGeiger: a packet can name far more answer RRs than it's worth
+                // holding one of each for - past the cap, stop before _readRRAnswer
+                // allocates another one; what's already collected is freed below,
+                // same path as a genuinely malformed record.
+                if (an >= LEAMDNS_MAX_RRS)
+                {
+                    DEBUG_EX_ERR(DEBUG_OUTPUT.printf_P(
+                        PSTR("[MDNSResponder] _parseResponse: too many answer RRs (%u)!\n"),
+                        (unsigned)u32NumberOfAnswerRRs););
+                    bResult = false;
+                    break;
+                }
                 stcMDNS_RRAnswer* pRRAnswer = 0;
                 if (((bResult = _readRRAnswer(pRRAnswer))) && (pRRAnswer))
                 {

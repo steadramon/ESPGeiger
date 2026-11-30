@@ -31,6 +31,11 @@ extern "C"
 #include "LEAmDNS_lwIPdefs.h"
 #include "LEAmDNS_Priv.h"
 
+// ESPGeiger: LEAMDNS_RDLEN_GUARD/MAX_TXT_ITEMS (LEAmDNS_Priv.h). An
+// unauth packet with a big rdlength reset the board: new[] on a bad size,
+// before any check (-fno-exceptions, a failed new[] is a hard reset).
+// TXT items: bounds per item, and a count cap.
+
 namespace esp8266
 {
 
@@ -642,6 +647,10 @@ namespace MDNSImplementation
         {
             bResult = false;
 
+#if LEAMDNS_RDLEN_GUARD
+            if (m_pUDPContext->getSize() >= p_u16RDLength)
+#endif
+            {
             unsigned char* pucBuffer = new unsigned char[p_u16RDLength];
             if (pucBuffer)
             {
@@ -649,7 +658,8 @@ namespace MDNSImplementation
                 {
                     bResult = true;
 
-                    const unsigned char* pucCursor = pucBuffer;
+                    const unsigned char* pucCursor  = pucBuffer;
+                    uint32_t             u32TxtItems = 0;
                     while ((pucCursor < (pucBuffer + p_u16RDLength)) && (bResult))
                     {
                         bResult = false;
@@ -658,6 +668,17 @@ namespace MDNSImplementation
                         unsigned char      ucLength = *pucCursor++;  // Length of the next txt item
                         if (ucLength)
                         {
+#if LEAMDNS_RDLEN_GUARD
+                            if ((pucCursor + ucLength) > (pucBuffer + p_u16RDLength))
+                            {
+                                DEBUG_EX_ERR(DEBUG_OUTPUT.printf_P(
+                                    PSTR("[MDNSResponder] _readRRAnswerTXT: item length %u runs "
+                                         "past the record!\n"),
+                                    ucLength););
+                            }
+                            else
+#endif
+                            {
                             DEBUG_EX_INFO(
                                 static char sacBuffer[64]; *sacBuffer = 0;
                                 uint8_t     u8MaxLength
@@ -668,8 +689,22 @@ namespace MDNSImplementation
                                     PSTR("[MDNSResponder] _readRRAnswerTXT: Item(%u): %s\n"),
                                     ucLength, sacBuffer););
 
+#if LEAMDNS_RDLEN_GUARD
+                            // bounded to this item only - os_strchr below has no end, an
+                            // unterminated buffer, so it can run past the item or the record
+                            unsigned char* pucEqualSign = 0;
+                            for (const unsigned char* p = pucCursor; p < pucCursor + ucLength; ++p)
+                            {
+                                if ('=' == *p)
+                                {
+                                    pucEqualSign = (unsigned char*)p;
+                                    break;
+                                }
+                            }
+#else
                             unsigned char* pucEqualSign = (unsigned char*)os_strchr(
                                 (const char*)pucCursor, '=');  // Position of the '=' sign
+#endif
                             unsigned char ucKeyLength;
                             if ((pucEqualSign) && ((ucKeyLength = (pucEqualSign - pucCursor))))
                             {
@@ -687,6 +722,7 @@ namespace MDNSImplementation
                                                                "INVALID TXT format (No '=')!\n")););
                             }
                             pucCursor += ucLength;
+                            }
                         }
                         else  // no/zero length TXT
                         {
@@ -696,6 +732,14 @@ namespace MDNSImplementation
                             bResult = true;
                         }
 
+                        if ((bResult) && (pTxt) && (++u32TxtItems > LEAMDNS_MAX_TXT_ITEMS))
+                        {
+                            DEBUG_EX_ERR(DEBUG_OUTPUT.printf_P(
+                                PSTR("[MDNSResponder] _readRRAnswerTXT: too many TXT items!\n")););
+                            bResult = false;
+                            delete pTxt;
+                            pTxt = 0;
+                        }
                         if ((bResult) && (pTxt))  // Everything is fine so far
                         {
                             // Link TXT item to answer TXTs
@@ -743,6 +787,15 @@ namespace MDNSImplementation
                 DEBUG_EX_ERR(DEBUG_OUTPUT.printf_P(PSTR("[MDNSResponder] _readRRAnswerTXT: FAILED "
                                                         "to alloc buffer for TXT content!\n")););
             }
+            }
+#if LEAMDNS_RDLEN_GUARD
+            else
+            {
+                DEBUG_EX_ERR(DEBUG_OUTPUT.printf_P(PSTR("[MDNSResponder] _readRRAnswerTXT: RDLength "
+                                                        "%u exceeds what's left in the packet!\n"),
+                                                    p_u16RDLength););
+            }
+#endif
         }
         else
         {
@@ -790,7 +843,12 @@ namespace MDNSImplementation
         bool bResult = (0 == p_u16RDLength);
 
         p_rRRAnswerGeneric.clear();
-        if (((p_rRRAnswerGeneric.m_u16RDLength = p_u16RDLength))
+        if (
+#if LEAMDNS_RDLEN_GUARD
+            ((0 == p_u16RDLength) || (m_pUDPContext->getSize() >= p_u16RDLength))
+            &&
+#endif
+            ((p_rRRAnswerGeneric.m_u16RDLength = p_u16RDLength))
             && ((p_rRRAnswerGeneric.m_pu8RDData
                  = new unsigned char[p_rRRAnswerGeneric.m_u16RDLength])))
         {
