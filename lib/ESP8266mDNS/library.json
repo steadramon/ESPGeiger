@@ -1,0 +1,9 @@
+{
+  "name": "ESP8266mDNS",
+  "version": "1.2.0",
+  "description": "LEAmDNS mDNS responder for ESP8266, vendored off the stock Arduino core copy (unmodified).",
+  "keywords": "mdns, esp8266, leamdns",
+  "license": "LGPL-2.1",
+  "frameworks": "arduino",
+  "platforms": ["espressif8266"]
+}
