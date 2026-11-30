@@ -23,8 +23,14 @@
 #include <stdint.h>
 #include "App/AppConfig.h"
 #include "Corium/Util/Attr.h"
+#include "Corium/Platform/Chip.h"
 #ifdef ESP32
 #include <soc/soc_caps.h>
+#endif
+
+// 1 = the idf 5 tx driver, 0 = the legacy one. Never beside the other, they abort at boot
+#ifndef BUZZER_RMT_NG
+#define BUZZER_RMT_NG CORIUM_ARDUINO3
 #endif
 
 // Needs the rmt loop count, so c3 and s3
@@ -133,7 +139,7 @@ CORIUM_NODISCARD bool begin(int pin, Limits lim = DEFAULTS);
 // false while busy, faulted, or too soon for the budget
 bool pulse(uint32_t now_us, uint16_t us);
 bool burst(uint32_t now_us, uint16_t hz, uint8_t cycles);
-bool tone(uint32_t now_us, uint16_t hz, uint16_t cycles, uint8_t duty_pct);
+bool beep(uint32_t now_us, uint16_t hz, uint16_t cycles, uint8_t duty_pct);
 uint32_t waitUs(uint32_t now_us);   // 0 = free
 bool faulted();
 extern const char NAME[];   // pin owner, PROGMEM

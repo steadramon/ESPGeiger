@@ -269,7 +269,7 @@ void Sound::click(uint32_t now_us) {
   uint8_t duty = TunePlayer::at_volume(c.duty ? c.duty : _duty, _vol);
   if (c.op == EGTune::PULSE) corium::Buzzer::pulse(now_us, c.ms * 1000);
   else if (c.op == EGTune::BURST) corium::Buzzer::burst(now_us, c.hz ? c.hz : BURST_HZ, c.ms);
-  else if (c.op == EGTune::TONE) corium::Buzzer::tone(now_us, c.hz, corium::Buzzer::toneCycles(c.ms, c.hz), duty);
+  else if (c.op == EGTune::TONE) corium::Buzzer::beep(now_us, c.hz, corium::Buzzer::toneCycles(c.ms, c.hz), duty);
 }
 
 // Plays over chimes, alarms at full volume as they would really play
