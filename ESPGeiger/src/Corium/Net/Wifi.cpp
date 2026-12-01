@@ -54,6 +54,9 @@ CORIUM_PSTR(K_PHY_MODE, "phy_mode");
 CORIUM_PSTR(K_MODE,     "mode");
 CORIUM_PSTR(K_AP_HIDE,  "ap_hide");
 CORIUM_PSTR(K_DOWN_MAX, "down_max");
+#if ESP_ARDUINO_VERSION_MAJOR >= 3 && CORIUM_RADIO_AFTER_PREFS
+CORIUM_PSTR(K_MCAST_WAIT, "mcast_wait");
+#endif
 
 static const uint8_t MODE_OFF = 1;
 static const uint8_t MODE_AP  = 2;
@@ -1096,6 +1099,10 @@ void WifiModule::loop(unsigned long now) {
 }
 
 #define WIFI_SLEEP_DEFAULT "1"
+// ms the radio stays awake for multicast after a beacon, idf 5 only, 0 = idf default
+#ifndef CORIUM_MCAST_WAIT_MS
+#define CORIUM_MCAST_WAIT_MS "100"
+#endif
 // minutes, 0 = never
 #ifndef WIFI_DOWN_MAX_DEFAULT
 #define WIFI_DOWN_MAX_DEFAULT "60"
@@ -1106,6 +1113,9 @@ static const corium::Pref WIFI_PREF_ITEMS[] PROGMEM = {
   {K_TX_POWER, nullptr, nullptr, "0",                nullptr, 0, 20, 0, corium::P_UINT,   corium::P_HIDDEN | corium::P_LOCAL | corium::P_REBOOT},
   {K_COUNTRY,  nullptr, nullptr, "",                 nullptr, 0, 0,  3, corium::P_STRING, corium::P_HIDDEN | corium::P_LOCAL | corium::P_REBOOT},
   {K_PHY_MODE, nullptr, nullptr, "0",                nullptr, 0, 3,  0, corium::P_UINT,   corium::P_HIDDEN | corium::P_LOCAL | corium::P_REBOOT},
+#if ESP_ARDUINO_VERSION_MAJOR >= 3 && CORIUM_RADIO_AFTER_PREFS
+  {K_MCAST_WAIT, nullptr, nullptr, CORIUM_MCAST_WAIT_MS, nullptr, 0, 500, 0, corium::P_UINT, corium::P_HIDDEN | corium::P_LOCAL | corium::P_REBOOT},
+#endif
   {K_MODE,     nullptr, nullptr, "0",                nullptr, 0, 2,  0, corium::P_UINT,   corium::P_HIDDEN | corium::P_LOCAL | corium::P_REBOOT},
   {K_AP_HIDE,  nullptr, nullptr, "0",                nullptr, 0, 0,  0, corium::P_BOOL,   corium::P_HIDDEN | corium::P_LOCAL | corium::P_REBOOT},
   {K_DOWN_MAX, nullptr, nullptr, WIFI_DOWN_MAX_DEFAULT, nullptr, 0, 1440, 0, corium::P_UINT, corium::P_HIDDEN | corium::P_LOCAL},
@@ -1128,6 +1138,15 @@ const corium::PrefGroup* WifiModule::prefsGroup() { return &WIFI_PREF_GROUP; }
 uint32_t corium::Wifi::downMaxS() { return corium::Prefs::getUInt("wifi", K_DOWN_MAX) * 60UL; }
 
 static int8_t s_rx_sleep = -1;   // set by the receiver, wins over the pref
+
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+static uint32_t s_mcast_wait_us;   // 0 = the idf's own
+// esp_wifi_init() sets the default before esp_wifi_init_internal() copies it: wrapped (-Wl,--wrap)
+extern "C" void __real_esp_wifi_set_sleep_wait_broadcast_data_time(uint32_t time);
+extern "C" void __wrap_esp_wifi_set_sleep_wait_broadcast_data_time(uint32_t us) {
+  __real_esp_wifi_set_sleep_wait_broadcast_data_time(s_mcast_wait_us ? s_mcast_wait_us : us);
+}
+#endif
 
 void corium::Wifi::applySleep() {
   // Apply it every time, the SDK keeps it in NVS
@@ -1248,6 +1267,16 @@ static void apply_strongest_ap() {
 }
 
 void WifiModule::onPrefsLoaded() {
+#if CORIUM_RADIO_AFTER_PREFS
+  static bool s_radio;
+  if (!s_radio) {   // the boot load, a later save never switches the mode
+    s_radio = true;
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+    s_mcast_wait_us = corium::Prefs::getUInt("wifi", K_MCAST_WAIT) * 1000UL;
+#endif
+    corium::Wifi::staMode(corium::DeviceInfo::hostname());
+  }
+#endif
   // the rest needs WiFi.mode() first
   corium::Wifi::applySleep();
 }

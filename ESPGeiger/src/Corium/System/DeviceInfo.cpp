@@ -108,8 +108,12 @@ void corium::DeviceInfo::begin() {
 
   Chip::flashText(s_flash, sizeof(s_flash));
 
+#if CORIUM_RADIO_AFTER_PREFS
+  corium::Wifi::hostName(s_hostname);   // the wifi module starts the radio after the prefs
+#else
   // Set the mode first, else the MAC can read all FF
   corium::Wifi::staMode(s_hostname);
+#endif
   Chip::macText(s_mac, sizeof(s_mac));
 }
 
