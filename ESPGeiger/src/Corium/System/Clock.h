@@ -89,6 +89,14 @@ namespace Clock {
   // end of 9999, or what time_t holds (esp32: 2038)
   static const uint64_t MAX_EPOCH = sizeof(time_t) >= 8 ? 253402300799ULL : 2147483647ULL;
 
+  // What sntp decodes a reply with no time to, 2036-02-07
+  static const time_t NTP_ZERO = 2085978496;
+  // __DATE__ is the builder's local day, a day back keeps true time in every zone
+  static const time_t FLOOR_EPOCH = BUILT_EPOCH - 24 * 60 * 60;
+
+  // Signed, esp32's time_t goes negative in 2038 and a bad reply can too
+  inline bool plausible(time_t t) { return t >= FLOOR_EPOCH && t != NTP_ZERO && (uint64_t)t <= MAX_EPOCH; }
+
   // seconds into a period of wall time, uses the full time_t since 2^32 s isn't whole periods
   inline uint32_t phase(uint32_t period_s) { return period_s ? (uint32_t)(time(NULL) % period_s) : 0; }
 

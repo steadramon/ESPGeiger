@@ -32,6 +32,11 @@
 #endif
 #define NTP_TZ_MAX 64
 
+// 1 = sntp sets the clock only to a plausible time, 0 = whatever it is sent
+#ifndef CORIUM_NTP_GATE
+#  define CORIUM_NTP_GATE 1
+#endif
+
 
 namespace corium {
 class NTP_Client : public Module {

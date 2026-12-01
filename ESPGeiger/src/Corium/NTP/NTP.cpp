@@ -26,11 +26,17 @@
 #include "Corium/Module/Registry.h"
 #include "Corium/Prefs/Prefs.h"
 #include "Corium/System/Clock.h"
+#if defined(NTP_DRIFT_LOG) && defined(ESP32) && !defined(NTP_CHIP_TEMP)
+#include "Corium/System/DeviceInfo.h"
+#define NTP_CHIP_TEMP corium::DeviceInfo::chipTempC()
+#endif
 
 corium::NTP_Client ntpclient = corium::NTP_Client();
 CORIUM_REGISTER_MODULE(ntpclient)
 #if defined(DISABLE_NTP)
-// no sntp
+// no sntp, nothing to gate
+#undef CORIUM_NTP_GATE
+#define CORIUM_NTP_GATE 0
 #elif defined(ESP32)
 #include <esp_arduino_version.h>
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
@@ -91,16 +97,17 @@ struct SyncStamp { uint32_t sec; uint32_t at; uint16_t ms; };
 static SyncStamp s_stamp;
 static std::atomic<bool> s_synced{false};
 
-// Hours between polls, no less. The esp32 sdk's own is 3, so it is never asked for faster
+// Hours between polls, no less
 #ifndef NTP_MIN_GAP_H
-#ifdef ESP32
-#define NTP_MIN_GAP_H 3
-#else
 #define NTP_MIN_GAP_H 1
-#endif
 #endif
 
 static uint32_t gap_h(const corium::Drift& d) { return std::max<uint32_t>(1u << d.level, NTP_MIN_GAP_H); }
+
+#if !defined(ESP8266) && !defined(DISABLE_NTP)
+// The sdk polls every 3 h until told, set before the first poll and on each level
+static void set_gap(const corium::Drift& d) { esp_sntp_set_sync_interval(gap_h(d) * corium::Drift::HOUR_MS); }
+#endif
 
 #ifndef DISABLE_NTP
 // The sync's epoch and millis(), taken together
@@ -108,6 +115,45 @@ static void note(uint32_t sec, uint32_t us) {
   if (!s_synced.load(std::memory_order_acquire)) s_stamp = {sec, (uint32_t)millis(), (uint16_t)(us / 1000)};
   s_synced.store(true, std::memory_order_release);
   corium::Registry::post(&ntpclient);
+}
+#endif
+
+#if CORIUM_NTP_GATE
+static std::atomic<bool> s_bad{false};
+
+// lwIP's side, the loop says so and asks again
+static void refuse() {
+  s_bad.store(true, std::memory_order_release);
+  corium::Registry::post(&ntpclient);
+}
+#endif
+
+#if !defined(ESP8266) && CORIUM_NTP_GATE   // the host tests take this one
+// sdk's weak one sets the clock, then calls back. No smooth or status here
+extern "C" void sntp_sync_time(struct timeval* tv) {
+  if (!corium::Clock::plausible(tv->tv_sec)) {
+    refuse();
+    return;
+  }
+  settimeofday(tv, nullptr);
+  note((uint32_t)tv->tv_sec, (uint32_t)tv->tv_usec);
+}
+#endif
+
+#ifdef ESP8266
+#if CORIUM_NTP_GATE && !defined(CORIUM_NTP_WRAP)
+#error "8266 env needs ${ntp_gate.build_flags}, without --wrap the gate is silently off"
+#endif
+// -Wl,--wrap, lwIP has no hook. Only its own call (tz 0xFeedC0de) is gated
+extern "C" int __real_settimeofday(const struct timeval* tv, const struct timezone* tz);   // NOLINT(reserved-name)
+extern "C" int __wrap_settimeofday(const struct timeval* tv, const struct timezone* tz) {   // NOLINT(reserved-name)
+#if CORIUM_NTP_GATE
+  if (tz == (const struct timezone*)0xFeedC0de && !corium::Clock::plausible(tv->tv_sec)) {
+    if (tv->tv_sec) refuse();   // lwIP's own call at init has no time
+    return 0;
+  }
+#endif
+  return __real_settimeofday(tv, tz);
 }
 #endif
 
@@ -183,17 +229,20 @@ void corium::NTP_Client::setup()
     struct timeval tv;
     gettimeofday(&tv, nullptr);   // runs after the set
     const uint32_t sec = (uint32_t)tv.tv_sec;
-    if (!from_sntp || sec < corium::Clock::MIN_EPOCH) return;  // SDK fires once before sync
+    if (!from_sntp || (!CORIUM_NTP_GATE && sec < corium::Clock::MIN_EPOCH)) return;  // SDK fires once before sync
     note(sec, (uint32_t)tv.tv_usec);
   });
 
   configTime(posix, server);
 #else
+#if !CORIUM_NTP_GATE
   // Runs on the tcpip task, never wait here
   sntp_set_time_sync_notification_cb([](struct timeval *t){
     if (!t || t->tv_sec < corium::Clock::MIN_EPOCH) return;
     note((uint32_t)t->tv_sec, (uint32_t)t->tv_usec);
   });
+#endif
+  set_gap(drift);
   start_sntp(server);
   set_tz(posix);
 #endif
@@ -210,10 +259,26 @@ static void report(const corium::Drift& d) {
   const char* word = tenths ? d.ppb > 0 ? " slow" : " fast" : "";
   corium::Log::console(PSTR("NTP: Clock %u.%u ppm%s, next in %u h"), (unsigned)(tenths / 10), (unsigned)(tenths % 10),
                        word, (unsigned)gap_h(d));
-#if defined(ESP32) && !defined(DISABLE_NTP)
-  esp_sntp_set_sync_interval(gap_h(d) * corium::Drift::HOUR_MS);
+#if !defined(ESP8266) && !defined(DISABLE_NTP)
+  set_gap(d);
 #endif
 }
+
+#ifdef NTP_DRIFT_LOG
+// Rig only: the miss, the learned ppb and the die temp where there is one
+static void drift_line(const corium::Drift& d) {
+#ifdef NTP_CHIP_TEMP
+  const float t = NTP_CHIP_TEMP;
+  if (!isnan(t)) {
+    const int c = (int)lroundf(t * 10);
+    corium::Log::console(PSTR("NTP: Off %d ms, %d ppb, %s%d.%d C"), (int)d.miss, (int)d.ppb, c < 0 ? "-" : "",
+                         abs(c) / 10, abs(c) % 10);
+    return;
+  }
+#endif
+  corium::Log::console(PSTR("NTP: Off %d ms, %d ppb"), (int)d.miss, (int)d.ppb);
+}
+#endif
 
 // posted on each sync, else every LOOP_MS: resyncs, drift
 void corium::NTP_Client::loop(unsigned long now) {
@@ -224,11 +289,18 @@ void corium::NTP_Client::loop(unsigned long now) {
     const uint8_t was = drift.level;
     drift.sync(st.sec, st.ms, st.at);
 #ifdef NTP_DRIFT_LOG
-    corium::Log::console(PSTR("NTP: Off %d ms, %d ppb"), (int)drift.miss, (int)drift.ppb);
+    drift_line(drift);
 #endif
     if (drift.stepped) corium::Clock::requestResync();   // lwIP has the old gap armed already
     if (drift.level != was) report(drift);
   }
+#if CORIUM_NTP_GATE
+  if (s_bad.load(std::memory_order_acquire)) {
+    s_bad.store(false, std::memory_order_release);   // no exchange on the lx106
+    if (!corium::Clock::resync) corium::Log::console(PSTR("NTP: Bad time refused"));   // once a resync
+    corium::Clock::requestResync();
+  }
+#endif
   if (corium::Clock::resyncDue(now)) setup();
   if (corium::Clock::synced) {
     const int32_t ms = drift.tick(millis());
