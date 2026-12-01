@@ -113,6 +113,26 @@ void anchor() {
   if (synced) bootEpoch = time(NULL) - Uptime::since(Uptime::start);
 }
 
+// time() moves by ms. bootEpoch takes the same whole seconds time() crosses, so onSync sees no step
+// settimeofday is not from sntp, callbacks not told
+void nudge(int32_t ms) {
+  struct timeval tv;
+  gettimeofday(&tv, nullptr);
+  int32_t s = ms / 1000;
+  int32_t us = tv.tv_usec + ms % 1000 * 1000;
+  if (us >= 1000000) {
+    us -= 1000000;
+    s++;
+  } else if (us < 0) {
+    us += 1000000;
+    s--;
+  }
+  tv.tv_sec += s;
+  tv.tv_usec = us;
+  bootEpoch += s;
+  settimeofday(&tv, nullptr);
+}
+
 bool resyncDue(unsigned long now) {
   if (!resync) return false;
   if (resyncMs && now - resyncMs < RESYNC_MS) return false;

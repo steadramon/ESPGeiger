@@ -43,6 +43,7 @@ namespace Clock {
   void stamp();  // esp32, each second, writes what kept() checks against
   void stampNow();   // for the setup portal, stamps time() itself
   void anchor();   // re-anchors a clock set before Reactor::begin
+  void nudge(int32_t ms);   // time() by ms, bootEpoch by the seconds it crossed, so onSync sees no step
 
   // A sync off by more than this calls the onStep hook
   static const int32_t STEP_S = 60;

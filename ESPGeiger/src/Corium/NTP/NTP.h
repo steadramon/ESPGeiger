@@ -20,6 +20,7 @@
 #define CORIUM_NTP_H
 #include <Arduino.h>
 #include "Corium/Module/Module.h"
+#include "Corium/NTP/Drift.h"
 #include "Corium/Prefs/Prefs.h"
 
 #ifndef NTP_SERVER
@@ -47,6 +48,8 @@ class NTP_Client : public Module {
     void onPrefsLoaded() override;
     void onPrefsSaved() override;
     uint8_t displayOrder() override { return 0; }  // managed via /network
+
+    Drift drift;
 
     LegacyRows legacyAliases() override;
     const char* legacyFile() override { return "/ntp.json"; }  // legacy import

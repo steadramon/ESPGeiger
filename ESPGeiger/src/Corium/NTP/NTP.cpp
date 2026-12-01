@@ -16,6 +16,8 @@
   You should have received a copy of the GNU General Public License
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
+#include <algorithm>
+#include <atomic>
 #include <time.h>
 #include <sys/time.h>
 #include <EGTimeZone.h>
@@ -61,6 +63,7 @@ static void start_sntp(const char* server) {
   tcpip_callback(sntp_start, (void*)server);
 }
 #endif
+
 #elif !defined(ESP8266)
 static void start_sntp(const char*) {}   // host build has no lwIP thread
 #endif
@@ -83,8 +86,37 @@ static const corium::Pref NTP_PREF_ITEMS[] PROGMEM = {
 // sntp keeps the pointer, and a prefs save frees the pref's own string
 static char s_server[CORIUM_HOST_MAX + 1];
 #endif
-// Set by sntp, the loop applies it
-static volatile bool s_synced = false;
+// sntp sets, the loop applies. Stamp written only while s_synced is false
+struct SyncStamp { uint32_t sec; uint32_t at; uint16_t ms; };
+static SyncStamp s_stamp;
+static std::atomic<bool> s_synced{false};
+
+// Hours between polls, no less. The esp32 sdk's own is 3, so it is never asked for faster
+#ifndef NTP_MIN_GAP_H
+#ifdef ESP32
+#define NTP_MIN_GAP_H 3
+#else
+#define NTP_MIN_GAP_H 1
+#endif
+#endif
+
+static uint32_t gap_h(const corium::Drift& d) { return std::max<uint32_t>(1u << d.level, NTP_MIN_GAP_H); }
+
+#ifndef DISABLE_NTP
+// The sync's epoch and millis(), taken together
+static void note(uint32_t sec, uint32_t us) {
+  if (!s_synced.load(std::memory_order_acquire)) s_stamp = {sec, (uint32_t)millis(), (uint16_t)(us / 1000)};
+  s_synced.store(true, std::memory_order_release);
+  corium::Registry::post(&ntpclient);
+}
+#endif
+
+#if defined(ESP8266) && !defined(DISABLE_NTP)
+// lwIP asks when it sets the next poll, the weak one says 1 h
+extern "C" uint32_t sntp_update_delay_MS_rfc_not_less_than_15000() {
+  return ntpclient.drift.gapMs();
+}
+#endif
 
 static const corium::PrefGroup NTP_PREF_GROUP PROGMEM = {
   "ntp", "NTP", 1,
@@ -148,9 +180,11 @@ void corium::NTP_Client::setup()
 #ifdef ESP8266
   // An RTC's settimeofday fires this too, hence the from_sntp check
   settimeofday_cb([](bool from_sntp){
-    if (!from_sntp || time(nullptr) < corium::Clock::MIN_EPOCH) return;  // SDK fires once before sync
-    s_synced = true;
-    corium::Registry::post(&ntpclient);
+    struct timeval tv;
+    gettimeofday(&tv, nullptr);   // runs after the set
+    const uint32_t sec = (uint32_t)tv.tv_sec;
+    if (!from_sntp || sec < corium::Clock::MIN_EPOCH) return;  // SDK fires once before sync
+    note(sec, (uint32_t)tv.tv_usec);
   });
 
   configTime(posix, server);
@@ -158,8 +192,7 @@ void corium::NTP_Client::setup()
   // Runs on the tcpip task, never wait here
   sntp_set_time_sync_notification_cb([](struct timeval *t){
     if (!t || t->tv_sec < corium::Clock::MIN_EPOCH) return;
-    s_synced = true;
-    corium::Registry::post(&ntpclient);
+    note((uint32_t)t->tv_sec, (uint32_t)t->tv_usec);
   });
   start_sntp(server);
   set_tz(posix);
@@ -171,12 +204,35 @@ void corium::NTP_Client::onPrefsSaved() {
   setup();
 }
 
-// Posted on each sync, otherwise runs every LOOP_MS to check for resyncs
+// The level moved, tell the log and the sdk
+static void report(const corium::Drift& d) {
+  const uint32_t tenths = (d.ppb < 0 ? -d.ppb : d.ppb) / 100;
+  const char* word = tenths ? d.ppb > 0 ? " slow" : " fast" : "";
+  corium::Log::console(PSTR("NTP: Clock %u.%u ppm%s, next in %u h"), (unsigned)(tenths / 10), (unsigned)(tenths % 10),
+                       word, (unsigned)gap_h(d));
+#if defined(ESP32) && !defined(DISABLE_NTP)
+  esp_sntp_set_sync_interval(gap_h(d) * corium::Drift::HOUR_MS);
+#endif
+}
+
+// posted on each sync, else every LOOP_MS: resyncs, drift
 void corium::NTP_Client::loop(unsigned long now) {
-  if (s_synced) {
-    s_synced = false;
+  if (s_synced.load(std::memory_order_acquire)) {
+    const SyncStamp st = s_stamp;
+    s_synced.store(false, std::memory_order_release);
     if (corium::Clock::onSync()) corium::Log::console(PSTR("NTP: Synched"));
+    const uint8_t was = drift.level;
+    drift.sync(st.sec, st.ms, st.at);
+#ifdef NTP_DRIFT_LOG
+    corium::Log::console(PSTR("NTP: Off %d ms, %d ppb"), (int)drift.miss, (int)drift.ppb);
+#endif
+    if (drift.stepped) corium::Clock::requestResync();   // lwIP has the old gap armed already
+    if (drift.level != was) report(drift);
   }
   if (corium::Clock::resyncDue(now)) setup();
-  if (corium::Clock::synced) corium::Clock::refreshTzOffsetMin();
+  if (corium::Clock::synced) {
+    const int32_t ms = drift.tick(millis());
+    if (ms) corium::Clock::nudge(ms);
+    corium::Clock::refreshTzOffsetMin();
+  }
 }
