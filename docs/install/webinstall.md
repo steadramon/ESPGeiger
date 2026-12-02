@@ -16,13 +16,15 @@ From the Web installer a number of predefined builds can be installed -
 
 ## Pulse
 
-The installer picks the right binary for the chip family connected (ESP8266 / ESP32 / ESP32-S2 / ESP32-S3 / ESP32-C3).
+The installer picks the right binary for the chip family connected (ESP8266 / ESP32 / ESP32-S3 / ESP32-C3).
 
-On ESP32, ESP32-S2 and ESP32-S3 the Pulse build carries both counters: Hardware (PCNT, the default) and Interrupt. **Count with** on the Config page's Input tab switches between them without a reflash (restart to apply). If counts look low or noisy on Hardware, try Interrupt. ESP8266 and ESP32-C3 count by interrupt.
+ESP32-S2 boards are not in the installer for 0.15: they stay on 0.14 until an S2 has been proven on 0.15.
+
+On ESP32 and ESP32-S3 the Pulse build carries both counters: Hardware (PCNT, the default) and Interrupt. **Count with** on the Config page's Input tab switches between them without a reflash (restart to apply). If counts look low or noisy on Hardware, try Interrupt. ESP8266 and ESP32-C3 count by interrupt.
 
 ## Serial
 
-A single unified serial build supports all serial counter types. After flashing, select your counter type (GC10, GC10Next, MightyOhm, ESPGeiger or Template) from the **Config** page. ESP8266, ESP32, ESP32-S3, ESP32-C3 and ESP32-S2 are all detected automatically.
+A single unified serial build supports all serial counter types. After flashing, select your counter type (GC10, GC10Next, MightyOhm, ESPGeiger or Template) from the **Config** page. ESP8266, ESP32, ESP32-S3 and ESP32-C3 are all detected automatically.
 
 - Serial
 
@@ -54,7 +56,7 @@ Make sure the relevant drivers are installed for your device. If your device isn
 
 - Select the relevant __Geiger Counter Type__ you wish to install firmware for and where available, if the OLED variant should be used.
 
-- Connect your ESP device to your PC. An ESP32-S2 goes into download mode by hand for its first flash: hold **0**, tap **RST**, let go of **0**.
+- Connect your ESP device to your PC.
 
 - Click __Install__
 

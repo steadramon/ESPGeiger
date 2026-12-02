@@ -81,10 +81,26 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+      - name: Platform family
+        id: family
+        run: |
+          case "${{ matrix.environments }}" in
+            esp32c3_*) echo "name=riscv" >> "$GITHUB_OUTPUT" ;;
+            esp32_*|esp32s2_*|esp32s3_*|xh_s3e_*) echo "name=xtensa" >> "$GITHUB_OUTPUT" ;;
+            *) echo "name=esp8266" >> "$GITHUB_OUTPUT" ;;
+          esac
+      - name: Cache PlatformIO
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.platformio/.cache
+            ~/.platformio/packages
+            ~/.platformio/platforms
+          key: pio-${{ steps.family.outputs.name }}-${{ runner.os }}-pio6.2.0-${{ hashFiles('platformio.ini', 'environments.ini') }}
       - name: Install platformio
         run: |
           python -m pip install --upgrade pip
-          pip install 'platformio==6.1.9' 'intelhex==2.3.0'
+          pip install 'platformio==6.2.0' 'intelhex==2.3.0'
       - name: Run PlatformIO
         run: platformio run -e ${{ matrix.environments }}
       - name: Upload Assets
@@ -117,10 +133,26 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+      - name: Platform family
+        id: family
+        run: |
+          case "${{ matrix.environment }}" in
+            esp32c3_*) echo "name=riscv" >> "$GITHUB_OUTPUT" ;;
+            esp32_*|esp32s2_*|esp32s3_*|xh_s3e_*) echo "name=xtensa" >> "$GITHUB_OUTPUT" ;;
+            *) echo "name=esp8266" >> "$GITHUB_OUTPUT" ;;
+          esac
+      - name: Cache PlatformIO
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.platformio/.cache
+            ~/.platformio/packages
+            ~/.platformio/platforms
+          key: pio-${{ steps.family.outputs.name }}-${{ runner.os }}-pio6.2.0-${{ hashFiles('platformio.ini', 'environments.ini') }}
       - name: Install platformio
         run: |
           python -m pip install --upgrade pip
-          pip install 'platformio==6.1.9' 'intelhex==2.3.0'
+          pip install 'platformio==6.2.0' 'intelhex==2.3.0'
       - name: Run PlatformIO
         run: platformio run -e ${{ matrix.environment }}
         env:

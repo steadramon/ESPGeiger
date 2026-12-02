@@ -14,6 +14,8 @@ The latest release can always be [found here](https://github.com/steadramon/ESPG
 
 Builds for a number of target counters are available.
 
+ESP32-S2 builds are not in the 0.15 releases: S2 boards stay on 0.14 until an S2 has been proven on 0.15.
+
 ## Pulse
 
 The pulse target is the most widely compatible build and works with all Pulse-type Geiger counters. You'll find a list of compatible and tested pulse counters in the hardware section.

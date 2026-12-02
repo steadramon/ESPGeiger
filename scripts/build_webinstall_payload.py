@@ -49,14 +49,30 @@ def pio_metadata(env: str) -> dict:
     return json.loads(out).get(env, {})
 
 
+def app_offset_from_table(flash_images: list) -> str | None:
+    """pioarduino has no application_offset in the metadata: first factory/ota_0 in the table."""
+    for img in flash_images:
+        if int(img["offset"], 16) != 0x8000 or not Path(img["path"]).exists():
+            continue
+        data = Path(img["path"]).read_bytes()
+        for i in range(0, len(data) - 31, 32):
+            e = data[i:i + 32]
+            if e[:2] != b"\xaa\x50":
+                break
+            if e[2] == 0 and e[3] in (0x00, 0x10):
+                return hex(int.from_bytes(e[4:8], "little"))
+    return None
+
+
 def env_payload(env: str, env_build: Path, dest_root: Path) -> bool:
     meta = pio_metadata(env)
     flash_images = meta.get("extra", {}).get("flash_images", [])
     app_offset = meta.get("extra", {}).get("application_offset")
+    if app_offset is None:
+        app_offset = app_offset_from_table(flash_images)
     chip = detect_chip_family(meta)
     if not flash_images or app_offset is None or chip is None:
-        print(f"  skip {env}: missing PIO metadata")
-        return False
+        sys.exit(f"{env}: missing PIO metadata (images {len(flash_images)}, app offset {app_offset}, chip {chip})")
 
     dest = dest_root / env
     dest.mkdir(parents=True, exist_ok=True)
@@ -65,9 +81,7 @@ def env_payload(env: str, env_build: Path, dest_root: Path) -> bool:
     for img in flash_images:
         src = Path(img["path"])
         if not src.exists():
-            print(f"  skip {env}: image missing {src.name}")
-            shutil.rmtree(dest)
-            return False
+            sys.exit(f"{env}: image missing {src}")
         shutil.copy2(src, dest / src.name)
         parts.append({"file": src.name, "offset": int(img["offset"], 16)})
 

@@ -104,6 +104,11 @@ Older ESP32 and ESP32-C3 boards make more room for future firmware once,
 about an hour after updating to 0.14. They restart twice and keep all
 their settings. There's nothing to do.
 
+0.15 needs that move done: the **Firmware** row on the **Info** page must end
+in *of 1920 KB*. A board still on *of 1280 KB* turns 0.15 down without writing
+anything; update it to 0.14 first and give it the hour, or install 0.15 with
+the [Web Installer](/install/webinstall).
+
 ## If it fails
 
 - **"Update failed"** with a tiny bar - the device recovers automatically,
