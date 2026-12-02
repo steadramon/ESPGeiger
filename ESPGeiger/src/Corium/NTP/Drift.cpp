@@ -44,9 +44,7 @@ void Drift::sync(uint32_t sec, uint16_t ms, uint32_t at) {
   _tickAt = at;
   _acc = 0;
   stepped = false;
-#ifdef NTP_DRIFT_LOG
   miss = 0;
-#endif
   if (!had) return;
   if (ds + SEC_MAX > 2 * SEC_MAX) {   // not within +-SEC_MAX
     level = 0;
@@ -57,9 +55,7 @@ void Drift::sync(uint32_t sec, uint16_t ms, uint32_t at) {
   // true ms between the two, less what the crystal counted and the learned correction
   // ppb / 16 keeps rs * ppb in 32 bits
   const int32_t err = (int32_t)ds * 1000 + (int32_t)ms - ms0 - (int32_t)run - rs * (ppb / 16) / 62500;
-#ifdef NTP_DRIFT_LOG
   miss = err;
-#endif
   if ((uint32_t)(err + STEP_MS) > 2 * STEP_MS) {   // not within +-STEP_MS
     level = 0;
     stepped = true;

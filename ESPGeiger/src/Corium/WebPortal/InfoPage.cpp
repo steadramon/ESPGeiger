@@ -36,6 +36,7 @@
 #include <EGJson.h>
 #include <EGPortal.h>
 #include "Corium/System/Clock.h"
+#include "Corium/NTP/NTP.h"
 #include "Corium/System/Rtc.h"
 #include "Corium/System/AppHooks.h"
 #ifdef CORIUM_LINUX
@@ -415,6 +416,8 @@ void corium::WebPortal::hAbout(EGHttpRequest& req, EGHttpResponse& res, void*) {
   j.str(PSTR("mac"), hex);
   j.str(PSTR("host"), corium::DeviceInfo::hostname());
   about_device(j);
+  j.sint(PSTR("ntp_ppb"), ntpclient.drift.ppb);
+  j.sint(PSTR("ntp_off"), ntpclient.drift.miss);
   uint32_t wear;
   if (corium::Fs::wearPct100(&wear)) j.fixed(PSTR("wear"), wear / 100.0f, 2);
   if (uint32_t st = corium::DeviceInfo::stackFree()) j.uint(PSTR("stack"), st);

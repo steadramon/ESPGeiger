@@ -33,9 +33,7 @@ struct Drift {
   int32_t ppb;     // added to the clock each second, + = it runs slow
   uint8_t level;   // 0 = poll each hour, each level doubles it
   bool stepped;    // the last sync found the time stepped
-#ifdef NTP_DRIFT_LOG
-  int32_t miss;    // rig builds: how far out the clock was at the last sync, ms
-#endif
+  int32_t miss;    // how far out the clock was at the last sync, ms
 
   // Epoch sec (mod 2^32) and ms, and millis() at that same instant
   void sync(uint32_t sec, uint16_t ms, uint32_t at);
