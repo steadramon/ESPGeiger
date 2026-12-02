@@ -27,6 +27,10 @@ namespace CrashDump {
 
 static constexpr size_t STACK_WORDS = 32;
 
+#ifndef CORIUM_BROWNOUT_POWER
+#define CORIUM_BROWNOUT_POWER 1 // 0 = a brownout reads "crashed" in health
+#endif
+
 // What ended the last run, K_BROWNOUT and up count as crashes. Sent as rk in the handshake, never renumber
 enum Kind : uint8_t {
   K_UNKNOWN, K_POWER_ON, K_PIN, K_RESTART, K_DEEP_SLEEP,

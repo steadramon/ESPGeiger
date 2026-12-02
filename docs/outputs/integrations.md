@@ -40,7 +40,7 @@ Response:
 | `sat` | `1` when the count rate is close to the tube's dead-time limit, so readings will under-report |
 | `warn` | `1` when CPM is above the warning threshold (`counter.warn`) |
 | `alert` | `1` when CPM is above the alert threshold (`counter.alert`) |
-| `health` | `ok`, or what is wrong, comma split: `silent` (no counts), `storm` (an input flood, parked), `chatter` (the input rings, check tube/HV/wiring), `no_input` (serial or UDP source not reporting), `hv_low`, `hv_high`, `hv_fb` (HV builds). The device's own: `crashed` (this boot follows a crash), `noclock` (clock not synced 10 minutes after boot, with WiFi on), `savefail` (the last settings save failed), `lowheap` (free heap under 4 KB on ESP8266, 16 KB on ESP32). Names are cut to whole ones if too many are on. |
+| `health` | `ok`, or what is wrong, comma split: `silent` (no counts), `storm` (an input flood, parked), `chatter` (the input rings, check tube/HV/wiring), `no_input` (serial or UDP source not reporting), `hv_low`, `hv_high`, `hv_fb` (HV builds). The device's own: `crashed` (this boot follows a crash), `power` (this boot follows a brownout), `noclock` (clock not synced 10 minutes after boot, with WiFi on), `savefail` (the last settings save failed), `lowheap` (free heap under 4 KB on ESP8266, 16 KB on ESP32). Names are cut to whole ones if too many are on. |
 | `hv` | HV reading in whole volts (builds with HV feedback: ESPGeiger-HW, `*_hv`) |
 | `hv_fault` | `1` while HV is held off: over the voltage limit (same builds) |
 

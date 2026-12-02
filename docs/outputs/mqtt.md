@@ -70,7 +70,7 @@ Planned for removal in a future release - prefer consuming `tele/sensor` JSON in
 | `warn` | `1` when CPM is above configured warning threshold |
 | `alert` | `1` when CPM is above configured alert threshold |
 | `health` | `ok`, or what is wrong, comma split (see [the JSON fields](/output/integrations)). Home Assistant's **Health** reads this. |
-| `problem` | `1` while a tube or HV word is on in `health` (not the device's `crashed`, `noclock`, `savefail`, `lowheap`). Home Assistant's **Tube Problem** reads this. |
+| `problem` | `1` while a tube or HV word is on in `health` (not the device's `crashed`, `noclock`, `savefail`, `lowheap`, `power`). Home Assistant's **Tube Problem** reads this. |
 
 ## Example `tele/status` JSON
 

@@ -192,7 +192,7 @@ cpm=30|cps=0.53|usv=0.17
 | `{sat}` | 1 when the rate is near the tube's dead-time limit |
 | `{warn}` | 1 while CPM is over the warning level |
 | `{alert}` | 1 while CPM is over the alert level |
-| `{health}` | `ok`, or what is wrong: `silent`, `storm`, `chatter`, `no_input`, `hv_low`, `hv_high`, `hv_fb`, `crashed`, `noclock`, `savefail`, `lowheap` |
+| `{health}` | `ok`, or what is wrong: `silent`, `storm`, `chatter`, `no_input`, `hv_low`, `hv_high`, `hv_fb`, `crashed`, `noclock`, `savefail`, `lowheap`, `power` |
 | `{hv}` | Measured HV in volts (HV ADC builds only) |
 | `{hv_fault}` | 1 while HV is held off (over the limit; HV ADC builds only) |
 | `{t}` | Temperature in user-preferred unit (env.unit) |

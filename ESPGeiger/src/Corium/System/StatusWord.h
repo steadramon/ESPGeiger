@@ -76,8 +76,8 @@ class StatusWord {
 };
 
 // The device's word. The app's bits are 0-7, these are Corium's, only ever added to
-enum : uint8_t { DEV_CRASHED = 8, DEV_NOCLOCK, DEV_SAVEFAIL, DEV_LOWHEAP };
-#define CORIUM_DEV_NAMES "crashed\0noclock\0savefail\0lowheap\0"
+enum : uint8_t { DEV_CRASHED = 8, DEV_NOCLOCK, DEV_SAVEFAIL, DEV_LOWHEAP, DEV_POWER };
+#define CORIUM_DEV_NAMES "crashed\0noclock\0savefail\0lowheap\0power\0"
 
 static const uint16_t DEV_TIME = (1u << DEV_NOCLOCK) | (1u << DEV_LOWHEAP);   // the two the Reactor sets
 

@@ -44,10 +44,12 @@ Reset& fresh(uint8_t kind) {
   return s_reset;
 }
 
-// Any crash sets the health bit, dump or not
+// Any crash sets a health bit, dump or not
 void settle() {
   s_reset.crash = s_reset.kind >= K_BROWNOUT || s_reset.damaged;
-  if (s_reset.crash) healthWord().set(DEV_CRASHED, true);
+  if (!s_reset.crash) return;
+  bool power = CORIUM_BROWNOUT_POWER && s_reset.kind == K_BROWNOUT && !s_reset.damaged;
+  healthWord().set(power ? DEV_POWER : DEV_CRASHED, true);
 }
 
 } // namespace CrashDump

@@ -71,7 +71,7 @@ Appear under the device's **Diagnostic** section in Home Assistant, not the main
 | `ESPGeiger-<device_id> Free Memory` | B | Free heap in bytes | `16928` | 60 s |
 | `ESPGeiger-<device_id> CPU Temperature` | °C | Chip die temperature, not ambient (ESP32 only) | `45.3` | 60 s |
 | `ESPGeiger-<device_id> Frames refused` | | Frames the gateway said no to, any reason, gateway builds only | `17` | 60 s |
-| `ESPGeiger-<device_id> Health` | | `ok`, or what is wrong, comma split: `silent`, `storm`, `chatter`, `no_input`, `hv_low`, `hv_high`, `hv_fb`, then the device: `crashed`, `noclock`, `savefail`, `lowheap` | `ok` | 60 s |
+| `ESPGeiger-<device_id> Health` | | `ok`, or what is wrong, comma split: `silent`, `storm`, `chatter`, `no_input`, `hv_low`, `hv_high`, `hv_fb`, then the device: `crashed`, `noclock`, `savefail`, `lowheap`, `power` | `ok` | 60 s |
 
 <!-- /gen -->
 
