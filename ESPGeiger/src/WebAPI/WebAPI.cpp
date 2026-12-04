@@ -33,6 +33,7 @@
 #include "Corium/Logger/Logger.h"
 #include "Corium/Module/Registry.h"
 #include "Corium/Net/SendSlot.h"
+#include "Corium/Util/Backoff.h"
 #include "Corium/Prefs/Prefs.h"
 #include "App/AppKeys.h"
 #include "App/AppMath.h"
@@ -477,8 +478,7 @@ void WebAPI::backoffHandshake() {
 // Doubles each time up to the max
 uint32_t WebAPI::backoff() {
   uint32_t wait = _hs_backoff_ms;
-  uint32_t next = wait * 2;
-  _hs_backoff_ms = next > WEBAPI_BACKOFF_MAX ? WEBAPI_BACKOFF_MAX : next;
+  _hs_backoff_ms = corium::doubled(wait, 1, 1, WEBAPI_BACKOFF_MAX);
   return wait;
 }
 

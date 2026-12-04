@@ -26,6 +26,7 @@
 #include "Corium/Module/Registry.h"
 #include "Corium/Prefs/Prefs.h"
 #include "Corium/System/Clock.h"
+#include "Corium/System/Spread.h"
 #if defined(NTP_DRIFT_LOG) && defined(ESP32) && !defined(NTP_CHIP_TEMP)
 #include "Corium/System/DeviceInfo.h"
 #define NTP_CHIP_TEMP corium::DeviceInfo::chipTempC()
@@ -97,16 +98,34 @@ struct SyncStamp { uint32_t sec; uint32_t at; uint16_t ms; };
 static SyncStamp s_stamp;
 static std::atomic<bool> s_synced{false};
 
+// 8266 delay before the first poll, 0 to this, new each boot. 0 = at once
+#ifndef NTP_STARTUP_SPREAD_MS
+#define NTP_STARTUP_SPREAD_MS 5000
+#endif
+
 // Hours between polls, no less
 #ifndef NTP_MIN_GAP_H
 #define NTP_MIN_GAP_H 1
 #endif
 
+// each chip adds 0 to 1/2^this of the gap, so a site's boards don't poll together
+#ifndef NTP_SPREAD_SHIFT
+#define NTP_SPREAD_SHIFT 6
+#endif
+
 static uint32_t gap_h(const corium::Drift& d) { return std::max<uint32_t>(1u << d.level, NTP_MIN_GAP_H); }
+
+#ifndef DISABLE_NTP
+// Never less than the hours
+static uint32_t gap_ms(const corium::Drift& d) {
+  const uint32_t gap = gap_h(d) * corium::Drift::HOUR_MS;
+  return gap + corium::spread(PSTR("ntp"), gap >> NTP_SPREAD_SHIFT);
+}
+#endif
 
 #if !defined(ESP8266) && !defined(DISABLE_NTP)
 // The sdk polls every 3 h until told, set before the first poll and on each level
-static void set_gap(const corium::Drift& d) { esp_sntp_set_sync_interval(gap_h(d) * corium::Drift::HOUR_MS); }
+static void set_gap(const corium::Drift& d) { esp_sntp_set_sync_interval(gap_ms(d)); }
 #endif
 
 #ifndef DISABLE_NTP
@@ -160,7 +179,12 @@ extern "C" int __wrap_settimeofday(const struct timeval* tv, const struct timezo
 #if defined(ESP8266) && !defined(DISABLE_NTP)
 // lwIP asks when it sets the next poll, the weak one says 1 h
 extern "C" uint32_t sntp_update_delay_MS_rfc_not_less_than_15000() {
-  return ntpclient.drift.gapMs();
+  return gap_ms(ntpclient.drift);
+}
+
+// and before the first, weak one says 0. esp32 lwIP waits 0 to 5 s the same
+extern "C" uint32_t sntp_startup_delay_MS_rfc_not_less_than_60000() {
+  return corium::scatter(NTP_STARTUP_SPREAD_MS);
 }
 #endif
 

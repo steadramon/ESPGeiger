@@ -19,6 +19,7 @@
 #include "HttpPoster.h"
 #include "Corium/Module/Registry.h"
 #include "SendSlot.h"
+#include "Corium/Util/Backoff.h"
 #include "Corium/Logger/Logger.h"
 #include "Corium/Prefs/Prefs.h"
 
@@ -57,9 +58,8 @@ void corium::HttpPoster::backoff(bool ok) {
     return;
   }
   if (_fails < 15) _fails++;
-  uint32_t slots = 1UL << (_fails - 1);
   uint32_t cap = _every_ms ? max_s * 1000UL / _every_ms : 1;
-  if (slots > cap) slots = cap;
+  uint32_t slots = corium::doubled(1, _fails - 1, 14, cap);
   _skip = slots > 1 ? (uint8_t)(slots - 1 > 255 ? 255 : slots - 1) : 0;
 }
 

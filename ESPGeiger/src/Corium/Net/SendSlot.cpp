@@ -19,7 +19,7 @@
 #include "SendSlot.h"
 #include "Corium/System/Clock.h"
 #include "Corium/System/DeviceInfo.h"
-#include "Corium/Util/Fnv.h"
+#include "Corium/System/Spread.h"
 
 // 64 claim bits kept as two halves, so no uint64 shift helper is needed
 static uint32_t s_claimed_lo = 0;
@@ -77,7 +77,6 @@ uint32_t corium::SendSlot::initialOffset(const char* mod_name, uint32_t interval
 
   const uint32_t chip = corium::DeviceInfo::chipHash();
   const uint16_t jitter = (uint16_t)((chip >> 8) % 1000u);   // 0-999 ms, per chip
-  uint32_t h = fnv1a_P(mod_name, chip);
 
   uint16_t interval_s = interval_ms < 1000 ? 0 : (uint16_t)(interval_ms / 1000);
   if (interval_s < 2) return interval_ms >> 1;
@@ -89,7 +88,7 @@ uint32_t corium::SendSlot::initialOffset(const char* mod_name, uint32_t interval
   uint8_t step60 = (uint8_t)(interval_s % 60);
   uint8_t orbit_n = orbit_length(step60);
 
-  uint8_t start = (uint8_t)(CORIUM_SENDSLOT_FIRST + (h % span));
+  uint8_t start = (uint8_t)(CORIUM_SENDSLOT_FIRST + corium::spread(mod_name, span));
   // Take a free second, else one clear of the app's seconds, else just the hashed one
   uint8_t sec = first_clear(start, avail, step60, orbit_n, true);
   if (sec == 0xFF) sec = first_clear(start, avail, step60, orbit_n, false);

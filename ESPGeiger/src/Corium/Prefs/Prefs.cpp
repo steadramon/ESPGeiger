@@ -21,6 +21,7 @@
 #include "PrefsStorage.h"
 #include "PrefPattern.h"
 #include "Corium/Module/Registry.h"
+#include "Corium/Util/Backoff.h"
 #include "Corium/Module/Module.h"
 #include "Corium/Logger/Logger.h"
 #include "Corium/System/PinSafety.h"
@@ -1004,7 +1005,7 @@ void corium::Prefs::flush(uint32_t now_ms) {
   if (!s_fails) corium::Log::console(PSTR("Prefs: Not saved"));
   if (s_fails < FAILS_MAX) s_fails++;
   s_waiting = true;
-  if (s_wake) s_wake(now_ms + ((uint32_t)CORIUM_PREFS_HOLD_MS << (s_fails - 1)));
+  if (s_wake) s_wake(now_ms + corium::doubled(CORIUM_PREFS_HOLD_MS, s_fails - 1, FAILS_MAX - 1));
 }
 
 void corium::Prefs::holdBy(void (*wake)(uint32_t at)) { s_wake = wake; }

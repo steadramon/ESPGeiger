@@ -26,6 +26,7 @@
 #include "Corium/Logger/Logger.h"
 #include "Corium/Module/Registry.h"
 #include "Corium/Net/SendSlot.h"
+#include "Corium/Util/Backoff.h"
 #include "Corium/Measure/Measure.h"
 #include "Counter/CounterMeasures.h"
 #include "App/AppKeys.h"
@@ -35,6 +36,7 @@
 #include "Corium/System/TickProfile.h"
 #include "Corium/System/FastMillis.h"
 #include "Corium/System/Yield.h"
+#include "Corium/System/Spread.h"
 #include "Corium/Util/Words.h"
 #include "Corium/Platform/Chip.h"
 #include <EGJson.h>
@@ -220,7 +222,7 @@ unsigned long MQTT_Client::statusSlotAnchor(unsigned long now_s) {
 
 #ifdef MQTTAUTODISCOVER
 static uint32_t hass_spread_offset_s() {
-  return corium::DeviceInfo::chipHash() % (MQTT_HASS_BIRTH_SPREAD_S + 1);
+  return corium::spread(PSTR("hass"), MQTT_HASS_BIRTH_SPREAD_S + 1);
 }
 
 void MQTT_Client::scheduleHassDiscovery(bool reconnected)
@@ -515,9 +517,8 @@ bool MQTT_Client::clientBusy()
 
 static unsigned long reconnect_backoff_ms(uint8_t attempts)
 {
-  unsigned long backoff = MQTT_RETRY_MS << min(attempts, (uint8_t)5);
-  if (backoff > MQTT_RETRY_MAX_MS) backoff = MQTT_RETRY_MAX_MS;
-  backoff += (corium::DeviceInfo::chipHash() % (MQTT_JITTER_S + 1u)) * 1000u;
+  unsigned long backoff = corium::doubled(MQTT_RETRY_MS, attempts, 5, MQTT_RETRY_MAX_MS);
+  backoff += corium::spread(PSTR("retry"), MQTT_JITTER_S + 1u) * 1000u;
   return backoff;
 }
 
