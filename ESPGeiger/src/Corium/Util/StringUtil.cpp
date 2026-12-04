@@ -97,7 +97,7 @@ void hexEncode(char* out, const uint8_t* in, size_t n) {
   }
 }
 
-static int hex_val(char c) {
+int hexVal(char c) {
   if (c >= '0' && c <= '9') return c - '0';
   if (c >= 'a' && c <= 'f') return c - 'a' + 10;
   if (c >= 'A' && c <= 'F') return c - 'A' + 10;
@@ -107,11 +107,11 @@ static int hex_val(char c) {
 bool hexDecode(uint8_t* out, const char* in, size_t n) {
   // stops at a NUL, since it isn't hex
   for (size_t i = 0; i < 2 * n; i++) {
-    if (hex_val(in[i]) < 0) return false;
+    if (hexVal(in[i]) < 0) return false;
   }
   if (in[2 * n]) return false;
   for (size_t i = 0; i < n; i++) {
-    out[i] = (uint8_t)(hex_val(in[2 * i]) << 4 | hex_val(in[2 * i + 1]));
+    out[i] = (uint8_t)(hexVal(in[2 * i]) << 4 | hexVal(in[2 * i + 1]));
   }
   return true;
 }

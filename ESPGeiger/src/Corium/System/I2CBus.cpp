@@ -25,6 +25,7 @@
 #include "Corium/Module/Module.h"
 #include "Corium/Module/Registry.h"
 #include "Corium/Prefs/Prefs.h"
+#include "Corium/System/FastMillis.h"
 #include "PinSafety.h"
 
 // boards with fixed pins have no prefs
@@ -99,6 +100,20 @@ bool corium::I2CBus::write(uint8_t addr, const uint8_t* bytes, uint8_t n, uint32
 bool corium::I2CBus::probe(uint8_t addr) {
   Wire.beginTransmission(addr);
   return Wire.endTransmission() == 0;
+}
+
+bool corium::I2CBus::Gate::skip(uint32_t now) const {
+  return lost() && !corium::reached(now, retry);
+}
+
+corium::I2CBus::Gate::Edge corium::I2CBus::Gate::result(bool ok, uint32_t now) {
+  if (ok) {
+    Edge e = lost() ? BACK : SAME;
+    fails = 0;
+    return e;
+  }
+  retry = now + RETRY_MS;
+  return fails < FAILS && ++fails == FAILS ? LOST : SAME;
 }
 
 #endif

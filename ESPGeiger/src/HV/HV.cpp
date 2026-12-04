@@ -996,8 +996,8 @@ static void hHvSet(EGHttpRequest& req, EGHttpResponse& res, void*) {
     hv.clear_ov();   // also resets the trim
     if (!hv.saveconfig()) {
       // Same message as the Config page
-      char why[CORIUM_PREFS_FROZEN_MAX] = {};
-      if (!corium::Prefs::frozen(why, sizeof(why))) strncpy_P(why, corium::WRITE_FAILED, sizeof(why) - 1);
+      char why[CORIUM_PREFS_FROZEN_MAX];
+      corium::Prefs::whyNotSaved(why, sizeof(why));
       char buf[sizeof("Not saved: ") + CORIUM_PREFS_FROZEN_MAX];
       snprintf_P(buf, sizeof(buf), PSTR("Not saved: %s"), why);
       res.send(500, FPSTR(HTTP_CT_PLAIN), buf);

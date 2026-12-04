@@ -267,6 +267,12 @@ public:
   CORIUM_NODISCARD static bool commitSoon(uint32_t now_ms);
   // why the last commit left a group out, else 0
   static size_t frozen(char* out, size_t cap);
+  // After a failed commit, frozen()'s text or else WRITE_FAILED
+  static void whyNotSaved(char* out, size_t cap) {
+    if (frozen(out, cap)) return;
+    strncpy_P(out, WRITE_FAILED, cap - 1);
+    out[cap - 1] = '\0';
+  }
   // Same, for any group an export would leave out
   static size_t anyFrozen(char* out, size_t cap);
   static void flush(uint32_t now_ms);   // at wake or shutdown

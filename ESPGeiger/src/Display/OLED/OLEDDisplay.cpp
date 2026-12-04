@@ -662,27 +662,22 @@ void SSD1306Display::page_one_clear() {
   _p1_last.cpm_x10 = 0xFFFFFFFFu;   // makes the values redraw, wifi icon and all
 }
 
-// After 3 bad transfers in a row nothing goes out, apart from one try a minute
-static const uint8_t BUS_FAILS = 3;
-static const uint32_t BUS_RETRY_MS = 60000;
-static uint8_t s_bus_fails = 0;
-static uint32_t s_bus_retry = 0;
+static corium::I2CBus::Gate s_bus;
 static bool s_bus_skip = false;
 static bool s_draw_ok = true;   // every transfer since it was set went
 
 static void bus_result(bool ok) {
   if (!ok) s_draw_ok = false;
-  if (ok) {
-    if (s_bus_fails >= BUS_FAILS) {
+  switch (s_bus.result(ok, corium::fastMillis())) {
+    case corium::I2CBus::Gate::BACK:
       corium::Log::console(PSTR("OLED: Back"));
       oled.oled_last_update = 0;   // full frame
-    }
-    s_bus_fails = 0;
-    return;
-  }
-  s_bus_retry = corium::fastMillis() + BUS_RETRY_MS;
-  if (s_bus_fails < BUS_FAILS && ++s_bus_fails == BUS_FAILS) {
-    corium::Log::console(PSTR("OLED: Not answering, retry every 60 s"));
+      break;
+    case corium::I2CBus::Gate::LOST:
+      corium::Log::console(PSTR("OLED: Not answering, retry every 60 s"));
+      break;
+    default:
+      break;
   }
 }
 
@@ -690,7 +685,7 @@ static void bus_result(bool ok) {
 static uint8_t oled_i2c(u8x8_t* u8x8, uint8_t msg, uint8_t arg_int, void* arg_ptr) {
   switch (msg) {
     case U8X8_MSG_BYTE_START_TRANSFER:
-      s_bus_skip = s_bus_fails >= BUS_FAILS && !corium::reached(corium::fastMillis(), s_bus_retry);
+      s_bus_skip = s_bus.skip(corium::fastMillis());
       if (s_bus_skip) {
         s_draw_ok = false;
         break;   // esp32 Wire holds its lock until endTransmission
@@ -802,8 +797,7 @@ void SSD1306Display::reset_panel() {
 static uint8_t oled_probe_addr() {
   static const uint8_t probe_addrs[] = { 0x3c, 0x3d };
   for (uint8_t i = 0; i < sizeof(probe_addrs); i++) {
-    Wire.beginTransmission(probe_addrs[i]);
-    if (Wire.endTransmission() == 0) return probe_addrs[i];
+    if (corium::I2CBus::probe(probe_addrs[i])) return probe_addrs[i];
   }
   return (uint8_t)0;
 }
@@ -1000,7 +994,7 @@ bool SSD1306Display::setup_code(corium::AppHooks::SetupScreen op, const char* ho
   switch (op) {
     case AppHooks::SCREEN_CAN:
     case AppHooks::SCREEN_LIVE:
-      return _present && s_bus_fails < BUS_FAILS;
+      return _present && !s_bus.lost();
     case AppHooks::SCREEN_END:
       reload();   // the brightness pref is back
       oled_last_update = 0;   // full frame

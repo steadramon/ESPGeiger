@@ -23,6 +23,7 @@
 #include "Corium/Util/ByteIO.h"
 #include "Corium/Util/Crc16.h"
 #include "Corium/Util/Sha256.h"
+#include "Corium/Util/StringUtil.h"
 #include "Corium/Util/Wipe.h"
 #include <new>
 #include <string.h>
@@ -123,13 +124,6 @@ bool up_key_for(const Held& h, const uint8_t cur[MASTER_LEN], const uint8_t prev
   return true;
 }
 
-static int nibble(char c) {
-  if (c >= '0' && c <= '9') return c - '0';
-  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-  return -1;
-}
-
 // What a paste may have between the digits: spaces, dashes, and the line breaks and tabs of a copy
 static bool skipped(char c) {
   return c == ' ' || c == '-' || c == '\r' || c == '\n' || c == '\t';
@@ -141,7 +135,7 @@ static StrErr unhex(const char* s, size_t n, uint8_t* out, size_t want) {
   size_t digits = 0;
   for (size_t i = 0; i < n; i++) {
     if (skipped(s[i])) continue;
-    int v = nibble(s[i]);
+    int v = hexVal(s[i]);
     if (v < 0) return S_CHAR;
     if (digits >= want * 2) return S_LEN;
     if (digits & 1) out[digits / 2] |= (uint8_t)v;

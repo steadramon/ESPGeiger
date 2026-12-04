@@ -535,6 +535,15 @@ go=()=>{var c=new AbortController(),x=setTimeout(()=>c.abort(),ms+5e3);
 fetch(typeof u=='function'?u():u,{cache:'no-store',signal:c.signal}).then(r=>r.ok?r.text():null).catch(()=>null).then(t=>{clearTimeout(x);L=Date.now();var w;try{w=fn(t)}catch(e){}k(w>=0?w:t==null?6e3:ms)})};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&L)k(Math.max(0,ms-(Date.now()-L)))});
 if(at>=0)k(at);return k};
+window.waitBack=(n,m,sh)=>{var a=null,T=setTimeout,
+p=()=>{if(document.hidden){T(p,1000);return}
+if(a)a.abort();
+var b=a=new AbortController();
+T(()=>b.abort(),1000);
+fetch('/ping',{cache:'no-store',signal:b.signal}).then(r=>location.href='/').catch(()=>T(p,500))},
+rl=()=>sh(m+n+'s...'),
+t=setInterval(()=>--n>0?rl():(clearInterval(t),sh('Checking...'),p()),1000);
+rl()};
 )JS";
 #endif
 
@@ -556,16 +565,7 @@ void corium::WebPortal::hThemeJs(EGHttpRequest& req, EGHttpResponse& res, void*)
 static const char RESTART_COUNTDOWN[] PROGMEM = R"HTML(
 <p class=muted id=ct></p>
 <script>
-var n=window._rs,c=byID('ct'),a=null,T=setTimeout,sh=t=>c.textContent=t,rl=()=>sh('Reloading in '+n+'s...');
-rl();
-function p(){
-if(document.hidden){T(p,1000);return}
-if(a)a.abort();
-var b=a=new AbortController();
-T(()=>b.abort(),1000);
-fetch('/ping',{cache:'no-store',signal:b.signal}).then(r=>location.href='/').catch(()=>T(p,500));
-}
-var t=setInterval(()=>--n>0?rl():(clearInterval(t),sh('Checking...'),p()),1000);
+waitBack(window._rs,'Reloading in ',t=>byID('ct').textContent=t);
 </script>
 )HTML";
 
@@ -580,8 +580,8 @@ void corium::WebPortal::endRestartPage(EGHttpResponse& res, uint32_t delay_ms) {
 void corium::WebPortal::sendNotSaved(EGHttpResponse& res) {
   res.sendChunk(F("<div class='a ae'>Not saved: "));
   char why[CORIUM_PREFS_FROZEN_MAX];
-  if (corium::Prefs::frozen(why, sizeof(why))) res.sendChunk(why);
-  else res.sendChunk(FPSTR(corium::WRITE_FAILED));
+  corium::Prefs::whyNotSaved(why, sizeof(why));
+  res.sendChunk(why);
   res.sendChunk(F(".</div>"));
 }
 

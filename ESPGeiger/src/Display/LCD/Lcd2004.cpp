@@ -52,27 +52,20 @@ static const char G_MU = 6;
 static const char G_DEG = 7;
 static const uint8_t MARK_COL = 13;   // # alert, ! warn
 
-// After 3 bad transfers in a row nothing goes out, apart from one try a minute
-static const uint8_t BUS_FAILS = 3;
-static const uint32_t BUS_RETRY_MS = 60000;
 static uint8_t s_addr = 0;
-static uint8_t s_bus_fails = 0;
-static uint32_t s_bus_retry = 0;
+static corium::I2CBus::Gate s_bus;
 static bool s_lost = false;   // a transfer failed, EN edges may be half latched
 
 static bool lcd_write(const uint8_t* b, uint8_t n) {
-  if (s_bus_fails >= BUS_FAILS && !corium::reached(corium::fastMillis(), s_bus_retry)) return false;
-  if (corium::I2CBus::write(s_addr, b, n, CLOCK)) {
-    if (s_bus_fails >= BUS_FAILS) corium::Log::console(PSTR("LCD: Back"));
-    s_bus_fails = 0;
-    return true;
+  if (s_bus.skip(corium::fastMillis())) return false;
+  bool ok = corium::I2CBus::write(s_addr, b, n, CLOCK);
+  if (!ok) s_lost = true;
+  switch (s_bus.result(ok, corium::fastMillis())) {
+    case corium::I2CBus::Gate::BACK: corium::Log::console(PSTR("LCD: Back")); break;
+    case corium::I2CBus::Gate::LOST: corium::Log::console(PSTR("LCD: Not answering")); break;
+    default: break;
   }
-  s_lost = true;
-  s_bus_retry = corium::fastMillis() + BUS_RETRY_MS;
-  if (s_bus_fails < BUS_FAILS && ++s_bus_fails == BUS_FAILS) {
-    corium::Log::console(PSTR("LCD: Not answering"));
-  }
-  return false;
+  return ok;
 }
 
 // mu and degree, 8 rows each
@@ -422,7 +415,7 @@ void Lcd2004::safe_mode() {
 // SETUP_CODE_LCD is the one switch, the screen is written either way
 bool Lcd2004::setup_code(corium::AppHooks::SetupScreen op, const char* host, const char* code) {
   namespace AppHooks = corium::AppHooks;
-  const bool counts = SETUP_CODE_LCD && _present && s_bus_fails < BUS_FAILS;
+  const bool counts = SETUP_CODE_LCD && _present && !s_bus.lost();
   switch (op) {
     case AppHooks::SCREEN_CAN:
       return counts && _bright && display.lit();   // backlight is the screen

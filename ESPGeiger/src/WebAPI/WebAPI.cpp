@@ -35,6 +35,7 @@
 #include "Corium/Net/SendSlot.h"
 #include "Corium/Prefs/Prefs.h"
 #include "App/AppKeys.h"
+#include "App/AppMath.h"
 #include "App/Health.h"
 #include "Corium/System/DeviceInfo.h"
 #include "Corium/Net/Wifi.h"
@@ -368,7 +369,7 @@ static void write_crash(MsgPack::Writer& mp, const HsCrash& c) {
 }
 
 static float round_2dp(float v) {
-  return (int32_t)(v * 100.0f + (v >= 0 ? 0.5f : -0.5f)) * 0.01f;
+  return loc_centi(v) * 0.01f;
 }
 
 static void write_handshake(MsgPack::Writer& mp, const char* pub64, uint8_t mode,

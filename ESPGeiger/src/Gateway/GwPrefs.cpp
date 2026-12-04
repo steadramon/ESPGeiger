@@ -21,6 +21,7 @@
 #ifdef ESPG_GATEWAY
 #include <string.h>
 #include "Corium/Logger/Logger.h"
+#include "Corium/Util/StringUtil.h"
 #include "Corium/Util/Wipe.h"
 #include "Radio/RadioLimits.h"
 
@@ -61,31 +62,10 @@ static const corium::PrefGroup GW_PREF_GROUP PROGMEM = {
   corium::P_CAT_INPUT, nullptr, 0,
 };
 
-static bool unhex(const char* s, uint8_t* out) {
-  if (strlen(s) != 2 * radio::MASTER_LEN) return false;
-  for (size_t i = 0; i < 2 * radio::MASTER_LEN; i++) {
-    char c = s[i];
-    uint8_t v = c >= '0' && c <= '9' ? c - '0' : (c >= 'a' && c <= 'f' ? c - 'a' + 10 : 0xFF);
-    if (v == 0xFF) return false;
-    out[i / 2] = (i & 1) ? (uint8_t)(out[i / 2] | v) : (uint8_t)(v << 4);
-  }
-  return true;
-}
-
-static void hex(const uint8_t* in, char* out) {
-  static const char digit[] = "0123456789abcdef";
-  for (size_t i = 0; i < radio::MASTER_LEN; i++) {
-    out[2 * i] = digit[in[i] >> 4];
-    out[2 * i + 1] = digit[in[i] & 15];
-  }
-  out[2 * radio::MASTER_LEN] = '\0';
-}
-
 // A master with no good hex or no generation is none
 static void read_one(const char* key, const char* gen_key, uint8_t* out, uint8_t* gen) {
   *gen = 0;
-  if (unhex(corium::Prefs::getString("gw", key), out)) *gen = (uint8_t)corium::Prefs::getUInt("gw", gen_key);
-  else wipe(out, radio::MASTER_LEN);   // a half read of bad hex is not kept
+  if (hexDecode(out, corium::Prefs::getString("gw", key), radio::MASTER_LEN)) *gen = (uint8_t)corium::Prefs::getUInt("gw", gen_key);
 }
 
 Masters read_masters() {
@@ -97,8 +77,10 @@ Masters read_masters() {
 
 static bool put_one(const char* key, const char* gen_key, const uint8_t* m, uint8_t gen) {
   char h[2 * radio::MASTER_LEN + 1];
-  if (gen) hex(m, h);
-  else h[0] = '\0';
+  if (gen) {
+    hexEncode(h, m, radio::MASTER_LEN);
+    h[2 * radio::MASTER_LEN] = '\0';
+  } else h[0] = '\0';
   bool ok = corium::Prefs::put("gw", key, h) && corium::Prefs::putUInt("gw", gen_key, gen);
   wipe(h, sizeof(h));
   return ok;

@@ -84,21 +84,8 @@ x.onload=function(){
 if(x.status===200){
 P.value=1;
 var R=x.responseText;
-var n=D.rs;
 function sh(t){S.innerHTML='<b style="color:#0a0"></b><br>'+t;S.firstChild.textContent=R}
-sh('Keep it powered, reloading in '+n+'s...');
-var pa=null,T=setTimeout;
-function pn(){
-if(document.hidden){T(pn,1000);return}
-if(pa)pa.abort();
-var b=pa=new AbortController();
-T(()=>b.abort(),1000);
-fetch('/ping',{cache:'no-store',signal:b.signal}).then(r=>location.href='/').catch(()=>T(pn,500));
-}
-var iv=setInterval(function(){
-if(--n>0)sh('Keep it powered, reloading in '+n+'s...');
-else{clearInterval(iv);sh('Checking...');pn()}
-},1000);
+waitBack(D.rs,'Keep it powered, reloading in ',sh);
 }else fl(x.responseText);
 };
 function fl(t){B.disabled=false;S.innerHTML='<b style="color:#c0392b"></b>';S.firstChild.textContent=t?'Upload failed: '+t:'Upload error (connection lost?)'}

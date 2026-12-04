@@ -26,6 +26,7 @@
 #include "Corium/Measure/Measure.h"
 #include <stdlib.h>
 #include "Corium/Logger/Logger.h"
+#include "Corium/Util/StringUtil.h"
 #include "Corium/Util/Wipe.h"
 #include "Corium/WebPortal/WebPortal.h"
 
@@ -61,19 +62,12 @@ static const char* op_text(Op op) {
   }
 }
 
-static int hex_digit(char c) {
-  if (c >= '0' && c <= '9') return c - '0';
-  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-  return -1;
-}
-
 // exactly 6 hex digits, a node's id: no sign, no 0x, no space
 static bool parse_id(const char* s, uint32_t* id) {
   if (!s || strlen(s) != 6) return false;
   uint32_t v = 0;
   for (int i = 0; i < 6; i++) {
-    int d = hex_digit(s[i]);
+    int d = hexVal(s[i]);
     if (d < 0) return false;
     v = (v << 4) | (uint32_t)d;
   }
