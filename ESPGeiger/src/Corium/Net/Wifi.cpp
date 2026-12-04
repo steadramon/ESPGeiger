@@ -498,6 +498,9 @@ CORIUM_NODISCARD static bool save_creds(const char* ssid, const char* pass) {
   wifi_config_t c = {};
   if (esp_wifi_set_storage(WIFI_STORAGE_FLASH) != ESP_OK) return false;
   if (esp_wifi_get_config(WIFI_IF_STA, &c) != ESP_OK) return false;
+  // idf 5 keeps a set equal to the held config out of flash
+  wifi_config_t none = {};
+  if (esp_wifi_set_config(WIFI_IF_STA, &none) != ESP_OK) return false;
   return esp_wifi_set_config(WIFI_IF_STA, &c) == ESP_OK;
 #else
   // the core's save, no reconnect. get_config never fills threshold, a copy of it saved junk rssi that hid the AP
