@@ -27,6 +27,7 @@
 #include "Corium/System/FastMillis.h"
 #include "Corium/System/Lifecycle.h"
 #include "Corium/System/TickProfile.h"
+#include "Corium/System/Yield.h"
 #include "Corium/Module/Registry.h"
 #include "Corium/Output/LedSignal.h"
 #include "Corium/WebPortal/WebPortal.h"
@@ -83,7 +84,7 @@ namespace Reactor {
       if (reached(now, s_next_sec)) {
         s_next_sec += 1000;
         second();
-        esp_task_wdt_reset();
+        corium::wdtFeed();
 #if CONFIG_FREERTOS_UNICORE
         // single core (c3), give the idle task a turn
         vTaskDelay(1);

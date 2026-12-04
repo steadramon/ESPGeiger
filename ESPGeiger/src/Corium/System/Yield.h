@@ -36,11 +36,19 @@ static inline void yieldAfter(uint32_t us) {
 #endif
 }
 
+#ifdef ESP32
+// set once Reactor::begin has the loop task on the wdt, before: feed logs "task not found"
+extern bool loopWatched;
+static inline void wdtFeed() {
+  if (loopWatched) esp_task_wdt_reset();
+}
+#endif
+
 // For a long walk in loop(). yield() feeds the 8266 wdt, the esp32 task wdt needs its own feed
 static inline void yieldWalk() {
   yield();
 #ifdef ESP32
-  esp_task_wdt_reset();
+  wdtFeed();
 #endif
 }
 

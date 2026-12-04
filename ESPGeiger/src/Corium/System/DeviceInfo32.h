@@ -22,6 +22,7 @@
 // Included from DeviceInfo.h
 #include <esp_task_wdt.h>
 #include "Corium/Platform/Chip.h"
+#include "Corium/System/Yield.h"
 
 namespace corium {
 namespace DeviceInfo {
@@ -74,8 +75,8 @@ namespace DeviceInfo {
   }
 
   // Just feeds the task wdt, so 5 s from here
-  inline void wdtPause() { esp_task_wdt_reset(); }
-  inline void wdtResume() { esp_task_wdt_reset(); }
+  inline void wdtPause() { corium::wdtFeed(); }
+  inline void wdtResume() { corium::wdtFeed(); }
 }
 }  // namespace corium
 

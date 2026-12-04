@@ -116,6 +116,7 @@ void corium::Reactor::house() {
 
 #ifdef ESP32
 uint32_t corium::Reactor::s_next_sec = 0;
+bool corium::loopWatched = false;
 #endif
 
 void corium::Reactor::begin(void (*app)(uint32_t up)) {
@@ -125,7 +126,8 @@ void corium::Reactor::begin(void (*app)(uint32_t up)) {
 #ifdef ESP32
   s_next_sec = corium::fastMillis() + 1000;
   // The tick in loop feeds it
-  esp_task_wdt_add(NULL);
+  corium::loopWatched = esp_task_wdt_add(NULL) == ESP_OK;
+  if (!corium::loopWatched) corium::Log::console(PSTR("Reactor: loop not on the task wdt"));
 #else
   every(&s_sec_timer, 1000, second);
 #endif

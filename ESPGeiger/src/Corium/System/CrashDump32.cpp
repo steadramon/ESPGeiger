@@ -25,11 +25,79 @@
 #include <esp_system.h>
 #include <esp_ota_ops.h>
 #include <string.h>
+#if CORIUM_TWDT_STACK && ESP_ARDUINO_VERSION_MAJOR >= 3
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <esp_attr.h>
+#include <esp_memory_utils.h>
+#include <esp_task_wdt.h>
+#define TWDT_STACK 1
+extern TaskHandle_t loopTaskHandle;   // Arduino main.cpp
+#else
+#define TWDT_STACK 0
+#endif
 
 namespace corium {
 namespace CrashDump {
 
 static Snapshot* s_recovered = nullptr;   // crash boots only
+
+#if TWDT_STACK
+// task wdt panic reports the idle task, the loop task is the one held. Its stack's code
+// addresses, top first, kept in noinit for the next boot
+static constexpr uint32_t LOOP_MAGIC = 0x4C4F4F50;
+static constexpr size_t LOOP_SCAN_WORDS = 1024;   // half the 8 KB loop stack
+struct LoopStack {
+  uint32_t magic;
+  uint32_t sp;
+  uint32_t count;
+  uint32_t pc[STACK_WORDS];
+  uint32_t check;
+};
+static __NOINIT_ATTR LoopStack s_loop;
+
+static uint32_t loop_check(const LoopStack& l) {
+  return l.magic ^ l.sp ^ l.count ^ 0x5A5A5A5Au;
+}
+
+static void loop_stack(Snapshot& snap) {
+  if (s_loop.magic != LOOP_MAGIC || s_loop.check != loop_check(s_loop) || s_loop.count > STACK_WORDS) return;
+  snap.sp = s_loop.sp;
+  memset(snap.stack, 0, sizeof(snap.stack));
+  memcpy(snap.stack, s_loop.pc, s_loop.count * sizeof(uint32_t));
+  snap.wordCount = s_loop.count;
+}
+#endif
+
+}  // namespace CrashDump
+}  // namespace corium
+
+#if TWDT_STACK
+// From the watchdog's isr, before the panic. Not IRAM: the isr itself is in flash
+extern "C" void esp_task_wdt_isr_user_handler(void) {
+  using corium::CrashDump::s_loop;
+  if (!loopTaskHandle) return;
+  // pxTopOfStack is the TCB's first member, the sp saved when the task was switched out
+  const uint32_t* sp = *(const uint32_t* const*)loopTaskHandle;
+  s_loop.magic = 0;
+  s_loop.sp = (uint32_t)sp;
+  size_t n = 0;
+  for (size_t i = 0; i < corium::CrashDump::LOOP_SCAN_WORDS && n < corium::CrashDump::STACK_WORDS &&
+                     esp_ptr_in_dram(sp + i); i++) {
+    uint32_t w = sp[i];
+#if !CONFIG_IDF_TARGET_ARCH_RISCV
+    if (w >> 30) w = (w & 0x3FFFFFFFu) | 0x40000000u;   // a windowed return address carries the call size up top
+#endif
+    if (esp_ptr_executable((const void*)w)) s_loop.pc[n++] = w;
+  }
+  s_loop.count = n;
+  s_loop.magic = corium::CrashDump::LOOP_MAGIC;
+  s_loop.check = corium::CrashDump::loop_check(s_loop);
+}
+#endif
+
+namespace corium {
+namespace CrashDump {
 
 // Resets the panic handler may have written a dump for
 static bool panic_reset(uint8_t kind) {
@@ -77,6 +145,9 @@ static void read(Reset& r) {
   Snapshot snap{};
   snap.reason = (uint32_t)esp_reset_reason();
   from_summary(snap, sum);
+#if TWDT_STACK
+  if (r.kind == K_TASK_WDT) loop_stack(snap);
+#endif
   if (!s_recovered) s_recovered = new (std::nothrow) Snapshot(snap);
   r.pc = snap.epc1;
 }
@@ -89,6 +160,9 @@ void begin() {
     // Erase it, if left a later crash would show it as its own
     esp_core_dump_image_erase();
   }
+#if TWDT_STACK
+  s_loop.magic = 0;   // a later watchdog writes its own
+#endif
   settle();
 }
 
