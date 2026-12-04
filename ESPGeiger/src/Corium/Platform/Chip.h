@@ -91,8 +91,8 @@
 #define CORIUM_HAS_ADC_MV 0
 #endif
 
-// Hears multicast in modem sleep, the classic esp32 doesn't
-#ifdef CONFIG_IDF_TARGET_ESP32
+// hears multicast in modem sleep. Not esp32: idf 5 misses most on some APs
+#ifdef ESP32
 #define CORIUM_HAS_SLEEP_MCAST 0
 #else
 #define CORIUM_HAS_SLEEP_MCAST 1

@@ -118,7 +118,7 @@ private:
   void readPrefs();
   void teardownUdp();
   bool ensureUdp();
-  bool ensureBound(uint32_t now);
+  bool ensureBound();
   void recover(uint32_t now);
   void readDatagrams();
   void fireDueGapfills();
@@ -170,7 +170,6 @@ private:
   ProducerRecord _producers[UDPRX_PRODUCER_SLOTS] = {};
   uint8_t _producers_seen = 0;
   uint32_t _bound_at_ms = 0;
-  unsigned long _igmp_ms = 0;
 
   void do_refresh();
   unsigned long _recovery_at_ms = 0;   // 0 = idle

@@ -145,7 +145,7 @@ UDP-Receiver builds (`*_udp` targets) listen for [Local Broadcast](/output/udp) 
 | Source chip ID | `counter.udprx_chipid` | String (6) | (empty) | 6-hex chip ID of the producer to lock to. Only used in Source Mode `0`. Blank = auto-latch. |
 | Group / listen IP | `counter.udprx_group` | String (15) | `239.255.86.86` | 239.x = multicast, else unicast listen. |
 | Port | `counter.udprx_port` | Int 1-65535 | `57340` | UDP port. Must match the producer. |
-| RX sleep | `counter.udprx_rxmode` | `0` Light (low power), `1` Modem (balanced), `2` None (always on) | varies by build | WiFi sleep while receiving. Modem suits most networks; the original ESP32 defaults to None. See [Reliability and tuning](/output/udp#reliability-and-tuning). |
+| RX sleep | `counter.udprx_rxmode` | `0` Light (low power), `1` Modem (balanced), `2` None (always on) | varies by build | WiFi sleep while receiving. None on ESP32, Modem on ESP8266. See [Reliability and tuning](/output/udp#reliability-and-tuning). |
 
 <!-- /gen -->
 

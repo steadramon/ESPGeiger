@@ -387,7 +387,7 @@ void GeigerUdpRx::do_refresh() {
 }
 
 // Rebind after a wifi reconnect, the igmp join is lost
-bool GeigerUdpRx::ensureBound(uint32_t now) {
+bool GeigerUdpRx::ensureBound() {
   if (_udp && corium::Wifi::connectedAtMs == _bound_at_ms) return true;
   if (_udp) {
     corium::Log::console(PSTR("UdpRx: WiFi reconnect, rebinding multicast"));
@@ -395,7 +395,6 @@ bool GeigerUdpRx::ensureBound(uint32_t now) {
   }
   if (!ensureUdp()) return false;
   _bound_at_ms = corium::Wifi::connectedAtMs;
-  _igmp_ms = now;
   do_refresh();
   return true;
 }
@@ -431,7 +430,6 @@ void GeigerUdpRx::recover(uint32_t now) {
       break;
   }
   _recovery_steps++;
-  _igmp_ms = now;
 }
 
 void GeigerUdpRx::readDatagrams() {
@@ -468,7 +466,7 @@ void GeigerUdpRx::fireDueGapfills() {
 void GeigerUdpRx::loop() {
   uint32_t now = corium::fastMillis();
   _poll_at = now + UDPRX_POLL_MS;
-  if (!ensureBound(now)) return;
+  if (!ensureBound()) return;
 
   if (_ps_bounce.due(now)) {
     _ps_bounce.clear();
@@ -484,11 +482,6 @@ void GeigerUdpRx::loop() {
     }
     _recovery_steps = 0;
     _recovery_at_ms = 0;
-    // keep the router's subscription alive
-    if ((uint32_t)(now - _igmp_ms) > 300000UL) {
-      do_refresh();
-      _igmp_ms = now;
-    }
   }
   readDatagrams();
   if (_gapfill_count > 0) fireDueGapfills();

@@ -63,7 +63,7 @@ MQTT, WebAPI, the webhook and UDP always send temperature in °C; only `/json` f
 |---|---|
 | `quiet` | Seconds since the last packet from the source, `0` before the first |
 | `rebind` | Times the receive socket was opened again after the feed went silent |
-| `igmp` | Multicast group joins sent again |
+| `igmp` | Multicast group joins sent again after a WiFi reconnect or while the feed is silent |
 | `igmpx` | Group joins that could not be sent (no network interface) |
 | `loss` | Packet loss on the feed over the last 10 to 15 minutes, as a percentage (appears while clicks came in during that time) |
 
