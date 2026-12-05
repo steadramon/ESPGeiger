@@ -23,6 +23,7 @@
 #include "App/AppConfig.h"
 #include "Corium/Module/Module.h"
 #include "Corium/Net/HttpDriver.h"
+#include "Corium/Net/SendSlot.h"
 #include "Corium/Util/Attr.h"
 
 #ifndef CORIUM_HTTPPOSTER_URL_MAX
@@ -68,7 +69,8 @@ class HttpPoster : public Sender {
     // true = empty, logged once
     CORIUM_NODISCARD bool unset(const char* v, PGM_P label);
 
-    uint32_t _ping_ms = 0;
+    uint32_t _ping_ms = 0;   // when the next send is due, 0 = not set
+    uint32_t _off =SendSlot::UNSET;   // ms into the interval it sends at
     uint32_t _every_ms = 0;
     bool _send_enabled = false;
     bool _again = false;   // set in prepare, the next post goes when this reply is in

@@ -97,9 +97,6 @@ namespace Clock {
   // Signed, esp32's time_t goes negative in 2038 and a bad reply can too
   inline bool plausible(time_t t) { return t >= FLOOR_EPOCH && t != NTP_ZERO && (uint64_t)t <= MAX_EPOCH; }
 
-  // seconds into a period of wall time, uses the full time_t since 2^32 s isn't whole periods
-  inline uint32_t phase(uint32_t period_s) { return period_s ? (uint32_t)(time(NULL) % period_s) : 0; }
-
   inline bool utcTm(struct tm* out) {
     if (!synced) return false;
     time_t now = time(NULL);

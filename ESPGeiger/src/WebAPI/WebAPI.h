@@ -107,10 +107,11 @@ class WebAPI : public corium::Sender {
     uint8_t _pub[2 * WEBAPI_PRIV_LEN] = {};
     char _pub64[EGB64_LEN(2 * WEBAPI_PRIV_LEN) + 1] = {};  // base64, no padding
     static constexpr uint32_t PING_MS = (uint32_t)WEBAPI_INTERVAL * 1000UL;
-    uint32_t _ping_ms = 0;
+    uint32_t _ping_ms = 0;   // when the next ping is due, 0 = not set
     uint32_t _hs_at = 0;   // 0 = not set
     uint32_t _hs_backoff_ms = WEBAPI_BACKOFF_MS;
     void handshakeAt(uint32_t at);
+    void handshakeHourly();
     // claimed once, reused
     static constexpr uint32_t SLOT_UNSET = 0xFFFFFFFFu;
     uint32_t _hs_off = SLOT_UNSET;

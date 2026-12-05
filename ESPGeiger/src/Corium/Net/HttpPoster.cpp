@@ -29,6 +29,7 @@ bool (*corium::HttpPoster::hold)() = nullptr;
 
 // Turned off mid post it still loops to reap the reply
 void corium::HttpPoster::setEnabled(bool on) {
+  if (on && !_send_enabled) _ping_ms = 0;   // placed again, not due at once
   _send_enabled = on;
   corium::Registry::every(this, (on || request.busy()) ? LOOP_MS : 0);
 }
@@ -64,6 +65,7 @@ void corium::HttpPoster::backoff(bool ok) {
 }
 
 uint16_t corium::HttpPoster::setIntervalS(int s) {
+  if ((uint32_t)s * 1000UL != _every_ms) _ping_ms = 0;   // placed again, the slot it has
   _every_ms = (uint32_t)s * 1000UL;
   return (uint16_t)s;
 }
@@ -90,7 +92,7 @@ void corium::HttpPoster::loop(unsigned long now)
   if (request.busy()) {
     corium::Registry::dueAt(this, request.due());   // the reply posts the module sooner
   } else if (_send_enabled) {
-    corium::Registry::dueAt(this, _ping_ms + _every_ms);
+    corium::Registry::dueAt(this, _ping_ms);
   } else {
     corium::Registry::every(this, 0);
   }
@@ -98,11 +100,8 @@ void corium::HttpPoster::loop(unsigned long now)
 
 // Steps in whole intervals, so the send keeps its slot
 bool corium::HttpPoster::slot_due(unsigned long now) {
-  if (_ping_ms == 0) {
-    _ping_ms = corium::SendSlot::initialPing(name(), now, _every_ms);
-    return false;
-  }
-  return corium::dueSteps(now, _ping_ms, _every_ms);
+  return !corium::SendSlot::place(now, _ping_ms, _off, name(), _every_ms) &&
+         corium::SendSlot::due(now, _ping_ms, _off, _every_ms);
 }
 
 bool corium::HttpPoster::take_reply()

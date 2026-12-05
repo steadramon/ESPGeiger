@@ -158,6 +158,7 @@ void MQTT_Client::disconnect()
 #endif
   if (drop) s_mq.stop();   // the kept QoS 1 queue was for the old broker
   _enabled = true;
+  _boot_wait = false;   // a save or a leave connects now
   _tries = 0;
   _tried_ms = 0;
   _root_ok = false;
@@ -211,15 +212,6 @@ void MQTT_Client::onMqttDisconnect(int8_t err) {
 #endif
 }
 
-unsigned long MQTT_Client::statusSlotAnchor(unsigned long now_s) {
-  if (_slot_s < 0)
-    _slot_s = (int16_t)(corium::SendSlot::initialOffset(name(), _status_every * 1000UL) / 1000UL);
-  uint32_t off_s = (uint32_t)_slot_s;
-  uint32_t until = off_s;
-  if (corium::Clock::synced) until = corium::SendSlot::untilPhase(off_s, corium::Clock::phase(_status_every), _status_every);
-  return now_s + until - _status_every;
-}
-
 #ifdef MQTTAUTODISCOVER
 static uint32_t hass_spread_offset_s() {
   return corium::spread(PSTR("hass"), MQTT_HASS_BIRTH_SPREAD_S + 1);
@@ -229,7 +221,7 @@ void MQTT_Client::scheduleHassDiscovery(bool reconnected)
 {
   const unsigned long up_s = (unsigned long)corium::DeviceInfo::uptime();
   if (reconnected && (!_hass_next.armed() || _hass_next.due(up_s))) {
-    _hass_next.set(up_s + 2);
+    _hass_next.set(up_s + 2 + corium::spread(PSTR("hass"), MQTT_HASS_BOOT_SPREAD_S + 1));
   }
   if (_hass_retrigger) {
     _hass_retrigger = false;
@@ -241,22 +233,16 @@ void MQTT_Client::scheduleHassDiscovery(bool reconnected)
 }
 #endif
 
-// Fires once now - last > interval and stays on the slot, or restarts from now if a whole interval behind
-static bool fired(unsigned long now, unsigned long& last, uint16_t interval)
+void MQTT_Client::queueTimedPublishes(uint32_t now_ms)
 {
-  if ((now - last) <= interval) return false;
-  last += interval;
-  if ((now - last) > interval) last = now;
-  return true;
+  for (uint8_t i = 0; i < 2; i++) {
+    const uint32_t ms = (i ? _ping_every : _status_every) * 1000UL;
+    if (!corium::SendSlot::place(now_ms, _at[i], _off[i], i ? PSTR("mqtt.ping") : name(), ms) &&
+        corium::SendSlot::due(now_ms, _at[i], _off[i], ms)) _pending |= i ? PEND_PING : PEND_STATUS;
+  }
 }
 
-void MQTT_Client::queueTimedPublishes(unsigned long now_s)
-{
-  if (fired(now_s, _status_s, _status_every)) _pending |= PEND_STATUS;
-  if (fired(now_s, _ping_s, _ping_every))     _pending |= PEND_PING;
-}
-
-void MQTT_Client::second(unsigned long now_s)
+void MQTT_Client::second(unsigned long now_s, uint32_t now_ms)
 {
   if (!_enabled) {
     return;
@@ -270,16 +256,14 @@ void MQTT_Client::second(unsigned long now_s)
   const bool reconnected = _reanchor;
   if (reconnected) {
     _reanchor = false;
-    // Ping half a slot after status
-    _status_s = statusSlotAnchor(now_s);
-    _ping_s   = _status_s + _status_every + (_status_every / 2) - _ping_every;
+    _at[0] = _at[1] = 0;   // placed again below
   }
 
 #ifdef MQTTAUTODISCOVER
   scheduleHassDiscovery(reconnected);
 #endif
 
-  queueTimedPublishes(now_s);
+  queueTimedPublishes(now_ms);
 }
 
 // Only once warm, with a full CPM bucket
@@ -554,46 +538,45 @@ static bool in_backoff(unsigned long last, unsigned long now, uint8_t attempts)
   return last && now - last < backoff;
 }
 
-// Same rule as queueTimedPublishes, fires once now - last > interval
-static uint32_t left_s(unsigned long last, uint16_t interval, unsigned long now)
-{
-  if ((now - last) > interval) return 1;
-  return (uint32_t)(last + interval + 1 - now);
-}
-
 // Only runs when a timer is due
 void MQTT_Client::timers(unsigned long now)
 {
-  if (!corium::reachedMax(now, _due_ms, DUE_MAX_MS)) return;
-  // use uptime, ms / 1000 wraps at 49.7 days
-  unsigned long up_s = (unsigned long)corium::DeviceInfo::uptime();
-  second(up_s);
-  _due_ms = (now / 1000 + nextDue(now, up_s)) * 1000;
+  if (corium::reachedMax(now, _due_ms, DUE_MAX_MS)) {
+    // use uptime, ms / 1000 wraps at 49.7 days
+    unsigned long up_s = (unsigned long)corium::DeviceInfo::uptime();
+    second(up_s, (uint32_t)now);
+    _due_ms = nextDue((uint32_t)now, up_s);
+  }
+  // a send inside the loop's period is woken for on the dot, not left to the next pass
+  if ((int32_t)(_due_ms - (uint32_t)now) < (int32_t)LOOP_MS) corium::Registry::dueAt(this, _due_ms);
 }
 
-// Seconds to the next due timer, at least 1
-uint32_t MQTT_Client::nextDue(unsigned long now_ms, unsigned long now_s)
+// the second edge s on
+static uint32_t edge_s(uint32_t now_ms, uint32_t s) { return (now_ms / 1000 + s) * 1000; }
+
+// fastMillis of the next due timer
+uint32_t MQTT_Client::nextDue(uint32_t now_ms, unsigned long now_s)
 {
-  if (!_enabled) return 3600;   // begin() wakes it
+  if (!_enabled) return edge_s(now_ms, 3600);   // begin() wakes it
   if (!s_mq.connected()) {
     // each second while connecting
-    if (!_tried_ms || s_mq.state() == EGMqtt::CONNECTING) return 1;
+    if (!_tried_ms || s_mq.state() == EGMqtt::CONNECTING) return edge_s(now_ms, 1);
     uint32_t at = _tried_ms + reconnect_backoff_ms(_tries);
     long s = (long)((at + 999) / 1000 - now_ms / 1000);
-    return s > 0 ? (uint32_t)s : 1;
+    return edge_s(now_ms, s > 0 ? (uint32_t)s : 1);
   }
-  if (_reanchor) return 1;
-  uint32_t s = left_s(_status_s, _status_every, now_s);
-  uint32_t p = left_s(_ping_s, _ping_every, now_s);
-  if (p < s) s = p;
+  if (_reanchor) return edge_s(now_ms, 1);
+  uint32_t at = _at[0];
+  if ((int32_t)(_at[1] - at) < 0) at = _at[1];
 #ifdef MQTTAUTODISCOVER
-  if (_hass_retrigger) return 1;
+  if (_hass_retrigger) return edge_s(now_ms, 1);
   if (_hass_next.armed()) {
     long h = (long)(_hass_next.at - now_s);
-    if (h < (long)s) s = h > 0 ? (uint32_t)h : 1;
+    uint32_t hass = edge_s(now_ms, h > 0 ? (uint32_t)h : 1);
+    if ((int32_t)(hass - at) < 0) at = hass;
   }
 #endif
-  return s;
+  return at;
 }
 
 // A callback moved a timer, check again on the next second
@@ -632,6 +615,12 @@ void MQTT_Client::reconnect()
   if (clientBusy()) return;
 
   unsigned long now = corium::fastMillis();
+  if (_boot_wait) {
+    // after a power cut a site's boards don't all connect in one second
+    if (!_start_at) _start_at = now ? now : 1;
+    if (!corium::reached(now, _start_at + corium::spread(PSTR("conn"), MQTT_CONNECT_SPREAD_S + 1) * 1000UL)) return;
+    _boot_wait = false;
+  }
   if (in_backoff(_tried_ms, now, (uint8_t)_tries)) return;
   _tried_ms = now;
 

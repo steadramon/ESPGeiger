@@ -17,7 +17,9 @@
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 #include "SendSlot.h"
+#include <sys/time.h>
 #include "Corium/System/Clock.h"
+#include "Corium/System/FastMillis.h"
 #include "Corium/System/DeviceInfo.h"
 #include "Corium/System/Spread.h"
 
@@ -43,8 +45,8 @@ static uint8_t orbit_length(uint8_t step60) {
 }
 
 // With claims, seconds other modules took clash too, else only the app's seconds do
-static bool orbit_clashes(uint8_t sec, uint8_t step60, uint8_t orbit_n, bool claims) {
-  uint8_t s = sec; if (s >= 60) s -= 60;
+static bool orbit_clashes(uint16_t sec, uint8_t step60, uint8_t orbit_n, bool claims) {
+  uint8_t s = sec % 60;
   for (uint8_t k = 0; k < orbit_n; k++) {
     if (s < CORIUM_SENDSLOT_FIRST || (claims && slot_taken(s))) return true;
     s += step60; if (s >= 60) s -= 60;
@@ -53,23 +55,23 @@ static bool orbit_clashes(uint8_t sec, uint8_t step60, uint8_t orbit_n, bool cla
 }
 
 // A full 60 orbit meets all the others anyway, so it only claims its start
-static void orbit_claim(uint8_t sec, uint8_t step60, uint8_t orbit_n) {
+static void orbit_claim(uint16_t sec, uint8_t step60, uint8_t orbit_n) {
   if (orbit_n == 60) orbit_n = 1;
-  uint8_t s = sec; if (s >= 60) s -= 60;
+  uint8_t s = sec % 60;
   for (uint8_t k = 0; k < orbit_n; k++) {
     slot_claim(s);
     s += step60; if (s >= 60) s -= 60;
   }
 }
 
-// 0xFF = none
-static uint8_t first_clear(uint8_t start, uint8_t avail, uint8_t step60, uint8_t orbit_n, bool claims) {
-  uint8_t sec = start;
-  do {
+// 0xFFFF = none. The seconds of a minute are all there is to try, 64 in a row covers them
+static uint16_t first_clear(uint16_t start, uint16_t avail, uint8_t step60, uint8_t orbit_n, bool claims) {
+  uint16_t sec = start;
+  for (uint8_t tried = 0; tried < 64 && tried <= avail - CORIUM_SENDSLOT_FIRST; tried++) {
     if (!orbit_clashes(sec, step60, orbit_n, claims)) return sec;
     sec++; if (sec > avail) sec = CORIUM_SENDSLOT_FIRST;
-  } while (sec != start);
-  return 0xFF;
+  }
+  return 0xFFFF;
 }
 
 uint32_t corium::SendSlot::initialOffset(const char* mod_name, uint32_t interval_ms) {
@@ -81,34 +83,86 @@ uint32_t corium::SendSlot::initialOffset(const char* mod_name, uint32_t interval
   uint16_t interval_s = interval_ms < 1000 ? 0 : (uint16_t)(interval_ms / 1000);
   if (interval_s < 2) return interval_ms >> 1;
 
-  // Second 63 at most, the claim bits only hold 64
-  uint8_t avail = interval_s > 63 ? 63 : (uint8_t)(interval_s - 1);
+  // Any second of the interval, the claims go by the second of the minute
+  uint16_t avail = interval_s - 1;
   if (avail < CORIUM_SENDSLOT_FIRST) return interval_ms >> 1;
-  uint8_t span = (uint8_t)(avail - CORIUM_SENDSLOT_FIRST + 1);
+  uint16_t span = avail - CORIUM_SENDSLOT_FIRST + 1;
   uint8_t step60 = (uint8_t)(interval_s % 60);
   uint8_t orbit_n = orbit_length(step60);
 
-  uint8_t start = (uint8_t)(CORIUM_SENDSLOT_FIRST + corium::spread(mod_name, span));
+  uint16_t start = (uint16_t)(CORIUM_SENDSLOT_FIRST + corium::spread(mod_name, span));
   // Take a free second, else one clear of the app's seconds, else just the hashed one
-  uint8_t sec = first_clear(start, avail, step60, orbit_n, true);
-  if (sec == 0xFF) sec = first_clear(start, avail, step60, orbit_n, false);
-  if (sec == 0xFF) sec = start;
+  uint16_t sec = first_clear(start, avail, step60, orbit_n, true);
+  if (sec == 0xFFFF) sec = first_clear(start, avail, step60, orbit_n, false);
+  if (sec == 0xFFFF) sec = start;
   orbit_claim(sec, step60, orbit_n);
   uint32_t off = (uint32_t)sec * 1000UL + jitter;
   if (off >= interval_ms) off = (uint32_t)sec * 1000UL;
   return off;
 }
 
-unsigned long corium::SendSlot::pingFromOffset(uint32_t offset, unsigned long now, uint32_t interval_ms) {
-  if (interval_ms == 0) return now;
-  uint32_t until = offset;
-  uint32_t secs = interval_ms / 1000;
-  if (secs > 0 && corium::Clock::synced) until = untilPhase(offset, corium::Clock::phase(secs) * 1000UL, interval_ms);
-  // Set one interval back so the first send is due in until ms
-  return now + until - interval_ms;
+// offset for a longer interval still fits this one, clear of app seconds
+static uint32_t in_interval(uint32_t offset, uint32_t interval_ms) {
+  offset %= interval_ms;
+#if CORIUM_SENDSLOT_FIRST > 0
+  if (interval_ms >= 2000 && offset < CORIUM_SENDSLOT_FIRST * 1000UL) offset += CORIUM_SENDSLOT_FIRST * 1000UL;
+#endif
+  return offset;
 }
 
-unsigned long corium::SendSlot::initialPing(const char* mod_name, unsigned long now, uint32_t interval_ms) {
+// Under 2 s there is no second of its own to land on
+static bool on_wall(uint32_t interval_ms) { return corium::Clock::synced && interval_ms >= 2000; }
+
+// one wall clock read: ms into the interval, ms into the minute
+// only the one % is 64 bit (time_t), by whole minutes and intervals
+struct Phase { uint32_t iv, min; };
+static Phase phase_now(uint32_t interval_ms) {
+  const uint32_t s = interval_ms / 1000;
+  struct timeval tv;
+  gettimeofday(&tv, nullptr);
+  const uint32_t r = (uint32_t)(tv.tv_sec % (s * 60UL));
+  const uint32_t ms = (uint32_t)tv.tv_usec / 1000;
+  return { r % s * 1000 + ms, r % 60 * 1000 + ms };
+}
+
+// app seconds stay free, a send landing in one goes later. Odd intervals walk through them
+static uint32_t clear_of_app(uint32_t until, const Phase& p) {
+#if CORIUM_SENDSLOT_FIRST > 0
+  if ((p.min + until) % 60000 < CORIUM_SENDSLOT_FIRST * 1000UL) until += CORIUM_SENDSLOT_FIRST * 1000UL;
+#else
+  (void)p;
+#endif
+  return until;
+}
+
+// The wall clock puts the target the short way round from where the device clock expects it
+uint32_t corium::SendSlot::wallNext(uint32_t target, uint32_t interval_ms, uint32_t expect) {
+  if (!on_wall(interval_ms)) return expect;
+  const int32_t iv = interval_ms;
+  const Phase p = phase_now(interval_ms);
+  int32_t way = (int32_t)untilPhase(target, p.iv, interval_ms) - (int32_t)expect;
+  if (way < -iv / 2) way += iv;
+  else if (way >= iv / 2) way -= iv;
+  const int32_t next = (int32_t)expect + way;
+  const int32_t least = iv / CORIUM_SENDSLOT_GUARD_DIV;
+  return clear_of_app(next < least ? least : next, p);
+}
+
+// sends go by own clock, each fixes what the wall moved: crystal, step, boot before set
+bool corium::SendSlot::due(uint32_t now, uint32_t& at, uint32_t offset, uint32_t interval_ms) {
+  if (!reachedMax(now, at, interval_ms * 2)) return false;   // a stale one is due, it can't be further off than the next
+  if (!interval_ms) return true;   // each call
+  offset = in_interval(offset, interval_ms);
+  uint32_t gone = now - at;
+  uint32_t expect = interval_ms - gone % interval_ms;   // the next slot by the device clock
+  at = now + (gone > interval_ms / CORIUM_SENDSLOT_STALL_DIV ? expect : wallNext(offset, interval_ms, expect));
+  return true;
+}
+
+unsigned long corium::SendSlot::pingFromOffset(uint32_t offset, unsigned long now, uint32_t interval_ms) {
   if (interval_ms == 0) return now;
-  return pingFromOffset(initialOffset(mod_name, interval_ms), now, interval_ms);
+  offset = in_interval(offset, interval_ms);
+  if (!on_wall(interval_ms)) return now + offset;
+  const Phase p = phase_now(interval_ms);
+  return now + clear_of_app(untilPhase(offset, p.iv, interval_ms), p);
 }

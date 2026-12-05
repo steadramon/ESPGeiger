@@ -184,11 +184,8 @@ void WebAPI::begin() {
 }
 
 void WebAPI::pingIfDue(unsigned long now) {
-  if (_ping_ms == 0) {
-    if (_ping_off == SLOT_UNSET)
-      _ping_off = corium::SendSlot::initialOffset(name(), PING_MS);
-    _ping_ms = corium::SendSlot::pingFromOffset(_ping_off, now, PING_MS);
-  } else if (corium::dueSteps(now, _ping_ms, PING_MS)) {
+  if (!corium::SendSlot::place(now, _ping_ms, _ping_off, name(), PING_MS) &&
+      corium::SendSlot::due(now, _ping_ms, _ping_off, PING_MS)) {
     if (_hold) {
       _hold--;
       return;
@@ -204,10 +201,7 @@ void WebAPI::pingIfDue(unsigned long now) {
 
 unsigned long WebAPI::wakeTarget() {
   unsigned long target = _hs_at;
-  if (_station != 0 && _ping_ms != 0) {
-    unsigned long ping_target = _ping_ms + PING_MS;
-    if ((int32_t)(ping_target - target) < 0) target = ping_target;
-  }
+  if (_station != 0 && _ping_ms != 0 && (int32_t)(_ping_ms - target) < 0) target = _ping_ms;
   return target;
 }
 
@@ -252,7 +246,7 @@ void WebAPI::loop(unsigned long now) {
     if (first)
       _hs_off = corium::SendSlot::initialOffset(PSTR("wapi.hs"), PING_MS);
     handshakeAt((uint32_t)now + (first && crash_to_send() ? 0 : _hs_off));
-  } else if (corium::reachedMax(now, _hs_at, WEBAPI_HANDSHAKE_MS)) {
+  } else if (corium::reachedMax(now, _hs_at, WEBAPI_HANDSHAKE_MS * 2)) {   // the next is up to 1.5 hours on
     doHandshake();
   } else if (_station != 0) {
     pingIfDue(now);
@@ -414,7 +408,7 @@ static const char WA_TESTMODE[] PROGMEM = "WebAPI: Testmode";
 void WebAPI::doHandshake() {
   if (GEIGER_IS_TEST(GEIGER_TYPE)) {
     corium::Log::console(WA_TESTMODE);
-    handshakeAt(corium::fastMillis() + WEBAPI_HANDSHAKE_MS);
+    handshakeHourly();
 #ifndef WEBAPI_TESTMODE_POST
     return;
 #endif
@@ -458,7 +452,7 @@ void WebAPI::doHandshake() {
   if (request.busy()) return;
   corium::HttpDriver::Sent s = send_signed(SENT_HS, url, buf, len, sig);
   if (s == corium::HttpDriver::SENT) {
-    handshakeAt(corium::fastMillis() + WEBAPI_HANDSHAKE_MS);
+    handshakeHourly();
     corium::Registry::emit(TOPIC_SENT);
   } else if (s == corium::HttpDriver::NOT_SEALED) {
     corium::Log::console(PSTR("WebAPI: Handshake send failed"));
@@ -482,8 +476,10 @@ uint32_t WebAPI::backoff() {
   return wait;
 }
 
-static uint32_t wall_clock_wait_ms(uint32_t k, uint32_t interval_ms, uint32_t period_s) {
-  return corium::SendSlot::untilPhase(k % interval_ms, corium::Clock::phase(period_s) * 1000UL, interval_ms);
+// On the wall clock at the second of the hour the key picks, every hour. An hour on before the clock is set
+void WebAPI::handshakeHourly() {
+  handshakeAt(corium::fastMillis() +
+    corium::SendSlot::wallNext(rdBe32(_pub + 4) % WEBAPI_HANDSHAKE_MS, WEBAPI_HANDSHAKE_MS, WEBAPI_HANDSHAKE_MS));
 }
 
 void WebAPI::onHandshake(int code, const uint8_t* r, size_t n) {
@@ -505,9 +501,6 @@ void WebAPI::onHandshake(int code, const uint8_t* r, size_t n) {
 #ifdef ESPGEIGER_ATTEST
         _att = ATT_WAIT;   // a new or regained station attests again
 #endif
-        uint32_t k = rdBe32(_pub + 4);
-        handshakeAt(corium::fastMillis() +
-          wall_clock_wait_ms(k, WEBAPI_HANDSHAKE_MS, WEBAPI_HANDSHAKE_MS / 1000));
         corium::Registry::dueIn(this, REPLAN_MS);
       } else {
         corium::Log::debug(HS_OK, id);
