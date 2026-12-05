@@ -26,14 +26,19 @@ namespace corium {
 
 class Module;
 
+struct HttpHeader {
+  PGM_P name;
+  const char* value;
+};
+
 struct HttpMeta {
   const char* method = nullptr;
   const char* url = nullptr;
   bool flash = false;              // method and url are in PROGMEM
   PGM_P ctype = nullptr;           // nullptr = none
   PGM_P accept = nullptr;
-  PGM_P extra = nullptr;           // One more header
-  const char* extraValue = nullptr;
+  const HttpHeader* extra = nullptr;   // More headers
+  uint8_t extraN = 0;
   uint16_t timeoutS = 30;         // Max quiet time, the whole request gets twice that
 };
 

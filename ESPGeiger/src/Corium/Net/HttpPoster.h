@@ -62,6 +62,8 @@ class HttpPoster : public Sender {
     virtual bool okCode(int code) const { return code == 200; }
     // Type of the body, also sent as Accept
     virtual PGM_P contentType() const { return nullptr; }
+    // More headers, they must last till prepare runs again
+    virtual uint8_t headers(const HttpHeader** h) { (void)h; return 0; }
 
     void setEnabled(bool on);
     uint16_t setIntervalS(int s);

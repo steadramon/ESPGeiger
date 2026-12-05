@@ -289,8 +289,9 @@ corium::HttpDriver::Sent WebAPI::send_signed(uint8_t kind, PGM_P url, const uint
   m.url = url;
   m.flash = true;
   m.ctype = PSTR("application/msgpack");
-  m.extra = PSTR("X-Auth");
-  m.extraValue = sig;
+  const corium::HttpHeader auth[] = {{PSTR("X-Auth"), sig}};
+  m.extra = auth;
+  m.extraN = 1;
   m.timeoutS = 10;
   _sent = kind;
   corium::HttpDriver::Sent s = request.send(m, body, len);

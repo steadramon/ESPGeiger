@@ -170,6 +170,7 @@ void corium::HttpPoster::send(const char* url, const char* body) {
   m.url = url;
   m.ctype = contentType();
   m.accept = m.ctype;
+  m.extraN = headers(&m.extra);
   m.timeoutS = timeoutS();
   corium::HttpDriver::Sent s = request.send(m, (const uint8_t*)body, body ? strlen(body) : 0);
   if (s == corium::HttpDriver::NO_MEMORY) {
