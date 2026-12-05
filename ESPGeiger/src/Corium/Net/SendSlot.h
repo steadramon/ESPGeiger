@@ -36,6 +36,10 @@
 #ifndef CORIUM_SENDSLOT_STALL_DIV
 #define CORIUM_SENDSLOT_STALL_DIV 4
 #endif
+// near an app second: moves to the first one + interval >> this (244 ppm drift)
+#ifndef CORIUM_SENDSLOT_DRIFT_SHIFT
+#define CORIUM_SENDSLOT_DRIFT_SHIFT 12
+#endif
 
 namespace corium {
 namespace SendSlot {
@@ -51,12 +55,7 @@ namespace SendSlot {
   // true when at is reached, sets the next: on offset by wall clock, else +interval
   bool due(uint32_t now, uint32_t& at, uint32_t offset, uint32_t interval_ms);
   // at 0 = place it: offset if none yet, then first due time. true = was placed
-  inline bool place(uint32_t now, uint32_t& at, uint32_t& offset, const char* name, uint32_t interval_ms) {
-    if (at) return false;
-    if (offset == UNSET) offset = initialOffset(name, interval_ms);
-    at = pingFromOffset(offset, now, interval_ms);
-    return true;
-  }
+  bool place(uint32_t now, uint32_t& at, uint32_t& offset, const char* name, uint32_t interval_ms);
   // ms from cur round to target, both under period
   inline uint32_t untilPhase(uint32_t target, uint32_t cur, uint32_t period) {
     return target >= cur ? target - cur : period - cur + target;

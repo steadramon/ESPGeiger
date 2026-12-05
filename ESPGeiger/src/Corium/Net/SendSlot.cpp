@@ -110,9 +110,6 @@ static uint32_t in_interval(uint32_t offset, uint32_t interval_ms) {
   return offset;
 }
 
-// Under 2 s there is no second of its own to land on
-static bool on_wall(uint32_t interval_ms) { return corium::Clock::synced && interval_ms >= 2000; }
-
 // one wall clock read: ms into the interval, ms into the minute
 // only the one % is 64 bit (time_t), by whole minutes and intervals
 struct Phase { uint32_t iv, min; };
@@ -126,43 +123,66 @@ static Phase phase_now(uint32_t interval_ms) {
 }
 
 // app seconds stay free, a send landing in one goes later. Odd intervals walk through them
-static uint32_t clear_of_app(uint32_t until, const Phase& p) {
+static uint32_t clear_of_app(uint32_t until, const Phase& p, uint32_t interval_ms) {
 #if CORIUM_SENDSLOT_FIRST > 0
-  if ((p.min + until) % 60000 < CORIUM_SENDSLOT_FIRST * 1000UL) until += CORIUM_SENDSLOT_FIRST * 1000UL;
+  const uint32_t m = interval_ms >> CORIUM_SENDSLOT_DRIFT_SHIFT;   // the crystal's drift over the wait
+  const uint32_t x = (p.min + until) % 60000;
+  if (x >= 60000 - m || x < CORIUM_SENDSLOT_FIRST * 1000UL + m) until += (CORIUM_SENDSLOT_FIRST * 1000UL + m + 60000 - x) % 60000;
 #else
-  (void)p;
+  (void)p; (void)interval_ms;
 #endif
   return until;
 }
 
-// The wall clock puts the target the short way round from where the device clock expects it
-uint32_t corium::SendSlot::wallNext(uint32_t target, uint32_t interval_ms, uint32_t expect) {
-  if (!on_wall(interval_ms)) return expect;
-  const int32_t iv = interval_ms;
+// ms to target on the wall clock. First send takes the next one, others the nearest
+// to expect, never under the guard from this one
+static uint32_t wall_next(uint32_t target, uint32_t interval_ms, uint32_t expect, bool first) {
   const Phase p = phase_now(interval_ms);
-  int32_t way = (int32_t)untilPhase(target, p.iv, interval_ms) - (int32_t)expect;
-  if (way < -iv / 2) way += iv;
-  else if (way >= iv / 2) way -= iv;
-  const int32_t next = (int32_t)expect + way;
-  const int32_t least = iv / CORIUM_SENDSLOT_GUARD_DIV;
-  return clear_of_app(next < least ? least : next, p);
+  int32_t next = (int32_t)corium::SendSlot::untilPhase(target, p.iv, interval_ms);
+  if (!first) {
+    const int32_t iv = interval_ms;
+    int32_t way = next - (int32_t)expect;
+    if (way < -iv / 2) way += iv;
+    else if (way >= iv / 2) way -= iv;
+    next = (int32_t)expect + way;
+    const int32_t least = iv / CORIUM_SENDSLOT_GUARD_DIV;
+    if (next < least) next = least;
+  }
+  return clear_of_app(next, p, interval_ms);
+}
+
+// where the wall clock puts target, short way round from expect
+uint32_t corium::SendSlot::wallNext(uint32_t target, uint32_t interval_ms, uint32_t expect) {
+  return corium::Clock::synced ? wall_next(target, interval_ms, expect, false) : expect;
+}
+
+bool corium::SendSlot::place(uint32_t now, uint32_t& at, uint32_t& offset, const char* name, uint32_t interval_ms) {
+  if (at) return false;
+  if (offset == UNSET) offset = initialOffset(name, interval_ms);
+  at = pingFromOffset(offset, now, interval_ms);
+  return true;
 }
 
 // sends go by own clock, each fixes what the wall moved: crystal, step, boot before set
 bool corium::SendSlot::due(uint32_t now, uint32_t& at, uint32_t offset, uint32_t interval_ms) {
   if (!reachedMax(now, at, interval_ms * 2)) return false;   // a stale one is due, it can't be further off than the next
   if (!interval_ms) return true;   // each call
-  offset = in_interval(offset, interval_ms);
   uint32_t gone = now - at;
   uint32_t expect = interval_ms - gone % interval_ms;   // the next slot by the device clock
-  at = now + (gone > interval_ms / CORIUM_SENDSLOT_STALL_DIV ? expect : wallNext(offset, interval_ms, expect));
+  bool stall = gone > interval_ms / CORIUM_SENDSLOT_STALL_DIV;
+  if (!stall) expect = wallNext(in_interval(offset, interval_ms), interval_ms, expect);
+  else {
+    if (expect < interval_ms / CORIUM_SENDSLOT_GUARD_DIV) expect += interval_ms;
+#if CORIUM_SENDSLOT_FIRST > 0
+    if (corium::Clock::synced) expect = clear_of_app(expect, phase_now(interval_ms), interval_ms);
+#endif
+  }
+  at = now + expect;
   return true;
 }
 
 unsigned long corium::SendSlot::pingFromOffset(uint32_t offset, unsigned long now, uint32_t interval_ms) {
   if (interval_ms == 0) return now;
-  offset = in_interval(offset, interval_ms);
-  if (!on_wall(interval_ms)) return now + offset;
-  const Phase p = phase_now(interval_ms);
-  return now + clear_of_app(untilPhase(offset, p.iv, interval_ms), p);
+  if (!corium::Clock::synced) return now + in_interval(offset, interval_ms);
+  return now + wall_next(in_interval(offset, interval_ms), interval_ms, 0, true);
 }
