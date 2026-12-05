@@ -26,7 +26,15 @@
 #include "Corium/Net/IgmpRefresh.h"
 #include "Corium/Net/Wifi.h"
 #include "Corium/System/Lifecycle.h"
+#include "Corium/System/UpdateTrial.h"
 #include "Corium/Output/LedSignal.h"
+// 8266: the first sector is looked at, for a gzip
+#if CORIUM_UPDATE_TRIAL && defined(ESP8266)
+#define OTA_HEAD 1
+#include <flash_hal.h>
+#else
+#define OTA_HEAD 0
+#endif
 
 corium::ArduinoOTAModule ota;
 CORIUM_REGISTER_MODULE(ota)
@@ -39,7 +47,37 @@ static uint32_t s_start_ms = 0;
 static uint32_t s_moved_ms = 0;
 static size_t s_got = 0;
 static bool s_stopped = false;
+#if OTA_HEAD
+static bool s_headed = false;
+#endif
 static bool s_ours = false;   // only set by ota_start(), so a refused invite can't end a web /update
+
+#if CORIUM_UPDATE_TRIAL
+// Update's end() is what stages, so a short image stops it
+static void ota_stop(PGM_P why) {
+  s_stopped = true;
+  corium::Log::console(PSTR("OTA: REFUSING, %s"), why);
+#ifdef ESP8266
+  (void)Update.end();
+#else
+  Update.abort();
+#endif
+}
+#endif
+
+#if OTA_HEAD
+// The first sector is down once there is progress, before end() stages it
+static void ota_head(size_t got) {
+  if (!got || s_headed) return;
+  s_headed = true;
+  uint32_t at = (FS_start - 0x40200000) - ((Update.size() + 0xFFF) & ~0xFFFu);
+  uint32_t w;
+  if (!ESP.flashRead(at, &w, sizeof(w))) return;
+  uint8_t head[2] = {(uint8_t)w, (uint8_t)(w >> 8)};
+  PGM_P why = corium::UpdateTrial::refuses(head, sizeof(head), 0);
+  if (why) ota_stop(why);
+}
+#endif
 
 static bool ota_too_slow(uint32_t now, size_t got) {
   if (got != s_got) {
@@ -51,6 +89,9 @@ static bool ota_too_slow(uint32_t now, size_t got) {
 
 // Update's _reset() zeroes the size, which then reads as finished
 static void ota_check(size_t got) {
+#if OTA_HEAD
+  if (!s_stopped) ota_head(got);
+#endif
   if (s_stopped || Update.isFinished() || !ota_too_slow(millis(), got)) return;
   s_stopped = true;
   corium::Log::console(PSTR("OTA: Too slow, stopped"));
@@ -73,9 +114,20 @@ static void ota_start() {
   }
 #endif
   bool fs = ArduinoOTA.getCommand() != U_FLASH;
+#if CORIUM_UPDATE_TRIAL
+  PGM_P why = fs ? nullptr : corium::UpdateTrial::refuses(nullptr, 0, Update.size());
+  if (why) {
+    s_ours = false;
+    ota_stop(why);
+    return;
+  }
+#endif
   s_start_ms = s_moved_ms = millis();
   s_got = 0;
   s_stopped = false;
+#if OTA_HEAD
+  s_headed = false;
+#endif
   s_ours = true;
 #ifdef ESP8266
   // writeStream holds the loop for the image, its progress hook runs each pass

@@ -24,6 +24,7 @@
 #include "Corium/Util/Bytes.h"
 #include "Corium/Util/Words.h"
 #include "Corium/System/Lifecycle.h"
+#include "Corium/System/UpdateTrial.h"
 #include "Corium/Logger/Logger.h"
 
 #ifndef ESP8266
@@ -197,6 +198,11 @@ static void ota_begin(size_t expected) {
     return;
   }
 #endif
+  PGM_P why = corium::UpdateTrial::refuses(nullptr, 0, (uint32_t)expected);
+  if (why) {
+    ota_fail(why);
+    return;
+  }
   // with no length given use the free space less one 4 KB sector, sector aligned
   uint32_t room = (corium::DeviceInfo::freeSketch() - 0x1000) & 0xFFFFF000;
   if (!Update.begin(s_ota.expected ? s_ota.expected : room)) {
@@ -310,6 +316,13 @@ static void ota_data(const char* chunk, size_t len) {
     const uint8_t* h = s_ota.head;
     uint32_t entry = rdLe32(h + 4);   // image header bytes 4-7
     // refuse what end() would refuse, before a byte is written
+    PGM_P why = corium::UpdateTrial::refuses(h, sizeof(s_ota.head), 0);
+    if (why) {
+      corium::Log::console(PSTR("OTA: REFUSING, %s"), why);
+      Update.end(false);
+      ota_fail(why);
+      return;
+    }
     if (h[0] != IMAGE_MAGIC || !ota_entry_ok(entry)) {
       corium::Log::console(PSTR("OTA: REFUSING bin (magic=0x%02x entry=0x%08x)"),
                            (unsigned)h[0], (unsigned)entry);

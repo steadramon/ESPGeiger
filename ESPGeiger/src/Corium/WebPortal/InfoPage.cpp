@@ -25,6 +25,7 @@
 #include "Corium/System/Uptime.h"
 #include "Corium/System/CrashDump.h"
 #include "Corium/System/BootGuard.h"
+#include "Corium/System/UpdateTrial.h"
 #include "Corium/System/Fs.h"
 #include "Corium/System/TickProfile.h"
 #include "Corium/Measure/Measure.h"
@@ -266,6 +267,7 @@ static void info_render_system(EGHttpResponse& res) {
   info_render_reset(res);
   if (corium::BootGuard::safeMode()) INFO_ROW("Safe mode", PSTR("yes"));
   if (corium::BootGuard::crashStreak()) INFO_ROW("Crash boots in a row", W_FMT_U, (unsigned)corium::BootGuard::crashStreak());
+  if (corium::UpdateTrial::rolledFrom()) INFO_ROW("Rolled back from", PSTR("%08x"), (unsigned)corium::UpdateTrial::rolledFrom());
   if (corium::SystemPrefs::passRestored) corium::WebPortal::infoRow(res, corium::L_WEB_PASS, PSTR("restored from backup (settings lost)"));
   res.sendChunk(FPSTR(IR_END));
 }

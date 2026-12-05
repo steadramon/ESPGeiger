@@ -26,6 +26,7 @@ extern "C" void* umm_last_fail_alloc_addr;   // the core's
 #endif
 #include "Corium/Net/Wifi.h"
 #include "Corium/System/BootGuard.h"
+#include "Corium/System/UpdateTrial.h"
 #include "Corium/System/Uptime.h"
 #include "Corium/System/Clock.h"
 #include "Corium/Logger/Logger.h"
@@ -110,6 +111,7 @@ void corium::Reactor::house() {
   if (!s_lived && corium::Uptime::since(corium::Uptime::start) >= corium::BootGuard::LIVED_S &&
       (corium::Wifi::stableFor(corium::BootGuard::STABLE_MS) || corium::Wifi::disabled)) {
     corium::BootGuard::markLived();
+    corium::UpdateTrial::lived();
     s_lived = true;
   }
 }

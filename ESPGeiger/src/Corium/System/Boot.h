@@ -35,6 +35,7 @@
 #include "Corium/System/Layout.h"
 #include "Corium/System/Lifecycle.h"
 #include "Corium/System/Reactor.h"
+#include "Corium/System/UpdateTrial.h"
 #include "Corium/System/Clock.h"
 #include "Corium/System/Uptime.h"
 #include "Corium/WebPortal/WebPortal.h"
@@ -54,6 +55,7 @@ namespace Boot {
   void begin(const LedSignal::Pattern* leds, uint8_t count, bool flash_led) {
     CrashDump::begin();
     BootGuard::onBoot();
+    UpdateTrial::begin();
     Serial.begin(115200);
 #if CORIUM_ARDUINO3 && ARDUINO_USB_CDC_ON_BOOT
     Serial.setTxTimeoutMs(CORIUM_CDC_TX_MS);   // arduino 2 hangs at 0
