@@ -39,6 +39,7 @@ class HttpPoster : public Sender {
   public:
     bool requiresWifi() override { return true; }
     static constexpr uint16_t LOOP_MS = 500;
+    void begin() override;   // claims its second, on or off
     void loop(unsigned long now) override;
     size_t statusJson(char* buf, size_t cap) override;
     void onPrefsLoaded() override;   // on/off comes from the group's enableKey

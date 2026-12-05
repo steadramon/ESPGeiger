@@ -21,61 +21,98 @@
 #include "Corium/System/Clock.h"
 #include "Corium/System/FastMillis.h"
 #include "Corium/System/DeviceInfo.h"
-#include "Corium/System/Spread.h"
 
 // 64 claim bits kept as two halves, so no uint64 shift helper is needed
 static uint32_t s_claimed_lo = 0;
 static uint32_t s_claimed_hi = 0;
+static uint8_t s_last = 0;   // second of the claim before
 
 static inline bool slot_taken(uint8_t s) {
   return s < 32 ? ((s_claimed_lo >> s) & 1u) != 0
                 : ((s_claimed_hi >> (s - 32)) & 1u) != 0;
 }
-static inline void slot_claim(uint8_t s) {
-  if (s < 32) s_claimed_lo |= (1u << s);
-  else        s_claimed_hi |= (1u << (s - 32));
+static inline void slot_claim(uint8_t s, bool on) {
+  uint32_t& half = s < 32 ? s_claimed_lo : s_claimed_hi;
+  const uint32_t bit = 1u << (s & 31);
+  half = on ? half | bit : half & ~bit;
 }
 
 // 60 / gcd(step, 60)
-static uint8_t orbit_length(uint8_t step60) {
+__attribute__((noinline)) static uint8_t orbit_length(uint8_t step60) {
   if (step60 == 0) return 1;
   uint8_t a = step60, b = 60;
   while (b) { uint8_t t = a % b; a = b; b = t; }
   return 60 / a;
 }
 
-// With claims, seconds other modules took clash too, else only the app's seconds do
-static bool orbit_clashes(uint16_t sec, uint8_t step60, uint8_t orbit_n, bool claims) {
-  uint8_t s = sec % 60;
-  for (uint8_t k = 0; k < orbit_n; k++) {
-    if (s < CORIUM_SENDSLOT_FIRST || (claims && slot_taken(s))) return true;
-    s += step60; if (s >= 60) s -= 60;
-  }
-  return false;
-}
-
 // A full 60 orbit meets all the others anyway, so it only claims its start
-static void orbit_claim(uint16_t sec, uint8_t step60, uint8_t orbit_n) {
+static void orbit_claim(uint16_t sec, uint8_t step60, bool on) {
+  uint8_t orbit_n = orbit_length(step60);
   if (orbit_n == 60) orbit_n = 1;
   uint8_t s = sec % 60;
   for (uint8_t k = 0; k < orbit_n; k++) {
-    slot_claim(s);
+    slot_claim(s, on);
     s += step60; if (s >= 60) s -= 60;
   }
 }
 
-// 0xFFFF = none. The seconds of a minute are all there is to try, 64 in a row covers them
-static uint16_t first_clear(uint16_t start, uint16_t avail, uint8_t step60, uint8_t orbit_n, bool claims) {
-  uint16_t sec = start;
-  for (uint8_t tried = 0; tried < 64 && tried <= avail - CORIUM_SENDSLOT_FIRST; tried++) {
-    if (!orbit_clashes(sec, step60, orbit_n, claims)) return sec;
-    sec++; if (sec > avail) sec = CORIUM_SENDSLOT_FIRST;
-  }
-  return 0xFFFF;
+// Round the minute, the shorter way from a to b
+static uint8_t apart(uint8_t a, uint8_t b) {
+  uint8_t g = a > b ? a - b : b - a;
+  return g > 30 ? 60 - g : g;
 }
 
-uint32_t corium::SendSlot::initialOffset(const char* mod_name, uint32_t interval_ms) {
-  if (interval_ms == 0 || !mod_name) return 0;
+// Seconds from each second of the minute to the nearest claimed one, 60 when none
+static void claim_gaps(uint8_t* gap) {
+  for (uint8_t t = 0; t < 60; t++) gap[t] = 60;
+  for (uint8_t s = 0; s < 60; s++) {
+    if (!slot_taken(s)) continue;
+    for (uint8_t t = 0; t < 60; t++) {
+      const uint8_t g = apart(t, s);
+      if (g < gap[t]) gap[t] = g;
+    }
+  }
+}
+
+// How near an orbit from s comes to a claimed second, 0 when it touches one of the app's
+static uint8_t orbit_dist(uint8_t s, uint8_t orbit_n, uint8_t step60, const uint8_t* gap) {
+  uint8_t dist = 60;
+  for (uint8_t k = 0; k < orbit_n; k++) {
+    if (s < CORIUM_SENDSLOT_FIRST) dist = 0;
+    else if (gap[s] < dist) dist = gap[s];
+    s += step60; if (s >= 60) s -= 60;
+  }
+  return dist;
+}
+
+// second of the minute (up to last) farthest from the claimed ones, middle of the largest gap
+// orbit = as near as its nearest second, app seconds as near as can be
+// ties: farthest from the claim before, then by chip. First is the chip's own second
+static uint16_t farthest(uint16_t last, uint8_t step60) {
+  const uint8_t orbit_n = orbit_length(step60);
+  uint8_t gap[60];
+  uint16_t key[60], best = 0;   // 0 = not a second to take
+  claim_gaps(gap);
+  const bool claims = s_claimed_lo || s_claimed_hi;
+  // level ones counted on from the claim before
+  const uint8_t from = claims ? (s_last + 1) % 60 : 0;
+  for (uint8_t i = 0; i < 60; i++) {
+    const uint8_t c = (from + i) % 60;
+    key[i] = 0;
+    if (c < CORIUM_SENDSLOT_FIRST || c > last) continue;
+    key[i] = 1 + orbit_dist(c, orbit_n, step60, gap) * 32 + (claims ? apart(c, s_last) : 0);
+    if (key[i] > best) best = key[i];
+  }
+  uint16_t level = 0;
+  for (uint8_t i = 0; i < 60; i++) level += key[i] == best;
+  level = (corium::DeviceInfo::chipHash() >> (claims ? 20 : 16)) % level;   // other bits, or the later ones follow the first
+  uint8_t i = 0;
+  for (; key[i] != best || level; i++) level -= key[i] == best;
+  return (from + i) % 60;
+}
+
+uint32_t corium::SendSlot::initialOffset(uint32_t interval_ms) {
+  if (interval_ms == 0) return 0;
 
   const uint32_t chip = corium::DeviceInfo::chipHash();
   const uint16_t jitter = (uint16_t)((chip >> 8) % 1000u);   // 0-999 ms, per chip
@@ -83,22 +120,24 @@ uint32_t corium::SendSlot::initialOffset(const char* mod_name, uint32_t interval
   uint16_t interval_s = interval_ms < 1000 ? 0 : (uint16_t)(interval_ms / 1000);
   if (interval_s < 2) return interval_ms >> 1;
 
-  // Any second of the interval, the claims go by the second of the minute
   uint16_t avail = interval_s - 1;
   if (avail < CORIUM_SENDSLOT_FIRST) return interval_ms >> 1;
-  uint16_t span = avail - CORIUM_SENDSLOT_FIRST + 1;
-  uint8_t step60 = (uint8_t)(interval_s % 60);
-  uint8_t orbit_n = orbit_length(step60);
+  const uint8_t step60 = (uint8_t)(interval_s % 60);
 
-  uint16_t start = (uint16_t)(CORIUM_SENDSLOT_FIRST + corium::spread(mod_name, span));
-  // Take a free second, else one clear of the app's seconds, else just the hashed one
-  uint16_t sec = first_clear(start, avail, step60, orbit_n, true);
-  if (sec == 0xFFFF) sec = first_clear(start, avail, step60, orbit_n, false);
-  if (sec == 0xFFFF) sec = start;
-  orbit_claim(sec, step60, orbit_n);
+  // claims go by second of the minute, long interval has the whole of it
+  uint16_t sec = farthest(avail < 59 ? avail : 59, step60);
+  sec += 60 * ((chip >> 12) % ((avail - sec) / 60 + 1));
+  orbit_claim(sec, step60, true);
+  s_last = sec % 60;
   uint32_t off = (uint32_t)sec * 1000UL + jitter;
   if (off >= interval_ms) off = (uint32_t)sec * 1000UL;
   return off;
+}
+
+void corium::SendSlot::release(uint32_t offset, uint32_t interval_ms) {
+  const uint16_t interval_s = interval_ms / 1000;
+  if (interval_s < 2 || interval_s - 1 < CORIUM_SENDSLOT_FIRST) return;   // it claimed nothing
+  orbit_claim(offset / 1000, interval_s % 60, false);
 }
 
 // offset for a longer interval still fits this one, clear of app seconds
@@ -156,9 +195,9 @@ uint32_t corium::SendSlot::wallNext(uint32_t target, uint32_t interval_ms, uint3
   return corium::Clock::synced ? wall_next(target, interval_ms, expect, false) : expect;
 }
 
-bool corium::SendSlot::place(uint32_t now, uint32_t& at, uint32_t& offset, const char* name, uint32_t interval_ms) {
+bool corium::SendSlot::place(uint32_t now, uint32_t& at, uint32_t& offset, uint32_t interval_ms) {
   if (at) return false;
-  if (offset == UNSET) offset = initialOffset(name, interval_ms);
+  if (offset == UNSET) offset = initialOffset(interval_ms);
   at = pingFromOffset(offset, now, interval_ms);
   return true;
 }

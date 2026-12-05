@@ -179,12 +179,14 @@ void WebAPI::begin() {
   uECC_set_rng(&webapi_rng);
   GRNG::stir();
   loadConfig();
+  _ping_off = corium::SendSlot::initialOffset(PING_MS);   // the post, then the handshake far from it
+  _hs_off = corium::SendSlot::initialOffset(PING_MS);
   corium::Log::debug(PSTR("WebAPI: Ready - endpoint=%s, key=%s"),
     PSTR(WEBAPI_URL), _have_key ? PSTR("loaded") : PSTR("none (will generate)"));
 }
 
 void WebAPI::pingIfDue(unsigned long now) {
-  if (!corium::SendSlot::place(now, _ping_ms, _ping_off, name(), PING_MS) &&
+  if (!corium::SendSlot::place(now, _ping_ms, _ping_off, PING_MS) &&
       corium::SendSlot::due(now, _ping_ms, _ping_off, PING_MS)) {
     if (_hold) {
       _hold--;
@@ -241,11 +243,8 @@ void WebAPI::loop(unsigned long now) {
   attestIfDue(sign);
 #endif
   if (_hs_at == 0) {
-    // Own send slot, but a crash boot handshakes straight away
-    bool first = _hs_off == SLOT_UNSET;
-    if (first)
-      _hs_off = corium::SendSlot::initialOffset(PSTR("wapi.hs"), PING_MS);
-    handshakeAt((uint32_t)now + (first && crash_to_send() ? 0 : _hs_off));
+    // Own send slot, but a crash not yet sent handshakes straight away
+    handshakeAt((uint32_t)now + (!_exc_sent && crash_to_send() ? 0 : _hs_off));
   } else if (corium::reachedMax(now, _hs_at, WEBAPI_HANDSHAKE_MS * 2)) {   // the next is up to 1.5 hours on
     doHandshake();
   } else if (_station != 0) {
@@ -476,10 +475,11 @@ uint32_t WebAPI::backoff() {
   return wait;
 }
 
-// On the wall clock at the second of the hour the key picks, every hour. An hour on before the clock is set
+// On the wall clock, in the key's minute of the hour, at the second of its slot. An hour on before the clock is set
 void WebAPI::handshakeHourly() {
+  const uint32_t key_min = rdBe32(_pub + 4) % WEBAPI_HANDSHAKE_MS / MIN_MS * MIN_MS;
   handshakeAt(corium::fastMillis() +
-    corium::SendSlot::wallNext(rdBe32(_pub + 4) % WEBAPI_HANDSHAKE_MS, WEBAPI_HANDSHAKE_MS, WEBAPI_HANDSHAKE_MS));
+    corium::SendSlot::wallNext(key_min + _hs_off % MIN_MS, WEBAPI_HANDSHAKE_MS, WEBAPI_HANDSHAKE_MS));
 }
 
 void WebAPI::onHandshake(int code, const uint8_t* r, size_t n) {

@@ -238,7 +238,7 @@ void MQTT_Client::queueTimedPublishes(uint32_t now_ms)
 {
   for (uint8_t i = 0; i < 2; i++) {
     const uint32_t ms = (i ? _ping_every : _status_every) * 1000UL;
-    if (!corium::SendSlot::place(now_ms, _at[i], _off[i], i ? PSTR("mqtt.ping") : name(), ms) &&
+    if (!corium::SendSlot::place(now_ms, _at[i], _off[i], ms) &&
         corium::SendSlot::due(now_ms, _at[i], _off[i], ms)) _pending |= i ? PEND_PING : PEND_STATUS;
   }
 }
@@ -532,6 +532,10 @@ void MQTT_Client::applyIntervalPref()
 {
   int secs = (int)corium::Prefs::getUInt("mqtt", EG_K_INTERVAL);
   if (secs != _ping_every) {
+    if (_off[1] != corium::SendSlot::UNSET) {   // claimed in begin(): its seconds go back, it claims for the new interval
+      corium::SendSlot::release(_off[1], _ping_every * 1000UL);
+      _off[1] = corium::SendSlot::initialOffset(secs * 1000UL);
+    }
     _ping_every = (uint16_t)secs;
     corium::Log::console(PSTR("MQTT: Submission Interval %d seconds"), (int)_ping_every);
   }
@@ -1046,6 +1050,11 @@ void MQTT_Client::onMqttMessage(const char* topic, const char* payload, size_t l
 
 void MQTT_Client::begin()
 {
+  if (_off[0] == corium::SendSlot::UNSET) {   // rejoin() begins again
+    applyIntervalPref();
+    _off[0] = corium::SendSlot::initialOffset(_status_every * 1000UL);
+    _off[1] = corium::SendSlot::initialOffset(_ping_every * 1000UL);
+  }
   if (!mqtt_on()) {
     _enabled = false;
     s_mq.stop();

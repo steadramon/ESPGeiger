@@ -34,6 +34,10 @@ void corium::HttpPoster::setEnabled(bool on) {
   corium::Registry::every(this, (on || request.busy()) ? LOOP_MS : 0);
 }
 
+void corium::HttpPoster::begin() {
+  _off = corium::SendSlot::initialOffset(_every_ms);
+}
+
 void corium::HttpPoster::onPrefsLoaded() {
   setEnabled(corium::Prefs::groupEnabled(prefsGroup()));
 }
@@ -65,7 +69,13 @@ void corium::HttpPoster::backoff(bool ok) {
 }
 
 uint16_t corium::HttpPoster::setIntervalS(int s) {
-  if ((uint32_t)s * 1000UL != _every_ms) _ping_ms = 0;   // placed again, the slot it has
+  if ((uint32_t)s * 1000UL != _every_ms) {
+    _ping_ms = 0;   // placed again
+    if (_off != SendSlot::UNSET) {   // claimed in begin(): its seconds go back, it claims for the new interval
+      SendSlot::release(_off, _every_ms);
+      _off = SendSlot::initialOffset((uint32_t)s * 1000UL);
+    }
+  }
   _every_ms = (uint32_t)s * 1000UL;
   return (uint16_t)s;
 }
@@ -100,7 +110,7 @@ void corium::HttpPoster::loop(unsigned long now)
 
 // Steps in whole intervals, so the send keeps its slot
 bool corium::HttpPoster::slot_due(unsigned long now) {
-  return !corium::SendSlot::place(now, _ping_ms, _off, name(), _every_ms) &&
+  return !corium::SendSlot::place(now, _ping_ms, _off, _every_ms) &&
          corium::SendSlot::due(now, _ping_ms, _off, _every_ms);
 }
 

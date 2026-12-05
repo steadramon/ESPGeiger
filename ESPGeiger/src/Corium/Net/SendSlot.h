@@ -45,8 +45,12 @@ namespace corium {
 namespace SendSlot {
   // an offset not asked for yet
   static const uint32_t UNSET = 0xFFFFFFFFu;
-  // ms into the interval, hashed per chip and module. Claims the seconds it lands on
-  uint32_t initialOffset(const char* mod_name, uint32_t interval_ms);
+  // ms into the interval, a second far from the claimed ones, first = chip's own. Claims
+  // the seconds it lands on, kept until interval changes. A module a boot skips
+  // (quarantined, wifi off) claims nothing
+  uint32_t initialOffset(uint32_t interval_ms);
+  // seconds claimed for interval_ms go back, then the sender claims for its new interval
+  void release(uint32_t offset, uint32_t interval_ms);
   // first send due, on offset, wall clock once ntp has synced
   unsigned long pingFromOffset(uint32_t offset, unsigned long now, uint32_t interval_ms);
   // ms to next send at target into each interval, wall clock. expect = device clock's view
@@ -55,7 +59,7 @@ namespace SendSlot {
   // true when at is reached, sets the next: on offset by wall clock, else +interval
   bool due(uint32_t now, uint32_t& at, uint32_t offset, uint32_t interval_ms);
   // at 0 = place it: offset if none yet, then first due time. true = was placed
-  bool place(uint32_t now, uint32_t& at, uint32_t& offset, const char* name, uint32_t interval_ms);
+  bool place(uint32_t now, uint32_t& at, uint32_t& offset, uint32_t interval_ms);
   // ms from cur round to target, both under period
   inline uint32_t untilPhase(uint32_t target, uint32_t cur, uint32_t period) {
     return target >= cur ? target - cur : period - cur + target;
