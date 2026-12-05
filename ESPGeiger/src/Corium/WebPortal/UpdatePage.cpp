@@ -26,6 +26,7 @@
 #include "Corium/System/Lifecycle.h"
 #include "Corium/System/UpdateTrial.h"
 #include "Corium/Logger/Logger.h"
+#include "Corium/WebPortal/FwPage.h"
 
 #ifndef ESP8266
   #include <Update.h>
@@ -119,6 +120,9 @@ static const char UPDATE_SAFE_ANY[] PROGMEM = "<p><label><input type=checkbox id
 
 void corium::WebPortal::hUpdateForm(EGHttpRequest& req, EGHttpResponse& res, void*) {
   corium::WebPortal::beginPage(res, FPSTR(W_UPDATE));
+#if CORIUM_FW_UPDATE
+  if (!corium::BootGuard::safeMode()) corium::sendFwPage(res);
+#endif
   res.sendChunk(FPSTR(UPDATE_FORM_BODY));
   if (corium::BootGuard::safeMode()) {
 #ifdef CORIUM_OTA_SAME_ENV

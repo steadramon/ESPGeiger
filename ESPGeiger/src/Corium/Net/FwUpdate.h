@@ -48,6 +48,21 @@
 #ifndef FWU_DL_S
 #define FWU_DL_S 900   // whole image download
 #endif
+#ifndef FWU_FETCH_S
+#define FWU_FETCH_S 20   // quiet seconds in a check's fetch, whole fetch gets twice
+#endif
+#ifndef FWU_FIRST_MIN
+#define FWU_FIRST_MIN 30   // first check at this board's own minute in this span after boot
+#endif
+#ifndef FWU_POLL_MS
+#define FWU_POLL_MS 20   // fetch reply read from the loop this often
+#endif
+#ifndef FWU_STALL_MS
+#define FWU_STALL_MS 100   // a loop over this is a stall, one verify unit is up to 44 ms on the 8266
+#endif
+#ifndef FWU_RELEASE_URL
+#define FWU_RELEASE_URL "https://github.com/steadramon/ESPGeiger/releases/tag/v"   // then the version
+#endif
 #ifndef FWU_AUTO_DEFAULT
 #define FWU_AUTO_DEFAULT 0   // auto install pref
 #endif
@@ -81,6 +96,7 @@
 #ifndef FWU_PATH_ALPHA
 #define FWU_PATH_ALPHA "/m/a/"
 #endif
+static_assert(sizeof(FWU_PATH_STABLE) <= 8 && sizeof(FWU_PATH_PREVIEW) <= 8 && sizeof(FWU_PATH_ALPHA) <= 8, "a path fits FwUpdater's buffer");
 // The root's public key, 32 bytes. All zero until the real key is in: no certificate takes
 #ifndef FWU_ROOT_PUB
 #define FWU_ROOT_PUB \
