@@ -32,49 +32,65 @@ void Sha256Class::init(void) {
   bufferOffset = 0;
 }
 
+void Sha256Class::iv(uint32_t* st) {
+  memcpy_P(st,sha256InitState,32);   // little endian, as init
+}
+
 uint32_t Sha256Class::ror32(uint32_t number, uint8_t bits) {
   return ((number << (32-bits)) | (number >> bits));
 }
 
-void Sha256Class::hashBlock() {
+void Sha256Class::compress(uint32_t* st, uint32_t* w) {
   uint8_t i;
   uint32_t a,b,c,d,e,f,g,h,t1,t2;
 
-  a=state.w[0];
-  b=state.w[1];
-  c=state.w[2];
-  d=state.w[3];
-  e=state.w[4];
-  f=state.w[5];
-  g=state.w[6];
-  h=state.w[7];
+  a=st[0];
+  b=st[1];
+  c=st[2];
+  d=st[3];
+  e=st[4];
+  f=st[5];
+  g=st[6];
+  h=st[7];
 
   for (i=0; i<64; i++) {
     if (i>=16) {
-      t1 = buffer.w[i&15] + buffer.w[(i-7)&15];
-      t2 = buffer.w[(i-2)&15];
+      t1 = w[i&15] + w[(i-7)&15];
+      t2 = w[(i-2)&15];
       t1 += ror32(t2,17) ^ ror32(t2,19) ^ (t2>>10);
-      t2 = buffer.w[(i-15)&15];
+      t2 = w[(i-15)&15];
       t1 += ror32(t2,7) ^ ror32(t2,18) ^ (t2>>3);
-      buffer.w[i&15] = t1;
+      w[i&15] = t1;
     }
     t1 = h;
     t1 += ror32(e,6) ^ ror32(e,11) ^ ror32(e,25); // Sum1(e)
     t1 += g ^ (e & (g ^ f)); // Ch(e,f,g)
     t1 += pgm_read_dword(sha256K+i); // Ki
-    t1 += buffer.w[i&15]; // Wi
+    t1 += w[i&15]; // Wi
     t2 = ror32(a,2) ^ ror32(a,13) ^ ror32(a,22); // Sum0(a)
     t2 += ((b & c) | (a & (b | c))); // Maj(a,b,c)
     h=g; g=f; f=e; e=d+t1; d=c; c=b; b=a; a=t1+t2;
   }
-  state.w[0] += a;
-  state.w[1] += b;
-  state.w[2] += c;
-  state.w[3] += d;
-  state.w[4] += e;
-  state.w[5] += f;
-  state.w[6] += g;
-  state.w[7] += h;
+  st[0] += a;
+  st[1] += b;
+  st[2] += c;
+  st[3] += d;
+  st[4] += e;
+  st[5] += f;
+  st[6] += g;
+  st[7] += h;
+}
+
+void Sha256Class::hashBlock() {
+  compress(state.w, buffer.w);
+}
+
+void Sha256Class::block(uint32_t* st, const uint8_t* p) {
+  uint32_t w[16];
+  for (uint8_t i=0; i<16; i++) {
+    w[i] = ((uint32_t)p[4*i] << 24) | ((uint32_t)p[4*i+1] << 16) | ((uint32_t)p[4*i+2] << 8) | p[4*i+3];
+  }
+  compress(st, w);
 }
 
 void Sha256Class::addUncounted(uint8_t data) {

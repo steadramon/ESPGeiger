@@ -26,11 +26,15 @@ class Sha256Class : public Print
     uint8_t* resultHmac(void);
     virtual WRITE_RET_TYPE write(uint8_t);
     using Print::write;
+    // One compress of a 64 byte block (big endian bytes), st = the 8 hash words
+    static void block(uint32_t* st, const uint8_t* p);
+    static void iv(uint32_t* st);   // the start state, as words
   private:
     void pad();
     void addUncounted(uint8_t data);
     void hashBlock();
-    uint32_t ror32(uint32_t number, uint8_t bits);
+    static uint32_t ror32(uint32_t number, uint8_t bits);
+    static void compress(uint32_t* st, uint32_t* w);
     _buffer buffer;
     uint8_t bufferOffset;
     _state state;
