@@ -30,14 +30,19 @@ namespace Chip {
 
 static constexpr size_t PIECE = 256;   // a page, on the stack
 static uint32_t s_off;                 // save: the next sector of the image
+static bool s_good;                    // the last-good copy holds this image
 
 void begin(Boot& b) {
   b = Boot();
   s_off = 0;
+  s_good = false;
   struct ab_cfg c;
   uint32_t at, len, crc;
   if (ab_cfg_read(&c, &at) || ab_image(0, &len, &crc)) return;   // no config, no eboot-ab
   b.armed = c.trial != 0 && c.trial == crc;
+  // eboot's way back test. Without one its trial never ends: stop on the last boot
+  b.exhausted = b.armed && !c.boots && (!c.good_len || c.good_crc == c.trial);
+  s_good = c.good_crc == crc;
   if (c.rolled != AB_NONE) b.rolled = c.rolled;
 }
 
@@ -78,6 +83,11 @@ Save save() {
   bool have = ab_cfg_read(&c, &at) == 0;
   if (have && c.good_crc == crc) return SAVE_DONE;
   if (s_off < len) {
+    // a cut copy then reads as no way back to eboot
+    if (!s_off && have && c.good_len) {
+      c.good_len = c.good_crc = 0;
+      if (ab_cfg_write(&c, &at)) return SAVE_FAIL;
+    }
     if (copy_sector(s_off)) {
       s_off += AB_SECTOR;
       return SAVE_MORE;
@@ -95,6 +105,8 @@ Save save() {
   c.good_crc = crc;
   return ab_cfg_write(&c, &at) ? SAVE_FAIL : SAVE_DONE;
 }
+
+bool goodSaved() { return s_good; }
 
 PGM_P refuses(const uint8_t* head, size_t n, uint32_t size) {
   if (n >= 2 && head[0] == 0x1f && head[1] == 0x8b) return PSTR("gzip, send the .bin");

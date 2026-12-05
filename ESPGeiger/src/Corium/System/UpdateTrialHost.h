@@ -29,6 +29,7 @@ struct Fake {
   Boot boot;                // what begin() reports
   bool can_roll = false;    // rollBack() has a previous image
   bool confirm_fails = false;
+  bool good = true;         // goodSaved()
   Save save = SAVE_DONE;
   uint8_t saving = 0;       // else save() says MORE until this many calls
   uint32_t began = 0, confirms = 0, rollbacks = 0, acks = 0, saves = 0;

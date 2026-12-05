@@ -139,6 +139,8 @@ void rolledAck() {
 // The other slot is the last-good one, nothing to copy
 Save save() { return SAVE_DONE; }
 
+bool goodSaved() { return true; }
+
 PGM_P refuses(const uint8_t*, size_t, uint32_t) { return nullptr; }
 
 }

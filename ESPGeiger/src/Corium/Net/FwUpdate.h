@@ -260,7 +260,7 @@ enum How : uint8_t { HOW_CLICK, HOW_ANYWAY, HOW_AUTO, HOW_RECALL };   // ANYWAY 
 // Why not. The first ones are may()'s
 enum Refuse : uint8_t {
   REF_OK, REF_NOTHING, REF_SAFE, REF_CLOCK, REF_LATER, REF_FAILED, REF_UNKNOWN,
-  REF_BUSY, REF_CHECK, REF_TRIAL, REF_OTA,   // an install or a check runs, a trial, another update
+  REF_BUSY, REF_CHECK, REF_TRIAL, REF_COPY, REF_OTA,   // install or check runs, trial, last-good copy, other update
   REF_RECHECK, REF_CHANGED, REF_SAVE, REF_MEM, REF_NET, REF_DL, REF_LEN, REF_SHA, REF_WRITE
 };
 struct Target {

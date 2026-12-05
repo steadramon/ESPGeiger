@@ -39,6 +39,7 @@ bool confirm();        // the image is good, no more trials
 bool rollBack();       // the previous image boots next. false = there is none
 void rolledAck();      // told, forget it
 Save save();           // one step of keeping the image as the last-good one
+bool goodSaved();      // the last-good copy has this image already, or there is none to make
 PGM_P refuses(const uint8_t* head, size_t n, uint32_t size);
 
 }

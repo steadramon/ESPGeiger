@@ -46,6 +46,7 @@ Save save() {
   fake.saves++;
   return fake.saving ? (fake.saves >= fake.saving ? SAVE_DONE : SAVE_MORE) : fake.save;
 }
+bool goodSaved() { return fake.good; }
 PGM_P refuses(const uint8_t*, size_t, uint32_t) { return nullptr; }
 
 }

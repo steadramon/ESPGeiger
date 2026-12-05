@@ -87,12 +87,18 @@ uint32_t rolledFrom() { return s_rolled; }
 
 bool armed() { return s_armed; }
 
-// Before lived the last-good copy is not made yet, safe mode never lives
-bool busy() { return s_armed || s_step != IDLE || (!s_lived && !BootGuard::safeMode()); }
+// Before lived the last-good copy may not be made yet, safe mode never lives
+bool busy() { return s_armed || s_step != IDLE || (!s_lived && !BootGuard::safeMode() && !Chip::goodSaved()); }
 
 void onConfirmed(void (*fn)()) { s_confirmed = fn; }
 
+// Every way in asks here. A new image while the way back is written would leave none
 PGM_P refuses(const uint8_t* head, size_t n, uint32_t size) {
+#if CORIUM_TRIAL_HOLD_UPLOAD
+  if (busy() && !BootGuard::safeMode()) return PSTR("the new version is still on trial");
+#else
+  if (s_step != IDLE) return PSTR("saving the way back, try again in a minute");
+#endif
   return Chip::refuses(head, n, size);
 }
 

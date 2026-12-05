@@ -42,6 +42,9 @@
 #ifndef CORIUM_TRIAL_STEP_MS
 #define CORIUM_TRIAL_STEP_MS 250   // the last-good copy, a sector a step
 #endif
+#ifndef CORIUM_TRIAL_HOLD_UPLOAD
+#define CORIUM_TRIAL_HOLD_UPLOAD 0   // 1 = no upload all trial, safe mode excepted. 0 = only while the way back is written
+#endif
 
 namespace corium {
 namespace UpdateTrial {
@@ -55,7 +58,7 @@ void lived();
 uint32_t rolledFrom();
 // This boot is the trial of a new image, not confirmed yet
 bool armed();
-// A trial runs, or the last-good copy is not saved yet (before lived, or being saved): no new image now
+// trial running, or last-good copy not saved yet: no new image now
 bool busy();
 // Called when this image is confirmed, or lived with nothing on trial
 void onConfirmed(void (*fn)());

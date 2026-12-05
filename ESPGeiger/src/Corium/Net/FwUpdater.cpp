@@ -515,7 +515,7 @@ bool FwUpdater::progress(uint32_t* done, uint32_t* total) const {
 
 // A trial or another update has the flash
 Refuse FwUpdater::busy() const {
-  if (UpdateTrial::busy()) return REF_TRIAL;
+  if (UpdateTrial::busy()) return UpdateTrial::armed() ? REF_TRIAL : REF_COPY;
   return otaInProgress ? REF_OTA : REF_OK;
 }
 
@@ -684,7 +684,7 @@ void FwUpdater::autoStep() {
     _autoWin = id;
     _autoSha = sha4;
     (void)install(how, recall);
-  } else if (r == REF_LATER || r == REF_CLOCK || r == REF_TRIAL || r == REF_OTA) {
+  } else if (r == REF_LATER || r == REF_CLOCK || r == REF_TRIAL || r == REF_COPY || r == REF_OTA) {
     Registry::dueIn(this, FWU_AUTO_TICK_S * 1000UL);
   }
 }

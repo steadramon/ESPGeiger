@@ -502,7 +502,8 @@ corium::fwu::Refuse corium::fwu::may(const Manifest& m, Plan p, How how, const C
 static const char REF_WORDS[] PROGMEM =
     "ok\0nothing to install\0not offered in safe mode\0the clock isn't set\0not open for this board yet\0"
     "failed its trial here before\0no version number in this build\0an install is running\0a check is running\0"
-    "a trial or a save is running\0another update is running\0the check before it failed\0the manifest changed\0"
+    "the new version is still on trial\0the board is saving its fallback copy, try again in a few minutes\0"
+    "another update is running\0the check before it failed\0the manifest changed\0"
     "not saved\0no memory\0no answer\0too slow\0wrong length\0wrong checksum\0the writer refused it\0";
 
 PGM_P corium::fwu::refWord(Refuse r) {
