@@ -47,7 +47,16 @@ struct Rec {
   uint32_t fp;       // the image on trial, 0 = none
   uint32_t n;        // its boots so far
   uint32_t rolled;   // the image rolled back from, until told
+  uint32_t to;       // the image rolled back to
 };
+
+// The app desc has no fingerprint, so the start of the elf sha. Never 0
+static uint32_t img(const esp_partition_t* p) {
+  esp_app_desc_t d;
+  uint32_t id = 0;
+  if (esp_ota_get_partition_description(p, &d) == ESP_OK) memcpy(&id, d.app_elf_sha256, sizeof(id));
+  return id ? id : 1;
+}
 
 static Rec load() {
   Rec r;
@@ -77,15 +86,17 @@ void begin(Boot& b) {
   esp_ota_img_states_t st;
   bool pending = run && esp_ota_get_state_partition(run, &st) == ESP_OK && st == ESP_OTA_IMG_PENDING_VERIFY;
   uint32_t fp = DeviceInfo::fwFingerprint();
-  b.rolled = r.rolled;
   // an image just rolled back to has nothing on trial
-  if (pending && !r.rolled) {
+  bool back = pending && r.rolled && r.to == img(run);
+  if (pending && !back) {
+    r.rolled = 0;   // an old one, the image went back to never told
     r.fp = fp;
     r.n = 0;
   } else if (r.fp != fp) {
     r.fp = 0;
     r.n = 0;
   }
+  b.rolled = r.rolled;
   if (r.fp) {
     r.n++;
     b.armed = true;
@@ -109,11 +120,12 @@ bool rollBack() {
   esp_ota_img_states_t st;
   if (!prev) return false;
   esp_err_t e = esp_ota_get_state_partition(prev, &st);
-  if (e == ESP_OK ? st != ESP_OTA_IMG_VALID : e != ESP_ERR_NOT_FOUND) return false;
+  if (e == ESP_OK ? st != ESP_OTA_IMG_VALID && st != ESP_OTA_IMG_UNDEFINED : e != ESP_ERR_NOT_FOUND) return false;
   if (esp_ota_set_boot_partition(prev) != ESP_OK) return false;
   Rec r;
   memset(&r, 0, sizeof(r));
   r.rolled = DeviceInfo::fwFingerprint();
+  r.to = img(prev);
   (void)store(r);   // gone back anyway, just not told
   return true;
 }
