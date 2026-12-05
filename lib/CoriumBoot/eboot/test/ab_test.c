@@ -8,6 +8,9 @@
 #include "flash.h"
 
 #define FLASH_SIZE 0x400000
+#ifndef FAKE_PUYA
+#define FAKE_PUYA 0   // 1 = a PUYA chip: a write puts back the bytes it was sent, no AND
+#endif
 static uint8_t fl[FLASH_SIZE];
 static long budget = -1;   // writes/erases left before the cut, -1 = no cut
 static long ops;
@@ -28,7 +31,7 @@ int SPIWrite(uint32_t a, void* s, size_t n) {
   if (a + n > FLASH_SIZE || (a & 3) || (n & 3)) return 1;
   const uint8_t* p = s;
   size_t done = (budget == 1) ? n / 2 : n;   // a cut lands halfway
-  for (size_t i = 0; i < done; i++) fl[a + i] &= p[i];
+  for (size_t i = 0; i < done; i++) fl[a + i] = FAKE_PUYA ? p[i] : (fl[a + i] & p[i]);
   tick();
   return 0;
 }
@@ -61,15 +64,34 @@ static uint8_t img[3][0x90000];
 static uint32_t ilen[3] = {0x8F123, 0x8C456, 0x8A789};
 static uint32_t icrc[3];
 
-static void mk(int k) {
+// length and crc over the image without them or the flash mode (Updater sets it)
+static void seal(int k) {
   uint8_t* p = img[k];
-  for (uint32_t i = 0; i < ilen[k]; i++) p[i] = (uint8_t)(i * 7 + (i >> 9) + k * 101);
-  for (uint32_t i = 0; i < 0x1000; i++) p[i] = (uint8_t)(0xE9 ^ i);   // same eboot in all
+  uint8_t mode = p[2];
+  memset(p + AB_CRC_LEN, 0, 8);
+  p[2] = 0;
+  uint32_t c = ab_crc(0xffffffff, p, ilen[k]);
+  p[2] = mode;
+  memcpy(p + AB_CRC_LEN, &ilen[k], 4);
+  memcpy(p + AB_CRC_VAL, &c, 4);
+  icrc[k] = c;
+}
+
+// elf2bin's own: the flash mode byte counted
+static void seal_stock(int k) {
+  uint8_t* p = img[k];
   memset(p + AB_CRC_LEN, 0, 8);
   uint32_t c = ab_crc(0xffffffff, p, ilen[k]);
   memcpy(p + AB_CRC_LEN, &ilen[k], 4);
   memcpy(p + AB_CRC_VAL, &c, 4);
   icrc[k] = c;
+}
+
+static void mk(int k) {
+  uint8_t* p = img[k];
+  for (uint32_t i = 0; i < ilen[k]; i++) p[i] = (uint8_t)(i * 7 + (i >> 9) + k * 101);
+  for (uint32_t i = 0; i < 0x1000; i++) p[i] = (uint8_t)(0xE9 ^ i);   // same eboot in all
+  seal(k);
 }
 
 static void usb(int k) {   // esptool write at 0
@@ -268,14 +290,7 @@ static void test_sector0(void) {
   CHECK(running() == 1);
   CHECK(erased0 == 0);
   img[2][0x10] ^= 0xff;   // another eboot
-  {
-    uint8_t* p = img[2];
-    memset(p + AB_CRC_LEN, 0, 8);
-    uint32_t c = ab_crc(0xffffffff, p, ilen[2]);
-    memcpy(p + AB_CRC_LEN, &ilen[2], 4);
-    memcpy(p + AB_CRC_VAL, &c, 4);
-    icrc[2] = c;
-  }
+  seal(2);
   stage(2);
   boot();
   CHECK(running() == 2);
@@ -299,6 +314,243 @@ static void test_wdt(void) {
   wdt_off = wdt_on = 0;
   boot();
   CHECK(wdt_off == 0 && wdt_on == 0);
+}
+
+// Updater sets the flash mode of the staged image to the chip's: still the same image
+static void test_mode(void) {
+  settled();
+  stage(1);
+  fl[rtc[0] + 2] ^= 3;
+  boot();
+  CHECK(running() == 1);
+  uint32_t at;
+  struct ab_cfg c = cfg(&at);
+  CHECK(c.copied == 0);
+  CHECK(c.trial == icrc[1]);
+}
+
+// a bin from the stock build, the crc with the flash mode byte in it
+static void test_stock_crc(void) {
+  settled();
+  uint32_t masked = icrc[1];
+  seal_stock(1);
+  CHECK(icrc[1] != masked);   // the two crcs differ for this image
+  stage(1);
+  boot();
+  CHECK(running() == 1);
+  uint32_t at;
+  struct ab_cfg c = cfg(&at);
+  CHECK(c.copied == 0);
+  CHECK(c.trial == icrc[1]);
+  for (int i = 1; i < AB_TRIALS; i++) { boot(); CHECK(running() == 1); }
+  boot();
+  CHECK(running() == 0);   // and it is on trial like any other
+  mk(1);
+}
+
+// its mode byte rewritten on the way (the chip's mode is another): matches neither crc, not copied
+static void test_stock_mode(void) {
+  settled();
+  seal_stock(1);
+  uint32_t at;
+  struct ab_cfg before = cfg(&at);
+  stage(1);
+  fl[rtc[0] + 2] ^= 3;
+  boot();
+  CHECK(running() == 0);
+  struct ab_cfg c = cfg(&at);
+  CHECK(c.seq == before.seq && c.trial == 0);
+  mk(1);
+}
+
+static void test_stock_flip(void) {
+  settled();
+  seal_stock(1);
+  stage(1);
+  fl[rtc[0] + 0x8000] ^= 0x10;
+  boot();
+  CHECK(running() == 0);
+  mk(1);
+}
+
+// a staged image that does not start with 0xE9 (a gzip) is not copied, the old one boots on
+static void test_not_image(void) {
+  settled();
+  uint32_t at;
+  struct ab_cfg before = cfg(&at);
+  stage(1);
+  fl[rtc[0]] = 0x1f;
+  fl[rtc[0] + 1] = 0x8b;
+  boot();
+  CHECK(running() == 0);
+  struct ab_cfg c = cfg(&at);
+  CHECK(c.seq == before.seq && c.trial == 0 && c.copied == 0);
+  for (int i = 0; i < 10; i++) boot();
+  CHECK(running() == 0);
+  // no config yet: none is made for it
+  fresh();
+  stage(1);
+  fl[rtc[0]] = 0x1f;
+  boot();
+  CHECK(running() == 0);
+  c = cfg(&at);
+  CHECK(c.magic != AB_MAGIC);
+  // another first byte, and the image then sent properly is taken
+  stage(1);
+  fl[rtc[0]] = 0;
+  boot();
+  CHECK(running() == 0);
+  stage(1);
+  boot();
+  CHECK(running() == 1);
+}
+
+// staged image failing its own crc is not copied
+static void test_bad_crc(void) {
+  fresh();
+  boot();
+  stage(1);
+  fl[rtc[0] + 0x2000] ^= 1;
+  boot();
+  CHECK(running() == 0);
+  for (int i = 0; i < 10; i++) boot();
+  CHECK(running() == 0);
+  settled();
+  stage(1);
+  fl[rtc[0] + 0x2000] ^= 1;
+  boot();
+  CHECK(running() == 0);
+  uint32_t at;
+  CHECK(cfg(&at).trial == 0);
+}
+
+// an app copy longer than AB_MAX is not copied, last-good stays
+static void test_oversize(void) {
+  settled();
+  uint32_t g;
+  stage(1);
+  rtc[2] = AB_MAX + FLASH_SECTOR_SIZE;
+  boot();
+  CHECK(running() == 0);
+  CHECK(ab_image_crc(AB_GOOD, &g) == 0);
+  stage(1);
+  rtc[2] = 0x180000;
+  boot();
+  CHECK(running() == 0);
+  CHECK(ab_image_crc(AB_GOOD, &g) == 0);
+}
+
+// a copy that is not for the app (another destination) is not done, nothing makes one
+static void test_not_app(void) {
+  settled();
+  uint8_t was = fl[0x180000];
+  stage(1);
+  rtc[1] = 0x180000;
+  rtc[2] = 0x2000;
+  boot();
+  CHECK(fl[0x180000] == was);
+  CHECK(running() == 0);
+  stage(1);
+  rtc[1] = 0x1000;   // into the running image
+  boot();
+  CHECK(running() == 0);
+}
+
+// command shorter than the image's length: not copied
+static void test_short_cmd(void) {
+  fresh();
+  boot();
+  stage(1);
+  rtc[2] = ilen[1] - 0x1000;
+  boot();
+  CHECK(running() == 0);
+  for (int i = 0; i < 10; i++) boot();
+  CHECK(running() == 0);
+  settled();
+  stage(1);
+  rtc[2] = ilen[1] - 0x1000;
+  boot();
+  CHECK(running() == 0);
+}
+
+// boots is outside the config crc: flash faults never give more than AB_TRIALS trial boots
+static void test_boots_mask(void) {
+  settled();
+  stage(1);
+  boot();   // trial boot 1
+  uint32_t at;
+  cfg(&at);
+  memset(fl + at + offsetof(struct ab_cfg, boots), 0xff, 4);
+  int n = 0;
+  while (running() == 1 && n < 40) { boot(); n++; }
+  CHECK(running() == 0);
+  CHECK(n <= AB_TRIALS + 1);   // a fresh trial at most, then the rollback boot
+}
+
+// elf2bin's crc, from its own python
+static void test_crc(void) {
+  uint8_t b[40];
+  for (int i = 0; i < 40; i++) b[i] = (uint8_t)i;
+  CHECK(ab_crc(0xffffffff, (const uint8_t*)"123456789", 9) == 0x0376e6e7);
+  CHECK(ab_crc(0xffffffff, b, 40) == 0xab948752);
+}
+
+// a torn sector or one that is not ours is passed over for the other
+static void test_cfg_torn(void) {
+  fresh();
+  struct ab_cfg c;
+  memset(&c, 0, sizeof(c));
+  uint32_t at = AB_CFG + FLASH_SECTOR_SIZE;
+  c.good_len = 1;
+  ab_cfg_write(&c, &at);   // seq 1 at AB_CFG
+  c.good_len = 2;
+  ab_cfg_write(&c, &at);   // seq 2 at AB_CFG + 4k
+  fl[AB_CFG + FLASH_SECTOR_SIZE + 12] ^= 1;   // torn: the newest fails its crc
+  struct ab_cfg r = cfg(&at);
+  CHECK(r.good_len == 1 && at == AB_CFG);
+  fl[AB_CFG + FLASH_SECTOR_SIZE + 12] ^= 1;
+  r = cfg(&at);
+  CHECK(r.good_len == 2 && at == AB_CFG + FLASH_SECTOR_SIZE);
+  // not ours, crc fine
+  uint32_t bad = 0x12345678;
+  memcpy(&r, fl + AB_CFG + FLASH_SECTOR_SIZE, sizeof(r));
+  r.magic = bad;
+  r.crc = ab_crc(0xffffffff, (const uint8_t*)&r, offsetof(struct ab_cfg, crc));
+  memset(fl + AB_CFG + FLASH_SECTOR_SIZE, 0xff, FLASH_SECTOR_SIZE);
+  memcpy(fl + AB_CFG + FLASH_SECTOR_SIZE, &r, sizeof(r));
+  r = cfg(&at);
+  CHECK(r.good_len == 1 && at == AB_CFG);
+  // nothing at all
+  memset(fl + AB_CFG, 0xff, 2 * FLASH_SECTOR_SIZE);
+  CHECK(ab_cfg_read(&r, &at) != 0);
+}
+
+// the length at the limits
+static void test_image_bounds(void) {
+  fresh();
+  uint32_t len, crc;
+  uint32_t v[2] = {0, 0xabcd};
+  const uint32_t cases[] = {AB_CRC_VAL + 4, AB_CRC_VAL + 5, AB_MAX - 1, AB_MAX, AB_MAX + 1, 0, 0xFFFFFFFF};
+  const int ok[] = {0, 1, 1, 1, 0, 0, 0};
+  for (int i = 0; i < 7; i++) {
+    v[0] = cases[i];
+    memcpy(fl + AB_CRC_LEN, v, 8);
+    int r = ab_image(0, &len, &crc);
+    if ((r == 0) != ok[i]) { printf("FAIL image length %x: %d\n", cases[i], r); fails++; return; }
+    if (!r) CHECK(len == cases[i] && crc == 0xabcd);
+  }
+}
+
+// the copy at AB_GOOD is whole, but not the one the config names: not gone back to
+static void test_good_stale(void) {
+  settled();
+  stage(1);
+  boot();
+  confirm();
+  ab_copy(0, AB_GOOD, ilen[1]);   // image 1 saved over the last-good, the config not told
+  stage(2);
+  for (int i = 0; i < 3 * AB_TRIALS; i++) boot();
+  CHECK(running() == 2);
 }
 
 static void test_cut_update(void) {
@@ -353,6 +605,20 @@ int main(void) {
   test_same_image();
   test_sector0();
   test_wdt();
+  test_mode();
+  test_stock_crc();
+  test_stock_mode();
+  test_stock_flip();
+  test_not_image();
+  test_bad_crc();
+  test_oversize();
+  test_not_app();
+  test_short_cmd();
+  test_boots_mask();
+  test_crc();
+  test_cfg_torn();
+  test_image_bounds();
+  test_good_stale();
   test_cut_update();
   test_cut_rollback();
   printf("%s, %d failed\n", fails ? "FAIL" : "ok", fails);

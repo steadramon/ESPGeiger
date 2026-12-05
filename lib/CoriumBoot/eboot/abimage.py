@@ -28,7 +28,21 @@ def splice(eboot, src, out, tc=TC):
     boot = open(out, "rb").read()
     assert len(boot) == 4096 and boot[2:4] == raw[2:4], "header differs"
     open(out, "wb").write(boot + raw[4096:])
-    E.add_crc(out)
+    add_crc(out)
+
+
+def add_crc(path):
+    """elf2bin's length and crc, but over the image without the flash mode byte: Updater sets it"""
+    raw = bytearray(open(path, "rb").read())
+    mode = raw[2]
+    raw[2] = 0
+    E.store_word(raw, E.crcsize_offset, 0)
+    E.store_word(raw, E.crcval_offset, 0)
+    crc = E.crc8266(raw)
+    raw[2] = mode
+    E.store_word(raw, E.crcsize_offset, len(raw))
+    E.store_word(raw, E.crcval_offset, crc)
+    open(path, "wb").write(raw)
 
 
 def cfg_bytes(c):

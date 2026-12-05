@@ -1,9 +1,10 @@
-# ESP8266: every bin carries our eboot (A/B) in sector 0 in place of the core's.
+# ESP8266: every bin carries the A/B eboot in sector 0, in place of the core's.
 # Runs when the library is pulled in, for any env; other chips do nothing
 
 Import("env", "pio_lib_builder")
 import os
 import sys
+from SCons.Action import ListAction
 from SCons.Script import DefaultEnvironment
 
 proj = DefaultEnvironment()
@@ -26,7 +27,16 @@ def splice(target, source, env):
     out = os.path.join(proj.subst("$BUILD_DIR"), "eboot")
     elf = mkeboot.build(out, tc, os.path.join(fw, "tools", "sdk", "include"))
     abimage.splice(elf, bin_, bin_ + ".ab", tc)
+    with open(bin_ + ".ab", "rb") as f:
+        want = f.read(4096)
     os.replace(bin_ + ".ab", bin_)
+    with open(bin_, "rb") as f:
+        if f.read(4096) != want:
+            raise RuntimeError("%s: sector 0 is not the A/B eboot" % bin_)
 
 
-proj.AddPostAction(proj.subst("$BUILD_DIR/${PROGNAME}.bin"), proj.VerboseAction(splice, "Splicing eboot-ab into $TARGET"))
+# Part of the bin's own builder, not a post action on it: PlatformIO attaches a post action at once
+# when the file is already on disk, before the bin has a builder, and SCons drops it (an incremental
+# build then left the stock eboot in the bin, 12-02)
+builder = proj["BUILDERS"]["ElfToBin"]
+builder.action = ListAction([builder.action, proj.VerboseAction(splice, "Splicing eboot-ab into $TARGET")])

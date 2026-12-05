@@ -34,19 +34,22 @@ static int put(uint32_t at, size_t field, uint32_t v) {
   return ab_write(at + field, &v, sizeof(v));
 }
 
-// 0 = the image's own crc checks out
+// 0 = the image's own crc checks out: elf2bin's as it is, or with the flash mode byte zeroed
+// (Updater sets that one, so a stock bin whose mode it changed matches neither)
 int ab_image_crc(uint32_t addr, uint32_t* crc) {
   uint32_t len;
   if (ab_image(addr, &len, crc)) return 1;
   work();
-  uint32_t v = 0xffffffff;
+  uint32_t v = 0xffffffff, w = v;
   for (uint32_t off = 0; off < len; off += FLASH_SECTOR_SIZE) {
     uint32_t n = len - off < FLASH_SECTOR_SIZE ? len - off : FLASH_SECTOR_SIZE;
     if (SPIRead(addr + off, buf, (n + 3) & ~3)) return 1;
     if (off == APP_START_OFFSET) ets_memset(buf + (AB_CRC_LEN & 0xfff), 0, 8);
     v = ab_crc(v, buf, n);
+    if (off == 0) buf[2] = 0;
+    w = ab_crc(w, buf, n);
   }
-  return v != *crc;
+  return v != *crc && w != *crc;
 }
 
 int ab_copy(uint32_t src, uint32_t dst, uint32_t len) {
@@ -72,19 +75,27 @@ static void run_copy(struct ab_cfg* c, uint32_t at) {
   c->copied = 0;
 }
 
+// an esp8266 image starts with 0xE9, a gzip or anything else is not for us
+static int is_image(uint32_t addr) {
+  uint32_t w;
+  return !SPIRead(addr, &w, sizeof(w)) && (w & 0xff) == 0xE9;
+}
+
 static void boot(const uint32_t* cmd) {
   struct ab_cfg c;
   uint32_t at = AB_CFG + FLASH_SECTOR_SIZE;
   if (ab_cfg_read(&c, &at)) ets_memset(&c, 0, sizeof(c));
 
+  // only an app copy of a whole image that fits and checks out. main clears the command, old image boots
+  uint32_t len, t, v;
+  if (cmd && (cmd[1] || cmd[2] > AB_MAX || !is_image(cmd[0]) || ab_image(cmd[0], &len, &t) || len > cmd[2]
+              || ab_image_crc(cmd[0], &v))) cmd = NULL;
+
   if (cmd) {
-    if (cmd[1] != 0 || cmd[2] > AB_MAX || SPIRead(cmd[0] + AB_CRC_VAL, &c.trial, 4)) {
-      ab_copy(cmd[0], cmd[1], cmd[2]);   // not an app copy, as stock
-      return;
-    }
     c.src = cmd[0];
     c.dst = 0;
     c.len = cmd[2];
+    c.trial = t;
     c.copied = AB_NONE;
     c.boots = (1 << AB_TRIALS) - 1;
     c.rolled = AB_NONE;

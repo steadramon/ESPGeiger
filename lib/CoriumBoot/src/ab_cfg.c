@@ -34,6 +34,7 @@ int ab_cfg_read(struct ab_cfg* c, uint32_t* at) {
     *at = a;
     found = 1;
   }
+  if (found) c->boots &= (1u << AB_TRIALS) - 1;   // outside the crc, never more trials than AB_TRIALS
   return !found;
 }
 
