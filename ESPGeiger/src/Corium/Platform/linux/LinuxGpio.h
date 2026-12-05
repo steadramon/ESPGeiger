@@ -41,6 +41,9 @@ class LinuxGpio {
     // chip: "" = Pi's own (rp1, bcm, first), "4" or "gpiochip4", /dev path, label or part of one
     // buffer: kernel's event room per line
     [[nodiscard]] bool open(const char* chip, unsigned line, Edge edge, Bias bias, std::string* why, unsigned buffer = 1024);
+    // an output, low at first
+    [[nodiscard]] bool openOut(const char* chip, unsigned line, std::string* why);
+    bool set(bool high);   // false: the kernel refused
     void close();
     bool isOpen() const { return _fd >= 0; }
     int fd() const { return _fd; }
@@ -54,6 +57,7 @@ class LinuxGpio {
     static uint64_t nowNs();   // same clock as the events
 
   private:
+    bool request(const char* chip, unsigned line, uint64_t flags, unsigned buffer, std::string* why);
     int _fd = -1;
     uint32_t _lost = 0;
     uint32_t _seq = 0;

@@ -36,6 +36,7 @@ void GeigerTest::begin() {
   CPMAdjuster();
   s_next = (uint32_t)calcDelay();
   TestTimer::start(testInterrupt, s_next);
+  runTimer();
 }
 
 void GeigerTest::secondTicker() {
@@ -55,6 +56,7 @@ void GeigerTest::restartAfterOTA() { TestTimer::start(testInterrupt, s_next); }
 
 void GeigerTest::loop() {
   take();
+  runTimer();
   countTimerPulses();
   if (_retarget) {
     _retarget = false;

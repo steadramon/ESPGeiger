@@ -116,7 +116,7 @@ uint64_t line_flags(LinuxGpio::Edge edge, LinuxGpio::Bias bias) {
 }
 
 // the line's fd, or -1 and why
-int request_line(const ChipInfo& c, unsigned line, LinuxGpio::Edge edge, LinuxGpio::Bias bias, unsigned buffer, std::string* why) {
+int request_line(const ChipInfo& c, unsigned line, uint64_t flags, unsigned buffer, std::string* why) {
   const int cfd = ::open(c.path.c_str(), O_RDONLY | O_CLOEXEC);
   if (cfd < 0) {
     *why = std::string("can't open ") + c.path + ": " + strerror(errno);
@@ -127,7 +127,7 @@ int request_line(const ChipInfo& c, unsigned line, LinuxGpio::Edge edge, LinuxGp
   req.num_lines = 1;
   snprintf(req.consumer, sizeof(req.consumer), "espgeiger");
   req.event_buffer_size = buffer;
-  req.config.flags = line_flags(edge, bias);
+  req.config.flags = flags;
   const int rc = ioctl(cfd, GPIO_V2_GET_LINE_IOCTL, &req);
   const int err = errno;
   ::close(cfd);
@@ -141,6 +141,23 @@ int request_line(const ChipInfo& c, unsigned line, LinuxGpio::Edge edge, LinuxGp
 }  // namespace
 
 bool LinuxGpio::open(const char* chip, unsigned line, Edge edge, Bias bias, std::string* why, unsigned buffer) {
+  return request(chip, line, line_flags(edge, bias), buffer, why);
+}
+
+// starts low
+bool LinuxGpio::openOut(const char* chip, unsigned line, std::string* why) {
+  return request(chip, line, GPIO_V2_LINE_FLAG_OUTPUT, 0, why);
+}
+
+bool LinuxGpio::set(bool high) {
+  if (_fd < 0) return false;
+  gpio_v2_line_values v = {};
+  v.bits = high ? 1 : 0;
+  v.mask = 1;
+  return ioctl(_fd, GPIO_V2_LINE_SET_VALUES_IOCTL, &v) == 0;
+}
+
+bool LinuxGpio::request(const char* chip, unsigned line, uint64_t flags, unsigned buffer, std::string* why) {
   close();
   auto fail = [&](const std::string& m) {
     if (why) *why = m;
@@ -154,7 +171,7 @@ bool LinuxGpio::open(const char* chip, unsigned line, Edge edge, Bias bias, std:
   if (!use) return fail("no GPIO chip matches \"" + spec + "\"");
   if (line >= use->lines) return fail(use->name + " has " + std::to_string(use->lines) + " lines, no line " + std::to_string(line));
   std::string m;
-  _fd = request_line(*use, line, edge, bias, buffer, &m);
+  _fd = request_line(*use, line, flags, buffer, &m);
   if (_fd < 0) return fail(m);
   fcntl(_fd, F_SETFL, fcntl(_fd, F_GETFL) | O_NONBLOCK);
   _lost = 0;
@@ -195,6 +212,11 @@ bool LinuxGpio::open(const char*, unsigned, Edge, Bias, std::string* why, unsign
   if (why) *why = "GPIO needs Linux";
   return false;
 }
+bool LinuxGpio::openOut(const char*, unsigned, std::string* why) {
+  if (why) *why = "GPIO needs Linux";
+  return false;
+}
+bool LinuxGpio::set(bool) { return false; }
 void LinuxGpio::close() {}
 size_t LinuxGpio::read(Event*, size_t) { return 0; }
 

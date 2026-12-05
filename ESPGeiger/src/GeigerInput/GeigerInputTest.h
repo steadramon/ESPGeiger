@@ -74,6 +74,11 @@ class GeigerInputTest : public GeigerInput
         drainTimerPulses();
     }
     static void drainTimerPulses();
+#ifdef CORIUM_LINUX
+    void runTimer();   // the loop's turn of the timer, and when to be asked again
+#else
+    void runTimer() {}
+#endif
     int collect() override;
     static std::atomic<uint8_t> _tp_head;   // handler
     static std::atomic<uint8_t> _tp_tail;   // loop

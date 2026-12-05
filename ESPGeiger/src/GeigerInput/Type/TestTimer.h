@@ -26,6 +26,10 @@ namespace TestTimer {
   void start(uint32_t (*fn)(), uint32_t first);
   void stop();
   void restart(uint32_t first);
+#ifdef CORIUM_LINUX
+  // no interrupt on a host: the loop runs it, returns ms to the next
+  uint32_t run();
+#endif
 }
 
 #endif
