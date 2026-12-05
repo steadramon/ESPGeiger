@@ -40,6 +40,10 @@ struct HttpMeta {
   const HttpHeader* extra = nullptr;   // More headers
   uint8_t extraN = 0;
   uint16_t timeoutS = 30;         // Max quiet time, the whole request gets twice that
+#if EGHTTP_SINK
+  EGHttpClient::Sink sink = nullptr;   // the body goes here, take() keeps none
+  void* sinkArg = nullptr;
+#endif
 };
 
 // The reply posts the owner module, the client is freed once the reply is taken
@@ -60,6 +64,7 @@ class HttpDriver {
     // Once per request, code < 0 = client error
     bool take(int* code, uint8_t* body, size_t cap, size_t* got);
     uint32_t due() const { return _c ? _c->due() : 0; }   // when the client's next timeout is due
+    int status() const { return _c ? _c->status() : 0; }   // 0 = none came yet
     static void logError(const char* tag, int code);   // "tag: Error code - reason"
 
   private:

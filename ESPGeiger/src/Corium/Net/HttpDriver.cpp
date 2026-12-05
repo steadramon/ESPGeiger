@@ -49,6 +49,9 @@ corium::HttpDriver::Sent corium::HttpDriver::send(const corium::HttpMeta& m, con
   _c->setTimeoutS(m.timeoutS);
   _c->setDeadline(m.timeoutS * 2000UL);   // hard limit, so a trickling reply can't hold it open
   _c->setWake(wake, _owner);
+#if EGHTTP_SINK
+  if (m.sink) _c->setSink(m.sink, m.sinkArg);
+#endif
   bool sealed = body ? _c->send(body, len) : _c->send();
   return sealed ? SENT : NOT_SEALED;
 }
