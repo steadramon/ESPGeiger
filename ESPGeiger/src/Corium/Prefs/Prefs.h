@@ -193,6 +193,7 @@ extern const char K_IP[];
 extern const char K_LAT[];
 extern const char K_LON[];
 extern const char K_ORIGIN[];
+extern const char K_ROAM[];
 extern const char K_SCL[];
 extern const char K_SDA[];
 extern const char K_SERVER[];

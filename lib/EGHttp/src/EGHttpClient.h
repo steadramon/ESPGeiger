@@ -112,6 +112,7 @@ class EGHttpClient {
     int responseHTTPcode() const { return _err ? _err : _status; }
     int status() const { return _status; }   // 0 = none came
     int error() const { return _err; }       // 0 = fine, an error with a status means the body was cut
+    bool dnsFailed() const { return _dns; }  // NOT_CONNECTED because the name didn't resolve
     const __FlashStringHelper* responseHTTPStringF() const;
     static const __FlashStringHelper* reason(int code);   // flash text; unknown = class text, "" below 300
     static const __FlashStringHelper* urlWhy(const char* url);   // "" if open() would take it
@@ -181,6 +182,7 @@ class EGHttpClient {
     size_t _sent = 0;
     Buf _hdrs;                 // kept for redirects
     bool _bad = false;         // a header didn't fit
+    bool _dns = false;
     bool _bodyless = true;
 
     // reply

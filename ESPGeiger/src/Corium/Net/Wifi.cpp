@@ -18,6 +18,7 @@
 */
 #include "Wifi.h"
 #include "WifiLink.h"
+#include "WifiRoam.h"
 #include "WifiSetup.h"
 #include "SetupCode.h"
 #ifdef ESP8266
@@ -498,6 +499,7 @@ CORIUM_NODISCARD static bool save_creds(const char* ssid, const char* pass) {
   wifi_config_t c = {};
   if (esp_wifi_set_storage(WIFI_STORAGE_FLASH) != ESP_OK) return false;
   if (esp_wifi_get_config(WIFI_IF_STA, &c) != ESP_OK) return false;
+  c.sta.bssid_set = 0;   // never a pin
   // idf 5 keeps a set equal to the held config out of flash
   wifi_config_t none = {};
   if (esp_wifi_set_config(WIFI_IF_STA, &none) != ESP_OK) return false;
@@ -1099,6 +1101,7 @@ void WifiModule::loop(unsigned long now) {
   if (corium::Wifi::testing() && corium::Wifi::testStep(now)) corium::Registry::dueIn(this, TEST_STEP_MS);
   code_lost();
   if (corium::Wifi::look(now)) corium::Registry::emit(corium::Wifi::TOPIC_CHANGED);
+  corium::Wifi::roam(now);
 }
 
 #define WIFI_SLEEP_DEFAULT "1"
@@ -1122,6 +1125,7 @@ static const corium::Pref WIFI_PREF_ITEMS[] PROGMEM = {
   {K_MODE,     nullptr, nullptr, "0",                nullptr, 0, 2,  0, corium::P_UINT,   corium::P_HIDDEN | corium::P_LOCAL | corium::P_REBOOT},
   {K_AP_HIDE,  nullptr, nullptr, "0",                nullptr, 0, 0,  0, corium::P_BOOL,   corium::P_HIDDEN | corium::P_LOCAL | corium::P_REBOOT},
   {K_DOWN_MAX, nullptr, nullptr, WIFI_DOWN_MAX_DEFAULT, nullptr, 0, 1440, 0, corium::P_UINT, corium::P_HIDDEN | corium::P_LOCAL},
+  {corium::K_ROAM, nullptr, nullptr, "1",            nullptr, 0, 0,  0, corium::P_BOOL,   corium::P_HIDDEN | corium::P_LOCAL},
 #ifdef APP_OFFLINE_OK
   {corium::K_HS_HOLD, nullptr, nullptr, "10",        nullptr, 0, 1440, 0, corium::P_UINT, corium::P_HIDDEN | corium::P_LOCAL},
 #endif
@@ -1290,6 +1294,32 @@ void corium::Wifi::rxSleep(int8_t mode) {
 }
 
 void corium::Wifi::reconnect() { WiFi.reconnect(); }
+
+// The sdk's own config, RAM only: a restart forgets it
+bool corium::Wifi::pinBssid(const uint8_t* b, uint8_t ch) {
+#ifdef ESP8266
+  struct station_config c;
+  if (!wifi_station_get_config(&c)) return false;
+  c.bssid_set = b != nullptr;
+  if (b) memcpy(c.bssid, b, 6);
+  c.threshold.rssi = -127;   // get_config leaves threshold empty
+  c.threshold.authmode = c.password[0] ? AUTH_WPA_PSK : AUTH_OPEN;
+  ETS_UART_INTR_DISABLE();
+  bool ok = wifi_station_set_config_current(&c);
+  ETS_UART_INTR_ENABLE();
+  if (!ok || !WiFi.reconnect()) return false;
+  if (ch) wifi_set_channel(ch);   // sdk has no channel in its config
+  return true;
+#else
+  wifi_config_t c;
+  if (esp_wifi_get_config(WIFI_IF_STA, &c) != ESP_OK) return false;
+  c.sta.bssid_set = b != nullptr;
+  if (b) memcpy(c.sta.bssid, b, 6);
+  c.sta.channel = ch;
+  (void)esp_wifi_set_storage(WIFI_STORAGE_RAM);   // before the set, else it reaches NVS
+  return esp_wifi_set_config(WIFI_IF_STA, &c) == ESP_OK && WiFi.reconnect();
+#endif
+}
 
 void corium::Wifi::applyRuntimeNetPrefs() {
   apply_wifi_tx_power((uint8_t)corium::Prefs::getUInt  ("wifi", K_TX_POWER));

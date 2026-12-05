@@ -74,6 +74,7 @@ const char corium::K_IP[]           PROGMEM = "ip";
 const char corium::K_LAT[]          PROGMEM = "lat";
 const char corium::K_LON[]          PROGMEM = "lon";
 const char corium::K_ORIGIN[]       PROGMEM = "origin";
+const char corium::K_ROAM[]         PROGMEM = "roam";
 const char corium::K_SCL[]          PROGMEM = "scl";
 const char corium::K_SDA[]          PROGMEM = "sda";
 const char corium::K_SERVER[]       PROGMEM = "server";

@@ -343,6 +343,7 @@ Most take effect on the next restart. `wifi.sleep` applies at once; `wifi.down_m
 | `mode` | `wifi.mode` | Int 0-2 | `0` | all | `0` = join the saved network, `1` = no Wi-Fi at all, `2` = its own hotspot with the web UI (see [Serial](/output/serial#its-own-hotspot)). |
 | `ap_hide` | `wifi.ap_hide` | Boolean | `0` off | all | Hide the hotspot name in `wifi.mode` `2`. |
 | `down_max` | `wifi.down_max` | Int 0-1440 | `60` | all | Minutes the saved network can be gone before the device restarts to try again. It keeps retrying every 30 s meanwhile. `0` never restarts for an outage. |
+| `roam` | `wifi.roam` | Boolean | `1` on | all | Move to another access point of the same network when the one it is on keeps losing the device's sends (timeouts, judged after about 30 minutes; the loss shows as **Send loss** on the Info page). It never moves to one with weaker security (an open copy of the name). `0` stays on whichever the router gives. A restart forgets the move. |
 | `hs_hold` | `wifi.hs_hold` | Int 0-1440 | `10` | all | Minutes the setup hotspot stays up with no phone or laptop on it, after the saved network fails. Then the hotspot turns off and the device keeps counting offline. `0` keeps the hotspot up. |
 | `ap_code` | `wifi.ap_code` | String (32) | (empty) | OLED builds | The [setup code](/install/setup#setup-code) the setup hotspot is locked with. Made on the device, kept, never shown here, left out of an export. `reset wifi.ap_code` makes a new one at the next setup network. |
 

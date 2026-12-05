@@ -76,6 +76,7 @@ bool EGHttpClient::open(const char* method, const char* url) {
   _status = _err = 0;
   _pending = false;
   _bad = false;
+  _dns = false;
   _hops = 0;
   _sink = nullptr;
   _startMs = EGClock::now();
@@ -271,6 +272,7 @@ void EGHttpClient::dial() {
   EGTcpClient::State s = _tcp.state();
   if (s == EGTcpClient::CLOSED) {
     // lwIP gave up
+    _dns = _tcp.error() == EGTcpClient::E_DNS;
     end(_tcp.error() == EGTcpClient::E_ABRT ? HTTPCODE_TIMEOUT : HTTPCODE_NOT_CONNECTED);
   } else if (s == EGTcpClient::OPEN && _ready) {
     _heardMs = EGClock::now();

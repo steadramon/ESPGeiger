@@ -19,6 +19,7 @@
 #include "HttpDriver.h"
 #include "Corium/Logger/Logger.h"
 #include "Corium/Module/Registry.h"
+#include "Corium/Net/WifiRoam.h"
 #include "Corium/System/DeviceInfo.h"
 #include <EGHttpStrings.h>
 #include <new>
@@ -55,6 +56,8 @@ corium::HttpDriver::Sent corium::HttpDriver::send(const corium::HttpMeta& m, con
 bool corium::HttpDriver::take(int* code, uint8_t* body, size_t cap, size_t* got) {
   if (!_c || !_c->takeDone()) return false;
   *code = _c->responseHTTPcode();
+  // any answer = link up, timeout = down. Refused, no resolve, bad reply: says nothing
+  if (*code > 0 || *code == HTTPCODE_TIMEOUT) corium::Wifi::sendResult(*code > 0);
   *got = _c->responseRead(body, cap);
   delete _c;
   _c = nullptr;

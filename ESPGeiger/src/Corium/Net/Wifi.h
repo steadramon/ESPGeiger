@@ -52,6 +52,10 @@ namespace Wifi {
   extern bool backupGraceDone;
   void checkBackupState();  // Call once LittleFS is mounted
 
+  // sdk keeps one scan. Page marks its own, clears after reading, roam leaves a marked one
+  constexpr uint32_t SCAN_KEEP_MS = 60000;
+  inline corium::Stamp& pageScan() { static corium::Stamp s; return s; }
+
   constexpr uint8_t TOPIC_CHANGED = 0;   // up or down
 
   size_t formatIP(char* buf, size_t cap);   // cap >= 16
@@ -102,6 +106,7 @@ namespace Wifi {
   void rxSleep(int8_t mode);   // -1 = the wifi.sleep pref
   void applySleep();   // Re-applies it, the 8266 Update.begin turns it off
   void reconnect();
+  CORIUM_NODISCARD bool pinBssid(const uint8_t* bssid, uint8_t channel = 0);   // this AP only, RAM only. nullptr = any again
 
   int txPowerQdbm();
   const char* phyModeStr();

@@ -765,7 +765,7 @@ static void send_aps(EGHttpResponse& res, const EGPortal::ScanEntry* aps, size_t
 }
 
 void corium::WebPortal::hWifiScan(EGHttpRequest& req, EGHttpResponse& res, void*) {
-  static constexpr uint32_t KEEP_MS = 60000;
+  static constexpr uint32_t KEEP_MS = corium::Wifi::SCAN_KEEP_MS;
   static constexpr uint32_t FORCE_MS = 10000;   // refresh needs no auth and takes the radio off channel, so limit it
   static corium::Stamp s_scan;
   static const char SCANNING[] PROGMEM = "{\"state\":\"scanning\"}";
@@ -783,8 +783,10 @@ void corium::WebPortal::hWifiScan(EGHttpRequest& req, EGHttpResponse& res, void*
   bool retry = status <= 0 && !s_scan.fresh(now, FORCE_MS);   // nothing found or failed, retry 10 s apart
   bool rescan = force || retry || stale;
   if (rescan) {
-    if (status != WIFI_SCAN_RUNNING) corium::Wifi::scanDelete();
-    corium::Wifi::scanNetworks(true /*async*/, false /*show_hidden*/);
+    bool idle = status != WIFI_SCAN_RUNNING;   // else the sdk says no, whoever's it is
+    if (idle) corium::Wifi::scanDelete();
+    int started = corium::Wifi::scanNetworks(true /*async*/, false /*show_hidden*/);
+    if (idle && started == WIFI_SCAN_RUNNING) corium::Wifi::pageScan().mark(now);
     s_scan.mark(now);
   }
   // Scan just started, or it failed and tries again in 10 s
@@ -796,6 +798,7 @@ void corium::WebPortal::hWifiScan(EGHttpRequest& req, EGHttpResponse& res, void*
   EGPortal::ScanEntry aps[12];
   size_t count = EGPortal::processScan(aps, 12, status);
   corium::Wifi::scanDelete();   // aps has a copy, a reload scans again
+  corium::Wifi::pageScan().clear();
   send_aps(res, aps, count);
 }
 

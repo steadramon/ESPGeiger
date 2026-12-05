@@ -33,6 +33,7 @@
 #include "App/FeatureBits.h"
 #include "Corium/System/Clock.h"
 #include "Corium/Net/Wifi.h"
+#include "Corium/Net/WifiRoam.h"
 #include "Corium/System/TickProfile.h"
 #include "Corium/System/FastMillis.h"
 #include "Corium/System/Yield.h"
@@ -420,7 +421,10 @@ bool MQTT_Client::publishStatus()
 // Counts as ok once the broker acks it, not when it's queued
 void MQTT_Client::track(uint16_t pid)
 {
-  if (_ack_pid) noteResult(false);   // the last one never came back
+  if (_ack_pid) {
+    noteResult(false);   // the last one never came back
+    corium::Wifi::sendResult(false);
+  }
   _ack_pid = pid;
   if (pid) noteAttempt();
   else notePublish(false);
@@ -431,6 +435,7 @@ void MQTT_Client::onMqttAck(uint16_t id)
   if (!_ack_pid || id != _ack_pid) return;
   _ack_pid = 0;
   noteResult(true);
+  corium::Wifi::sendResult(true);
 }
 
 uint16_t MQTT_Client::publishSensor()

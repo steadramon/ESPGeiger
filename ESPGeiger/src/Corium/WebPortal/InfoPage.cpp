@@ -31,6 +31,7 @@
 #include "Corium/Measure/Measure.h"
 #include "Corium/Net/Wifi.h"
 #include "Corium/Net/WifiInfo.h"
+#include "Corium/Net/WifiRoam.h"
 #include "Corium/Util/StringUtil.h"
 #include "Corium/Util/Words.h"
 #include <EGEscape.h>
@@ -292,6 +293,8 @@ static void info_render_wifi(EGHttpResponse& res, const InfoNet& net) {
   if (corium::Wifi::isConnected()) {
     int pct = rssi_pct(corium::Wifi::rssi);
     INFO_ROW("Signal", PSTR("%d dBm (%d%%)%s"), (int)corium::Wifi::rssi, pct, info_bar(barhtml, pct, 100, false));
+    int lost = corium::Wifi::roamLoss();
+    if (lost >= 0) INFO_ROW("Send loss", PSTR("%d%%"), lost);
   }
 #endif
   INFO_ROW("IP",             W_FMT_S,     net.ip);
