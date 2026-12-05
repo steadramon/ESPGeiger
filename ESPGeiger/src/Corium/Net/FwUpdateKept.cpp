@@ -32,10 +32,13 @@ using namespace corium::fwu;
 
 const char KEPT_PATH[] PROGMEM = "/fwkeep";   // not a pref, not in an export
 const uint32_t KEPT_MAGIC1 = 0x314B5746;      // "FWK1", no alpha slot, read only
-const uint32_t KEPT_MAGIC = 0x324B5746;       // "FWK2"
+const uint32_t KEPT_MAGIC2 = 0x324B5746;      // "FWK2", no failed seq, read only
+const uint32_t KEPT_MAGIC = 0x334B5746;       // "FWK3"
 const uint8_t KEPT_LEN1 = 4 + 1 + 4 + 4 + PUB_LEN + 2 * HASH_LEN + 4;
 const uint8_t ALPHA_AT = KEPT_LEN1 - 4;       // FWK2 goes on from here: seq, kid, key
-const uint8_t KEPT_LEN = KEPT_LEN1 + 4 + 4 + PUB_LEN;
+const uint8_t KEPT_LEN2 = KEPT_LEN1 + 4 + 4 + PUB_LEN;
+const uint8_t FSEQ_AT = KEPT_LEN2 - 4;        // FWK3: the failed seq, then the crc
+const uint8_t KEPT_LEN = KEPT_LEN2 + 4;
 const uint8_t KEPT_FLAGS = Kept::HAS_KEY | Kept::HAS_TRIED | Kept::HAS_FAILED | Kept::HAS_AKEY;
 
 bool zero(const uint8_t* p, size_t n) {
@@ -55,6 +58,7 @@ void pack(const Kept& k, uint8_t* b) {
   wrLe32(b + ALPHA_AT, k.aseq);
   wrLe32(b + ALPHA_AT + 4, k.akid);
   memcpy(b + ALPHA_AT + 8, k.akpub, PUB_LEN);
+  wrLe32(b + FSEQ_AT, k.fseq);
   wrLe32(b + KEPT_LEN - 4, crc32Update(0, b, KEPT_LEN - 4));
 }
 
@@ -63,11 +67,19 @@ bool slot_ok(bool has, uint32_t kid, const uint8_t* kpub) {
   return has ? kid != 0 : kid == 0 && zero(kpub, PUB_LEN);
 }
 
-// One spelling each: a field that isn't there is zero. FWK1 is the same with the alpha slot empty
-bool unpack(const uint8_t* b, size_t n, Kept* k) {
-  bool v1 = n == KEPT_LEN1 && rdLe32(b) == KEPT_MAGIC1;
-  if (!v1 && !(n == KEPT_LEN && rdLe32(b) == KEPT_MAGIC)) return false;
-  if (rdLe32(b + n - 4) != crc32Update(0, b, n - 4)) return false;
+// The format of a record of n bytes, 0 if it is none or its crc is off
+uint8_t format(const uint8_t* b, size_t n) {
+  uint8_t v = 0;
+  if (n == KEPT_LEN1 && rdLe32(b) == KEPT_MAGIC1) v = 1;
+  else if (n == KEPT_LEN2 && rdLe32(b) == KEPT_MAGIC2) v = 2;
+  else if (n == KEPT_LEN && rdLe32(b) == KEPT_MAGIC) v = 3;
+  if (v && rdLe32(b + n - 4) != crc32Update(0, b, n - 4)) return 0;
+  return v;
+}
+
+// missing field = zero, FWK1 = alpha slot empty
+// before FWK3 a failed one has the highest seq kept, stays till a manifest is past it
+void fields(const uint8_t* b, uint8_t v, Kept* k) {
   memset(k, 0, sizeof(*k));
   k->has = b[4];
   k->seq = rdLe32(b + 5);
@@ -75,17 +87,30 @@ bool unpack(const uint8_t* b, size_t n, Kept* k) {
   memcpy(k->kpub, b + 13, PUB_LEN);
   memcpy(k->tried, b + 13 + PUB_LEN, HASH_LEN);
   memcpy(k->failed, b + 13 + PUB_LEN + HASH_LEN, HASH_LEN);
-  if (!v1) {
+  if (v > 1) {
     k->aseq = rdLe32(b + ALPHA_AT);
     k->akid = rdLe32(b + ALPHA_AT + 4);
     memcpy(k->akpub, b + ALPHA_AT + 8, PUB_LEN);
   }
+  if (v > 2) k->fseq = rdLe32(b + FSEQ_AT);
+  else if (k->has & Kept::HAS_FAILED) k->fseq = k->seq > k->aseq ? k->seq : k->aseq;
+}
+
+// One spelling each
+bool sane(const Kept* k) {
   if (k->has & ~KEPT_FLAGS) return false;   // FWK1 with an alpha flag has no serial for it, slot_ok says no
   if (!slot_ok(k->has & Kept::HAS_KEY, k->kid, k->kpub)) return false;
   if (!slot_ok(k->has & Kept::HAS_AKEY, k->akid, k->akpub)) return false;
   if (!(k->has & Kept::HAS_TRIED) && !zero(k->tried, HASH_LEN)) return false;
-  if (!(k->has & Kept::HAS_FAILED) && !zero(k->failed, HASH_LEN)) return false;
+  if (!(k->has & Kept::HAS_FAILED) && (!zero(k->failed, HASH_LEN) || k->fseq)) return false;
   return true;
+}
+
+bool unpack(const uint8_t* b, size_t n, Kept* k) {
+  uint8_t v = format(b, n);
+  if (!v) return false;
+  fields(b, v, k);
+  return sane(k);
 }
 
 }  // namespace

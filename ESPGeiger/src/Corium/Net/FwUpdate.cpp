@@ -404,7 +404,9 @@ corium::fwu::Err corium::fwu::accept(const Manifest& m, const Kept& k, uint32_t 
 
 bool corium::fwu::keepSeq(Kept& k, const Manifest& m) {
   uint32_t& seq = m.chan == CH_ALPHA ? k.aseq : k.seq;
-  if (m.seq <= seq) return false;
+  bool forgot = (k.has & Kept::HAS_FAILED) && m.seq > k.fseq;
+  if (forgot) clearFailed(k);
+  if (m.seq <= seq) return forgot;
   seq = m.seq;
   return true;
 }
@@ -460,6 +462,75 @@ bool corium::fwu::slotOpen(const Manifest& m, uint32_t now) {
   return (uint64_t)now >= (uint64_t)m.pub + slot(m);
 }
 
+corium::fwu::Plan corium::fwu::planFor(const Manifest& m, const char* own) {
+  Cmp c = cmpOwn(m.ver, own);
+  if (m.state == LIVE) return c == NEWER || c == UNKNOWN ? PLAN_NEW : PLAN_NONE;
+  if (!m.hasPrev || c != SAME) return PLAN_NONE;
+  return m.state == PULL ? PLAN_PULL : m.state == RECALL ? PLAN_RECALL : PLAN_NONE;
+}
+
+corium::fwu::Target corium::fwu::target(const Manifest& m, Plan p) {
+  bool back = p == PLAN_PULL || p == PLAN_RECALL;
+  return {back ? m.prevSha : m.sha, back ? m.prevSize : m.size};
+}
+
+static corium::fwu::Refuse may_new(const corium::fwu::Manifest& m, corium::fwu::How how, const corium::fwu::Ctx& c) {
+  using namespace corium::fwu;
+  if (c.safe) return REF_SAFE;
+  if (how == HOW_RECALL) return REF_NOTHING;
+  if (how != HOW_ANYWAY) {
+    if (!c.now) return REF_CLOCK;
+    if (!slotOpen(m, c.now)) return REF_LATER;
+  }
+  if (how != HOW_AUTO) return REF_OK;
+  if (!c.known) return REF_UNKNOWN;
+  return c.failed ? REF_FAILED : REF_OK;
+}
+
+static corium::fwu::Refuse may_back(corium::fwu::Plan p, corium::fwu::How how, const corium::fwu::Ctx& c) {
+  using namespace corium::fwu;
+  if (how == HOW_AUTO || (how == HOW_RECALL && p != PLAN_RECALL)) return REF_NOTHING;
+  return how == HOW_RECALL && c.failed ? REF_FAILED : REF_OK;
+}
+
+corium::fwu::Refuse corium::fwu::may(const Manifest& m, Plan p, How how, const Ctx& c) {
+  if (p == PLAN_NONE) return REF_NOTHING;
+  return p == PLAN_NEW ? may_new(m, how, c) : may_back(p, how, c);
+}
+
+// in the order of Refuse
+static const char REF_WORDS[] PROGMEM =
+    "ok\0nothing to install\0not offered in safe mode\0the clock isn't set\0not open for this board yet\0"
+    "failed its trial here before\0no version number in this build\0an install is running\0a check is running\0"
+    "a trial or a save is running\0another update is running\0the check before it failed\0the manifest changed\0"
+    "not saved\0no memory\0no answer\0too slow\0wrong length\0wrong checksum\0the writer refused it\0";
+
+PGM_P corium::fwu::refWord(Refuse r) {
+  return nth(REF_WORDS, r);
+}
+
+uint32_t corium::fwu::winSpan(uint8_t start, uint8_t end) {
+  return ((end + 24u - start) % 24u) * 60u;
+}
+
+static uint32_t min_of_day(uint32_t local) {
+  return (local / 60u) % 1440u;
+}
+
+uint32_t corium::fwu::winId(uint32_t local, uint8_t start) {
+  return local / 86400u - (min_of_day(local) < start * 60u ? 1u : 0u);
+}
+
+uint32_t corium::fwu::winWait(uint32_t local, uint8_t start, uint8_t end, uint32_t at, bool done) {
+  uint32_t span = winSpan(start, end);
+  if (!span) return WIN_NEVER;
+  uint32_t off = (min_of_day(local) + 1440u - start * 60u) % 1440u;   // minutes into the window, or past it
+  bool in = off < span;
+  if (in && off >= at && !done) return 0;
+  uint32_t min = in && off < at && !done ? at - off : 1440u - off + at;
+  return min * 60u - local % 60u;
+}
+
 void corium::fwu::setTried(Kept& k, const uint8_t* sha) {
   memcpy(k.tried, sha, HASH_LEN);
   k.has |= Kept::HAS_TRIED;
@@ -470,9 +541,16 @@ void corium::fwu::clearTried(Kept& k) {
   k.has &= ~Kept::HAS_TRIED;
 }
 
+void corium::fwu::clearFailed(Kept& k) {
+  memset(k.failed, 0, HASH_LEN);
+  k.fseq = 0;
+  k.has &= ~Kept::HAS_FAILED;
+}
+
 bool corium::fwu::failTried(Kept& k) {
   if (!(k.has & Kept::HAS_TRIED)) return false;
   memcpy(k.failed, k.tried, HASH_LEN);
+  k.fseq = k.seq > k.aseq ? k.seq : k.aseq;   // the manifest it came with
   k.has |= Kept::HAS_FAILED;
   clearTried(k);
   return true;

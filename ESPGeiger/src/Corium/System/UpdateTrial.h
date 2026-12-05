@@ -53,12 +53,21 @@ void begin();
 void lived();
 // The image the last trial rolled back from, 0 = none
 uint32_t rolledFrom();
+// This boot is the trial of a new image, not confirmed yet
+bool armed();
+// A trial runs, or the last-good copy is not saved yet (before lived, or being saved): no new image now
+bool busy();
+// Called when this image is confirmed, or lived with nothing on trial
+void onConfirmed(void (*fn)());
 // nullptr = this update can be taken. head is the first bytes of the image, n may be 0
 PGM_P refuses(const uint8_t* head, size_t n, uint32_t size);
 #else
 inline void begin() {}
 inline void lived() {}
 inline uint32_t rolledFrom() { return 0; }
+inline bool armed() { return false; }
+inline bool busy() { return false; }
+inline void onConfirmed(void (*)()) {}
 inline PGM_P refuses(const uint8_t*, size_t, uint32_t) { return nullptr; }
 #endif
 

@@ -34,11 +34,17 @@ static constexpr uint8_t CONFIRM_TRIES = 3;
 
 static Chip::Boot s_boot;
 static bool s_armed;       // on trial, not confirmed
+static bool s_lived;       // lived has run
 static bool s_stuck;       // out of trials with no previous image
 static uint32_t s_rolled;
 static uint32_t s_deadline;
 static Step s_step;
 static uint8_t s_tries;
+static void (*s_confirmed)();
+
+static void confirmed() {
+  if (s_confirmed) s_confirmed();
+}
 
 class Trial : public Module {
   public:
@@ -53,6 +59,7 @@ CORIUM_REGISTER_MODULE(trial)
 
 void begin() {
   s_stuck = false;
+  s_lived = false;
   s_step = IDLE;
   s_tries = 0;
   Chip::begin(s_boot);
@@ -70,11 +77,20 @@ void begin() {
 
 void lived() {
   if (BootGuard::safeMode()) return;
+  s_lived = true;
+  if (!s_armed) confirmed();
   s_step = s_armed ? CONFIRM : SAVE;
   Registry::post(&trial);
 }
 
 uint32_t rolledFrom() { return s_rolled; }
+
+bool armed() { return s_armed; }
+
+// Before lived the last-good copy is not made yet, safe mode never lives
+bool busy() { return s_armed || s_step != IDLE || (!s_lived && !BootGuard::safeMode()); }
+
+void onConfirmed(void (*fn)()) { s_confirmed = fn; }
 
 PGM_P refuses(const uint8_t* head, size_t n, uint32_t size) {
   return Chip::refuses(head, n, size);
@@ -102,6 +118,7 @@ void Trial::loop(unsigned long now) {
     if (Chip::confirm()) {
       s_armed = false;
       s_step = SAVE;
+      confirmed();
     } else if (++s_tries >= CONFIRM_TRIES) {
       Log::console(PSTR("Update: confirm failed"));
       s_armed = false;

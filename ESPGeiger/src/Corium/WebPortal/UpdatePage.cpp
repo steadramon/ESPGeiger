@@ -27,6 +27,7 @@
 #include "Corium/System/UpdateTrial.h"
 #include "Corium/Logger/Logger.h"
 #include "Corium/WebPortal/FwPage.h"
+#include "Corium/WebPortal/UpdateWriter.h"
 
 #ifndef ESP8266
   #include <Update.h>
@@ -121,7 +122,7 @@ static const char UPDATE_SAFE_ANY[] PROGMEM = "<p><label><input type=checkbox id
 void corium::WebPortal::hUpdateForm(EGHttpRequest& req, EGHttpResponse& res, void*) {
   corium::WebPortal::beginPage(res, FPSTR(W_UPDATE));
 #if CORIUM_FW_UPDATE
-  if (!corium::BootGuard::safeMode()) corium::sendFwPage(res);
+  corium::sendFwPage(res);
 #endif
   res.sendChunk(FPSTR(UPDATE_FORM_BODY));
   if (corium::BootGuard::safeMode()) {
@@ -399,9 +400,14 @@ static void ota_abort() {
                        (unsigned)s_ota.delivered, (unsigned)s_ota.expected);
 }
 
+// Another update owns the writer: this upload is turned away and never touches it
+static PGM_P s_deny = nullptr;
+
 bool corium::WebPortal::hUpdateBody(EGHttpRequest& req, EGHttpServer::BodyEvent ev,
                              const char* chunk, size_t len, void*) {
   // Runs on the main loop, so flash writes are fine here
+  if (ev == EGHttpServer::BODY_BEGIN) s_deny = corium::otaInProgress ? PSTR("another update is running") : nullptr;
+  if (s_deny) return false;
   switch (ev) {
     case EGHttpServer::BODY_BEGIN:
 #ifdef CORIUM_OTA_SAME_ENV
@@ -418,6 +424,10 @@ bool corium::WebPortal::hUpdateBody(EGHttpRequest& req, EGHttpServer::BodyEvent 
 }
 
 void corium::WebPortal::hUpdateDone(EGHttpRequest& req, EGHttpResponse& res, void*) {
+  if (s_deny) {
+    res.send(500, FPSTR(HTTP_CT_PLAIN), FPSTR(s_deny));
+    return;
+  }
   if (s_ota.write_error || Update.hasError()) {
     char msg[96];
     snprintf_P(msg, sizeof(msg),
@@ -441,3 +451,32 @@ void corium::WebPortal::hUpdateProgress(EGHttpRequest& req, EGHttpResponse& res,
   res.addHeader(FPSTR(HTTP_H_CACHE), F("no-store"));
   res.send(200, FPSTR(HTTP_CT_JSON), buf);
 }
+
+#if CORIUM_FW_UPDATE
+// A download through the same writer, one chunk at a time
+PGM_P corium::UpdateWriter::begin(size_t size) {
+  if (corium::otaInProgress) return PSTR("another update is running");   // the upload's state is not touched
+  s_ota.any = false;
+  ota_begin(size);
+  return s_ota.write_error ? s_ota.why : nullptr;
+}
+
+bool corium::UpdateWriter::put(const uint8_t* p, size_t n) {
+  ota_data((const char*)p, n);
+  return !s_ota.write_error;
+}
+
+bool corium::UpdateWriter::done() {
+  ota_end();
+  if (!s_ota.write_error) return true;
+  ota_failed();
+  return false;
+}
+
+void corium::UpdateWriter::drop() {
+  ota_abort();
+  ota_failed();
+}
+
+PGM_P corium::UpdateWriter::why() { return s_ota.why; }
+#endif

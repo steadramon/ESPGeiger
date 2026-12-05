@@ -28,10 +28,15 @@
 #include "Corium/Module/Registry.h"
 #include "Corium/Prefs/Prefs.h"
 #include "Corium/System/Clock.h"
+#include "Corium/System/BootGuard.h"
 #include "Corium/System/DeviceInfo.h"
+#include "Corium/System/Lifecycle.h"
 #include "Corium/System/Spread.h"
+#include "Corium/System/UpdateTrial.h"
 #include "Corium/System/Uptime.h"
+#include "Corium/Util/Sha256.h"
 #include "Corium/Util/SlhVerify.h"
+#include "Corium/WebPortal/UpdateWriter.h"
 
 corium::FwUpdater fwupdater;
 CORIUM_REGISTER_MODULE(fwupdater)
@@ -69,25 +74,28 @@ const PrefGroup* FwUpdater::prefsGroup() { return &FW_PREF_GROUP; }
 
 static const char OWN_VER[] PROGMEM = RELEASE_VERSION;
 static const char ENV_NAME[] PROGMEM = BUILD_ENV;
+static const char BIN_PATH[] PROGMEM = FWU_PATH_BIN;
 
 // What a fetch is for. The sink and the handlers read it
 enum Step : uint8_t { S_MAN, S_KEY, S_KSIG, S_SIG };
 
 // One check, it lives from the first fetch to the verdict
-struct FwUpdater::Job {
-  Kept kept;
-  Manifest man;
-  Cert cert;
-  SlhVerify slh;
+struct FwUpdater::Job {   // small fields first, byte load reach 255
   HttpDriver* drv;
   Chan chan;
   uint8_t step;
   bool over;      // a reply came past its buffer
   bool moved;     // the sink took bytes since the last look
+  How how;        // an install's, and its image as it was asked for
+  uint8_t tsha[HASH_LEN];
   uint32_t kid;   // of the manifest
   uint16_t n;     // manifest bytes
   uint16_t cn;    // certificate bytes
   char env[sizeof(BUILD_ENV)];
+  Kept kept;
+  Manifest man;
+  Cert cert;
+  SlhVerify slh;
   char text[FWU_MANIFEST_MAX];
   char key[FWU_CERT_MAX];
 };
@@ -111,6 +119,54 @@ static int sink(void* arg, const uint8_t* b, size_t n) {
   size_t took = j->slh.feed(b, n);
   if (took) j->moved = true;
   return (int)took;
+}
+
+// One download, it lives from the first request to the verdict
+struct FwUpdater::Dl {   // new Dl() starts every member at zero
+  HttpDriver* drv;
+  PGM_P wwhy;       // the writer's reason
+  uint32_t size;
+  uint32_t got;
+  uint16_t pass;    // bytes this loop pass may still take
+  uint8_t want[HASH_LEN];
+  Refuse why;       // the sink's reason to stop, REF_OK = none
+  bool begun;       // the writer is open
+  Sha256Class sha;
+};
+
+static_assert(REF_OK == 0, "Dl starts at zero, Dl::why = REF_OK");
+
+// The status and the length are in by now: the writer opens on the first byte
+static bool dl_open(FwUpdater::Dl* d) {
+  int32_t len = d->drv->length();
+  if (len < 0 || (uint32_t)len != d->size) {
+    d->why = REF_LEN;
+    return false;
+  }
+  d->wwhy = UpdateWriter::begin(d->size);
+  if (d->wwhy) {
+    d->why = REF_WRITE;
+    return false;
+  }
+  d->begun = true;
+  return true;
+}
+
+// The image goes through the sha and the writer, a pass takes FWU_PASS_B of it
+static int dl_sink(void* arg, const uint8_t* b, size_t n) {
+  FwUpdater::Dl* d = (FwUpdater::Dl*)arg;
+  if (d->drv->status() != 200) return (int)n;
+  if (!d->begun && !dl_open(d)) return -1;
+  if (n > d->pass) n = d->pass;
+  d->sha.write(b, n);
+  if (!UpdateWriter::put(b, n)) {
+    d->wwhy = UpdateWriter::why();
+    d->why = REF_WRITE;
+    return -1;
+  }
+  d->got += n;
+  d->pass -= n;
+  return (int)n;
 }
 
 PGM_P corium::failWord(uint8_t f) {
@@ -139,33 +195,77 @@ static Chan pick() {
 
 void FwUpdater::onPrefsLoaded() {
   Chan c = pick();
-  if (c == _chan) return;
-  _chan = c;
-  _has = false;   // that was another channel's
-  _result = NEVER;
+  if (c != _chan) {
+    _chan = c;
+    _has = false;   // that was another channel's
+    _result = NEVER;
+  }
+  if (_began) Registry::post(this);   // the auto install looks again
+}
+
+// trial image lived, nothing more to tell. Not while an install runs
+static void tried_clear() {
+  if (fwupdater.installing() || fwupdater.sent()) return;
+  Kept k;
+  if (keptLoad(&k) != LOAD_OK) return;
+  clearTried(k);
+  if (!keptSave(k)) Log::console(PSTR("fw: tried not cleared"));
+}
+
+// The image is right and goes in next: it is on trial from here
+static bool tried_set(const uint8_t* sha) {
+  Kept k;
+  (void)keptLoad(&k);
+  setTried(k, sha);
+  return keptSave(k);
+}
+
+// An install that is kept and not on trial now failed, whatever undid it
+static void tried_failed() {
+  Kept k;
+  if (keptLoad(&k) != LOAD_OK || !failTried(k)) return;
+  Log::console(PSTR("fw: the install was rolled back"));
+  if (!keptSave(k)) Log::console(PSTR("fw: failed not saved"));
 }
 
 void FwUpdater::begin() {
   if (_began) return;
   _began = true;
-  uint32_t now = fastMillis();
+  UpdateTrial::onConfirmed(tried_clear);
+  if (!UpdateTrial::armed()) tried_failed();
+  _first = fastMillis() + spread(PSTR("fw"), (BootGuard::safeMode() ? FWU_FIRST_SAFE_MIN : FWU_FIRST_MIN) * 60) * 1000UL;
   Registry::every(this, FWU_CHECK_H * 3600000UL);
-  Registry::dueAt(this, now + spread(PSTR("fw"), FWU_FIRST_MIN * 60) * 1000UL);
+  Registry::dueAt(this, _first);
 }
 
 void FwUpdater::checkNow() {
-  if (_job) return;
+  if (_job || _dl) return;
   _want = true;
   Registry::post(this);
 }
 
-// The registry runs this on its period, on a post and while a fetch runs. Only the first two start a check
+// runs on period, post, while a fetch runs, when auto is due
+// Only the first two start a check
 void FwUpdater::loop(unsigned long now) {
+  if (_dl) {
+    load();
+    return;
+  }
   if (_job) {
     step();
     return;
   }
-  if (_want || !_ran || (uint32_t)(now - _lastMs) >= FWU_CHECK_H * 3600000UL) start(now);
+  if (otaInProgress) return;   // somebody else's update
+  if (_want) {
+    start(now);
+  } else if (!_ran) {
+    if (reached(now, _first)) start(now);
+    else Registry::dueAt(this, _first);   // a post came before the board's minute
+  } else if ((uint32_t)(now - _lastMs) >= FWU_CHECK_H * 3600000UL) {
+    start(now);
+  } else {
+    autoStep();
+  }
 }
 
 // The update host if one is set, else the public one. Alpha never uses the public one
@@ -175,11 +275,16 @@ const char* FwUpdater::host() {
   return _chan == CH_ALPHA ? nullptr : FWU_HOST;
 }
 
-void FwUpdater::done(Result r) {
+void FwUpdater::dropJob() {
   delete _job;
   _job = nullptr;
+}
+
+void FwUpdater::done(Result r) {
+  dropJob();
   _result = r;
   if (r == NO_MANIFEST || r == OLDER) _has = false;
+  if (_inst) endInst(REF_RECHECK);
 }
 
 void FwUpdater::fail(Fail f, PGM_P detail) {
@@ -209,31 +314,42 @@ void FwUpdater::start(unsigned long now) {
   (void)get(S_MAN, _job->env, false);
 }
 
-// one fetch of <path><name>, .sig after it for a signature. false = failed, job gone
-bool FwUpdater::get(uint8_t which, const char* name, bool sig) {
-  char path[8];
-  char url[7 + CORIUM_HOST_MAX + 6 + sizeof(path) + sizeof(BUILD_ENV) + 4];
-  bool key = which == S_KEY || which == S_KSIG;
-  pgm(path, sizeof(path), chanPath(key && _job->chan == CH_PREVIEW ? CH_STABLE : _job->chan));   // preview has the server's key too
-  int n = snprintf_P(url, sizeof(url), PSTR("http://%s%s%s%s"), host(), path, name, sig ? ".sig" : "");
+// A GET of http://<host><path><name><ext>, m has the sink and the times
+HttpDriver::Sent FwUpdater::open(PGM_P path, const char* name, const char* ext, HttpMeta& m, PGM_P* why) {
+  char p[8];
+  char url[7 + CORIUM_HOST_MAX + 6 + sizeof(p) + 2 * HASH_LEN + 5];
+  static_assert(sizeof(BUILD_ENV) <= 2 * HASH_LEN + 1, "a manifest name fits the url");
+  pgm(p, sizeof(p), path);
+  *why = nullptr;
+  int n = snprintf_P(url, sizeof(url), PSTR("http://%s%s%s%s"), host(), p, name, ext);
   if (n < 0 || (size_t)n >= sizeof(url)) {
-    fail(F_NET, PSTR("URL too long"));
-    return false;
+    *why = PSTR("URL too long");
+    return HttpDriver::BAD_URL;
   }
-  HttpMeta m;
   m.method = "GET";
   m.url = url;
+  HttpDriver::Sent s = request.send(m, nullptr, 0);
+  if (s == HttpDriver::BAD_URL) *why = (PGM_P)EGHttpClient::urlWhy(url);
+  return s;
+}
+
+// one fetch of <path><name>, .sig after it for a signature. false = failed, job gone
+bool FwUpdater::get(uint8_t which, const char* name, bool sig) {
+  bool key = which == S_KEY || which == S_KSIG;
+  PGM_P why;
+  HttpMeta m;
   m.timeoutS = FWU_FETCH_S;
   m.sink = sink;
   m.sinkArg = _job;
   _job->step = which;
-  HttpDriver::Sent s = request.send(m, nullptr, 0);
+  // preview has the server's key too
+  HttpDriver::Sent s = open(chanPath(key && _job->chan == CH_PREVIEW ? CH_STABLE : _job->chan), name, sig ? ".sig" : "", m, &why);
   // a failed seal still answers, step() takes it
   if (s == HttpDriver::SENT || s == HttpDriver::NOT_SEALED) {
     Registry::dueIn(this, FWU_POLL_MS);
     return true;
   }
-  fail(s == HttpDriver::NO_MEMORY ? F_MEM : F_NET, s == HttpDriver::BAD_URL ? (PGM_P)EGHttpClient::urlWhy(url) : nullptr);
+  fail(s == HttpDriver::NO_MEMORY ? F_MEM : F_NET, why);
   return false;
 }
 
@@ -358,13 +474,14 @@ void FwUpdater::got_man_sig() {
     _has = true;
     _okS = (uint32_t)Uptime::seconds();
   }
-  done(OK);
+  if (_inst) launch();
+  else done(OK);
 }
 
 FwUpdater::Offer FwUpdater::offer(uint32_t* opensAt) const {
   char own[sizeof(OWN_VER)];
   pgm(own, sizeof(own), OWN_VER);
-  if (!_has || _man.state != LIVE) return OFFER_NONE;
+  if (!_has || _man.state != LIVE || BootGuard::safeMode()) return OFFER_NONE;
   Cmp c = cmpOwn(_man.ver, own);
   if (c != NEWER && c != UNKNOWN) return OFFER_NONE;
   if (!Clock::synced) return OFFER_NO_CLOCK;
@@ -374,13 +491,221 @@ FwUpdater::Offer FwUpdater::offer(uint32_t* opensAt) const {
   return OFFER_LATER;
 }
 
+
+fwu::Plan FwUpdater::plan() const {
+  char own[sizeof(OWN_VER)];
+  pgm(own, sizeof(own), OWN_VER);
+  return _has ? planFor(_man, own) : PLAN_NONE;
+}
+
+uint8_t FwUpdater::winStart() const { return (uint8_t)Prefs::getUInt("fw", K_START); }
+uint8_t FwUpdater::winEnd() const { return (uint8_t)Prefs::getUInt("fw", K_END); }
+
+// minutes into the window
+uint32_t FwUpdater::autoAt() const {
+  return spread(PSTR("fwi"), winSpan(winStart(), winEnd()));
+}
+
+bool FwUpdater::progress(uint32_t* done, uint32_t* total) const {
+  if (!_dl) return false;
+  *done = _dl->got;
+  *total = _dl->size;
+  return true;
+}
+
+// A trial or another update has the flash
+Refuse FwUpdater::busy() const {
+  if (UpdateTrial::busy()) return REF_TRIAL;
+  return otaInProgress ? REF_OTA : REF_OK;
+}
+
+Refuse FwUpdater::judge(const Manifest& m, const Kept& k, How how, Target* t) const {
+  char own[sizeof(OWN_VER)];
+  pgm(own, sizeof(own), OWN_VER);
+  Plan p = planFor(m, own);
+  *t = target(m, p);
+  Ctx c = {BootGuard::safeMode(), isFailed(k, t->sha), cmpOwn(m.ver, own) != UNKNOWN, Clock::synced ? Clock::epoch() : 0};
+  return may(m, p, how, c);
+}
+
+void FwUpdater::endInst(Refuse r) {
+  _inst = false;
+  _ref = r;
+  if (r != REF_OK) Log::console(PSTR("fw: not installed, %s"), refWord(r));
+}
+
+Refuse FwUpdater::install(How how, bool back) {
+  Refuse r = _inst || _dl ? REF_BUSY : _job ? REF_CHECK : busy();
+  if (r == REF_OK && !_has) r = REF_NOTHING;
+  Plan p = plan();
+  if (r == REF_OK && p != PLAN_NONE && (p != PLAN_NEW) != back) r = REF_CHANGED;   // the page is out of date
+  Kept k;
+  Target t;
+  if (r == REF_OK) {
+    (void)keptLoad(&k);
+    r = judge(_man, k, how, &t);
+  }
+  if (r != REF_OK) {
+    if (r != REF_BUSY && r != REF_CHECK) _ref = r;   // an install that runs keeps its own word
+    return r;
+  }
+  _inst = true;
+  _ref = REF_OK;
+  start(fastMillis());
+  if (_job) {   // the check that fetches the manifest again
+    memcpy(_job->tsha, t.sha, HASH_LEN);
+    _job->how = how;
+  }
+  return _ref;   // a start that failed at once has said why
+}
+
+// manifest fresh, same image, still allowed. Then download
+void FwUpdater::launch() {
+  Job& j = *_job;
+  _result = OK;
+  Target t;
+  Refuse r = judge(j.man, j.kept, j.how, &t);
+  if (r == REF_OK && memcmp(t.sha, j.tsha, HASH_LEN) != 0) r = REF_CHANGED;
+  if (r == REF_OK) r = busy();
+  if (r == REF_OK) {
+    _dl = new (std::nothrow) Dl();
+    if (!_dl) r = REF_MEM;
+  }
+  if (r != REF_OK) {
+    dropJob();
+    endInst(r);
+    return;
+  }
+  _dl->drv = &request;   // the rest starts at zero
+  _dl->size = t.size;
+  memcpy(_dl->want, t.sha, HASH_LEN);
+  _dl->sha.init();
+  char name[2 * HASH_LEN + 1];
+  for (uint8_t i = 0; i < HASH_LEN; i++) {
+    name[2 * i] = "0123456789abcdef"[t.sha[i] >> 4];
+    name[2 * i + 1] = "0123456789abcdef"[t.sha[i] & 15];
+  }
+  name[2 * HASH_LEN] = '\0';
+  dropJob();   // its 1.4 KB first, the client and the writer need heap
+  _inst = false;
+  PGM_P why;
+  HttpMeta m;
+  m.timeoutS = FWU_FETCH_S;
+  m.deadlineS = FWU_DL_S;
+  m.sink = dl_sink;
+  m.sinkArg = _dl;
+  HttpDriver::Sent s = open(BIN_PATH, name, ".bin", m, &why);
+  Log::console(PSTR("fw: installing %u bytes"), (unsigned)t.size);
+  if (s == HttpDriver::SENT || s == HttpDriver::NOT_SEALED) {
+    Registry::dueIn(this, FWU_POLL_MS);
+    return;
+  }
+  _dl->wwhy = why;
+  loadFail(s == HttpDriver::NO_MEMORY ? REF_MEM : REF_NET);
+}
+
+// The download is running: a reply comes in passes
+void FwUpdater::load() {
+  Dl& d = *_dl;
+  d.pass = FWU_PASS_B;
+  int code;
+  size_t got;
+  uint8_t none;
+  if (!request.take(&code, &none, 0, &got)) {
+    Registry::dueIn(this, FWU_POLL_MS);   // writer open: registry runs this every pass
+    return;
+  }
+  Refuse r = d.why;
+  if (r == REF_OK && code != 200) r = code == HTTPCODE_TIMEOUT ? REF_DL : REF_NET;
+  if (r == REF_OK && !d.begun) r = REF_LEN;   // 200 and no body
+  if (r == REF_OK && memcmp(d.sha.result(), d.want, HASH_LEN) != 0) r = REF_SHA;
+  if (r == REF_OK && !tried_set(d.want)) r = REF_SAVE;
+  if (r == REF_OK && !UpdateWriter::done()) {
+    d.begun = false;
+    d.wwhy = UpdateWriter::why();
+    r = REF_WRITE;
+  }
+  if (r != REF_OK) {
+    loadFail(r);
+    return;
+  }
+  Log::console(PSTR("fw: installed, restarting"));
+  delete _dl;
+  _dl = nullptr;
+  _sent = true;
+}
+
+// Nothing commits, and the image is not on trial
+void FwUpdater::loadFail(Refuse r) {
+  Dl& d = *_dl;
+  if (d.begun) UpdateWriter::drop();
+  Log::console(PSTR("fw: install failed, %s%s%s"), refWord(r), d.wwhy ? ": " : "", d.wwhy ? d.wwhy : "");
+  delete _dl;
+  _dl = nullptr;
+  _ref = r;
+  tried_clear();
+}
+
+// recall goes in the window, else at once: safe mode, no clock, no hours
+bool FwUpdater::recallAtOnce() const {
+  return !FWU_RECALL_IN_WINDOW || BootGuard::safeMode() || !Clock::synced || !winSpan(winStart(), winEnd());
+}
+
+// seconds to the board's moment in the window, 0 = open. At-once recall goes once
+uint32_t FwUpdater::autoWait(How how, uint32_t sha4, uint32_t* id) const {
+  *id = 0;
+  bool again = _autoSha == sha4;
+  if (how != HOW_AUTO && recallAtOnce()) return _autoWin == 0 && again ? WIN_NEVER : 0;
+  if (!Clock::synced) return FWU_AUTO_TICK_S;
+  uint32_t local = Clock::epoch() + (int32_t)Clock::tzOffsetMin * 60;
+  *id = winId(local, winStart());
+  return winWait(local, winStart(), winEnd(), autoAt(), *id == _autoWin && again);
+}
+
+// Once a window an image gets one go. A recall runs with no auto install set
+void FwUpdater::autoStep() {
+  Plan p = plan();
+  bool recall = p == PLAN_RECALL;
+  if (!recall && !(p == PLAN_NEW && Prefs::getBool("fw", K_AUTO))) return;
+  How how = recall ? HOW_RECALL : HOW_AUTO;
+  uint32_t sha4, id;
+  memcpy(&sha4, target(_man, p).sha, sizeof(sha4));
+  uint32_t wait = autoWait(how, sha4, &id);
+  if (wait) {
+    if (wait != WIN_NEVER) Registry::dueIn(this, (wait < FWU_AUTO_TICK_S ? wait : FWU_AUTO_TICK_S) * 1000UL);
+    return;
+  }
+  Kept k;
+  Target t;
+  (void)keptLoad(&k);
+  Refuse r = judge(_man, k, how, &t);
+  if (r == REF_OK) r = busy();
+  if (r == REF_OK) {
+    _autoWin = id;
+    _autoSha = sha4;
+    (void)install(how, recall);
+  } else if (r == REF_LATER || r == REF_CLOCK || r == REF_TRIAL || r == REF_OTA) {
+    Registry::dueIn(this, FWU_AUTO_TICK_S * 1000UL);
+  }
+}
+
 static void hCheck(EGHttpRequest&, EGHttpResponse& res, void*) {
   fwupdater.checkNow();
   res.redirect(F("/update"));
 }
 
+// the ctx is a How, and 16 for going back
+static void hInstall(EGHttpRequest&, EGHttpResponse& res, void* ctx) {
+  uintptr_t c = (uintptr_t)ctx;
+  (void)fwupdater.install((How)(c & 15), c >= 16);   // the page says what it did
+  res.redirect(F("/update"));
+}
+
 void FwUpdater::registerRoutes(EGHttpServer& http) {
   (void)http.on(F("/fwcheck"), EGHttpRequest::POST, hCheck, nullptr);
+  (void)http.on(F("/fwinstall"), EGHttpRequest::POST, hInstall, (void*)(uintptr_t)HOW_CLICK);
+  (void)http.on(F("/fwanyway"), EGHttpRequest::POST, hInstall, (void*)(uintptr_t)HOW_ANYWAY);
+  (void)http.on(F("/fwback"), EGHttpRequest::POST, hInstall, (void*)(uintptr_t)(16 + HOW_CLICK));
 }
 
 #endif

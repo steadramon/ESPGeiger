@@ -38,6 +38,8 @@ class FwUpdater : public Module {
 
     const char* name() override { return PSTR("fw"); }
     bool requiresWifi() override { return true; }
+    bool coreModule() override { return true; }   // safe mode still goes back
+    bool runsDuringOta() override { return true; }   // its own download
     uint16_t stallMs() override { return FWU_STALL_MS; }
     void begin() override;
     void loop(unsigned long now) override;
@@ -55,9 +57,24 @@ class FwUpdater : public Module {
     uint32_t checkedS() const { return _okS; }   // uptime second of the last good check, 0 = none
     Offer offer(uint32_t* opensAt) const;   // opensAt = epoch, only for OFFER_LATER
 
+    // install: manifest fetched and judged again, image comes down through the Update page's writer
+    // REF_OK = started
+    // back = PULL, RECALL, else the newer one. A stale page can't start the other
+    fwu::Refuse install(fwu::How how, bool back = false);
+    bool installing() const { return _inst || _dl; }
+    bool progress(uint32_t* done, uint32_t* total) const;   // false = no download yet
+    fwu::Refuse refused() const { return _ref; }
+    bool sent() const { return _sent; }   // the image is in, the restart is asked
+    fwu::Plan plan() const;   // of the last good check, for this build
+    uint32_t autoAt() const;   // this board's minute in the window, from its start
+    uint8_t winStart() const;   // the auto install window, local hours
+    uint8_t winEnd() const;
+    bool recallAtOnce() const;   // a recall does not wait for the hours
+
     HttpDriver request{this};
 
     struct Job;   // one check
+    struct Dl;    // one download
 
   private:
     void start(unsigned long now);
@@ -70,8 +87,18 @@ class FwUpdater : public Module {
     void got_cert_sig();
     void got_man_sig();
     void done(Result r);
+    void dropJob();
     void fail(Fail f, PGM_P detail = nullptr);
     const char* host();
+    HttpDriver::Sent open(PGM_P path, const char* name, const char* ext, HttpMeta& m, PGM_P* why);
+    fwu::Refuse busy() const;
+    fwu::Refuse judge(const fwu::Manifest& m, const fwu::Kept& k, fwu::How how, fwu::Target* t) const;
+    void launch();
+    void load();
+    void loadFail(fwu::Refuse r);
+    void endInst(fwu::Refuse r);
+    void autoStep();
+    uint32_t autoWait(fwu::How how, uint32_t sha4, uint32_t* id) const;
 
     Job* _job = nullptr;
     Result _result = NEVER;
@@ -81,6 +108,13 @@ class FwUpdater : public Module {
     bool _want = false;    // Check now
     bool _ran = false;     // a check has started
     bool _began = false;
+    bool _inst = false;    // an install's manifest is being fetched
+    bool _sent = false;
+    fwu::Refuse _ref = fwu::REF_OK;   // how the last install ended
+    uint32_t _autoWin = fwu::WIN_NEVER;            // last auto attempt: window and image
+    uint32_t _autoSha = 0;
+    Dl* _dl = nullptr;
+    uint32_t _first = 0;   // the first check is due
     uint32_t _lastMs = 0;  // when the last check started
     uint32_t _okS = 0;
     fwu::Manifest _man;

@@ -47,7 +47,7 @@ corium::HttpDriver::Sent corium::HttpDriver::send(const corium::HttpMeta& m, con
   if (m.ctype) (void)_c->setReqHeader(FPSTR(HTTP_H_CTYPE), FPSTR(m.ctype));
   for (uint8_t i = 0; i < m.extraN; i++) (void)_c->setReqHeader(FPSTR(m.extra[i].name), m.extra[i].value);
   _c->setTimeoutS(m.timeoutS);
-  _c->setDeadline(m.timeoutS * 2000UL);   // hard limit, so a trickling reply can't hold it open
+  _c->setDeadline((m.deadlineS ? m.deadlineS : m.timeoutS * 2) * 1000UL);   // hard limit, a trickling reply can't hold it open
   _c->setWake(wake, _owner);
 #if EGHTTP_SINK
   if (m.sink) _c->setSink(m.sink, m.sinkArg);

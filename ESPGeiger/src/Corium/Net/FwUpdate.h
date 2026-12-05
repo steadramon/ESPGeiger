@@ -45,8 +45,9 @@
 #ifndef FWU_DAYS_MAX
 #define FWU_DAYS_MAX 60   // phase window
 #endif
+// whole image download. Biggest 8266 image ~1 MB, 900 s = 1.2 KB/s floor
 #ifndef FWU_DL_S
-#define FWU_DL_S 900   // whole image download
+#define FWU_DL_S 900
 #endif
 #ifndef FWU_FETCH_S
 #define FWU_FETCH_S 20   // quiet seconds in a check's fetch, whole fetch gets twice
@@ -59,6 +60,15 @@
 #endif
 #ifndef FWU_STALL_MS
 #define FWU_STALL_MS 100   // a loop over this is a stall, one verify unit is up to 44 ms on the 8266
+#endif
+#ifndef FWU_FIRST_SAFE_MIN
+#define FWU_FIRST_SAFE_MIN 3   // in safe mode, a recall can't wait for half an hour
+#endif
+#ifndef FWU_PASS_B
+#define FWU_PASS_B 1024   // image bytes per loop pass
+#endif
+#ifndef FWU_AUTO_TICK_S
+#define FWU_AUTO_TICK_S 600   // auto install looks again this often while it waits
 #endif
 #ifndef FWU_RELEASE_URL
 #define FWU_RELEASE_URL "https://github.com/steadramon/ESPGeiger/releases/tag/v"   // then the version
@@ -96,11 +106,18 @@
 #ifndef FWU_PATH_ALPHA
 #define FWU_PATH_ALPHA "/m/a/"
 #endif
-static_assert(sizeof(FWU_PATH_STABLE) <= 8 && sizeof(FWU_PATH_PREVIEW) <= 8 && sizeof(FWU_PATH_ALPHA) <= 8, "a path fits FwUpdater's buffer");
-// The root's public key, 32 bytes. All zero until the real key is in: no certificate takes
+#ifndef FWU_PATH_BIN
+#define FWU_PATH_BIN "/b/"   // <sha in hex>.bin, every channel
+#endif
+static_assert(sizeof(FWU_PATH_STABLE) <= 8 && sizeof(FWU_PATH_PREVIEW) <= 8 && sizeof(FWU_PATH_ALPHA) <= 8 && sizeof(FWU_PATH_BIN) <= 8, "a path fits FwUpdater's buffer");
+// root public key, 32 bytes. Test build names its own header, pio splits -D on commas
+#ifdef FWU_ROOT_PUB_FILE
+#include FWU_ROOT_PUB_FILE
+#endif
 #ifndef FWU_ROOT_PUB
 #define FWU_ROOT_PUB \
-  {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+  {0x3d, 0x57, 0x75, 0x2e, 0x84, 0xc2, 0xed, 0x2a, 0x42, 0x44, 0xad, 0xca, 0xd0, 0x29, 0x9b, 0x4a, \
+   0x17, 0xd7, 0xf0, 0xe8, 0xbf, 0xda, 0x09, 0xd7, 0x74, 0x21, 0x76, 0x9a, 0xc8, 0xb0, 0x8a, 0x76}
 #endif
 
 namespace corium {
@@ -180,6 +197,7 @@ struct Kept {
   uint8_t akpub[PUB_LEN];
   uint8_t tried[HASH_LEN];    // the install that is on trial
   uint8_t failed[HASH_LEN];   // the last one that failed its trial
+  uint32_t fseq;              // the seq it failed at, a higher manifest forgives it
   uint8_t has;
 };
 
@@ -215,7 +233,7 @@ int cmpVer(const Ver& a, const Ver& b);   // 0.15.1-a2 < 0.15.1-rc1 < 0.15.1
 Cmp cmpOwn(const char* ver, const char* own);
 
 CORIUM_NODISCARD Err accept(const Manifest& m, const Kept& k, uint32_t builtEpoch);   // seq against its slot's kept one and the build
-bool keepSeq(Kept& k, const Manifest& m);   // true = changed
+bool keepSeq(Kept& k, const Manifest& m);   // true = changed. A seq past the failed one's forgets it
 
 // key a channel's manifests need, alpha has its own slot
 uint32_t keyKid(const Kept& k, Chan c);          // 0 = none
@@ -232,7 +250,43 @@ bool slotOpen(const Manifest& m, uint32_t now);
 void setTried(Kept& k, const uint8_t* sha);
 void clearTried(Kept& k);
 bool failTried(Kept& k);   // tried -> failed, false = none tried
+void clearFailed(Kept& k);
 bool isFailed(const Kept& k, const uint8_t* sha);
+
+// what a manifest asks of own: newer, or back off the version it says
+enum Plan : uint8_t { PLAN_NONE, PLAN_NEW, PLAN_PULL, PLAN_RECALL };
+// Who starts an install
+enum How : uint8_t { HOW_CLICK, HOW_ANYWAY, HOW_AUTO, HOW_RECALL };   // ANYWAY ignores the slot
+// Why not. The first ones are may()'s
+enum Refuse : uint8_t {
+  REF_OK, REF_NOTHING, REF_SAFE, REF_CLOCK, REF_LATER, REF_FAILED, REF_UNKNOWN,
+  REF_BUSY, REF_CHECK, REF_TRIAL, REF_OTA,   // an install or a check runs, a trial, another update
+  REF_RECHECK, REF_CHANGED, REF_SAVE, REF_MEM, REF_NET, REF_DL, REF_LEN, REF_SHA, REF_WRITE
+};
+struct Target {
+  const uint8_t* sha;
+  uint32_t size;
+};
+
+Plan planFor(const Manifest& m, const char* own);
+Target target(const Manifest& m, Plan p);   // the image: the new one, or prev
+// may() input: now = epoch, 0 = no clock. failed = target sha failed its trial here
+// known = this build's version is a number
+struct Ctx {
+  bool safe;
+  bool failed;
+  bool known;
+  uint32_t now;
+};
+Refuse may(const Manifest& m, Plan p, How how, const Ctx& c);
+PGM_P refWord(Refuse r);
+
+// auto install window, local seconds. Hours wrap midnight, start == end = closed
+uint32_t winSpan(uint8_t start, uint8_t end);   // minutes
+uint32_t winId(uint32_t local, uint8_t start);   // the local day its window began
+static const uint32_t WIN_NEVER = 0xFFFFFFFF;
+// seconds until minute `at` (0 to winSpan - 1) in the window, 0 = now. done = tried this window
+uint32_t winWait(uint32_t local, uint8_t start, uint8_t end, uint32_t at, bool done);
 
 Load keptLoad(Kept* k);
 CORIUM_NODISCARD bool keptSave(const Kept& k);   // writes only when it differs from the file
