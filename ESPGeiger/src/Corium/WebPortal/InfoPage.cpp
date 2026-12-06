@@ -216,6 +216,14 @@ static void info_time(EGHttpResponse& res) {
   if (corium::Clock::source != corium::Clock::NTP) INFO_ROW("Time", W_FMT_S, src);
 }
 
+#ifndef CORIUM_LINUX
+// What the next update gets, the room an image has to fit
+static uint32_t app_slot() {
+  uint32_t slot = corium::DeviceInfo::freeSketch();
+  return slot > corium::DeviceInfo::appMax() ? corium::DeviceInfo::appMax() : slot;
+}
+#endif
+
 static void info_render_system(EGHttpResponse& res) {
   res.sendChunk(F("<details open><summary>System</summary><table>"));
   corium::AppHooks::statusRows(res);
@@ -238,8 +246,7 @@ static void info_render_system(EGHttpResponse& res) {
   uint32_t heap = corium::DeviceInfo::freeHeap();
   uint32_t total = corium::DeviceInfo::heapSize();
   uint32_t sketch = corium::DeviceInfo::sketchSize();
-  uint32_t slot = corium::DeviceInfo::freeSketch();   // what the next update gets
-  if (slot > corium::DeviceInfo::appMax()) slot = corium::DeviceInfo::appMax();
+  uint32_t slot = app_slot();
   // KB with one decimal, no float
   INFO_ROW("Free memory",   PSTR("%u.%u KB of %u KB%s"), (unsigned)(heap / 1024), (unsigned)(heap % 1024 * 10 / 1024),
                             (unsigned)(total / 1024), info_bar(barhtml, total > heap ? total - heap : 0, total, false));
@@ -389,6 +396,9 @@ static void about_device(EGJson& j) {
   else j.fixed(PSTR("temp"), t, 1);
 #endif
 
+#ifndef CORIUM_LINUX
+  j.uint(PSTR("slot"), app_slot());
+#endif
   // no gateway, mask or bssid: it gets pasted into bug reports
   j.uint(PSTR("mhz"), corium::DeviceInfo::cpuMHz());
   int q = corium::Wifi::txPowerQdbm();   // 0.25 dBm steps, -1 = unknown

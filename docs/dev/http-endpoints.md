@@ -144,6 +144,7 @@ In safe mode only the core routes exist: `/json`, `/status`, `/hist` and `/webcm
   "boot": 31,
   "fsize": 4194304,
   "freal": 4194304,
+  "slot": 1044464,
   "mhz": 80,
   "tx": 20.50,
   "phy": "11n",
@@ -177,6 +178,7 @@ In safe mode only the core routes exist: `/json`, `/status`, `/hist` and `/webcm
 | `model`, `rev`, `sdk`, `temp` | ESP32 only: chip model, chip revision, SDK version, die temperature in C (`null` if the chip can't read it) |
 | `fsize` | Flash size the image was built for, in bytes |
 | `freal` | ESP8266 only: flash size the chip reports. `/info` warns when it differs from `fsize` |
+| `slot` | Bytes the next update can take (the app slot, as the Firmware row on `/info` shows it). An image over this is refused. Not on Linux |
 | `mhz` | CPU frequency |
 | `tx` | WiFi transmit power in dBm, `null` if the core doesn't report it |
 | `phy`, `sleep`, `auto` | WiFi PHY mode, radio sleep mode, and whether WiFi auto-reconnect is on |
