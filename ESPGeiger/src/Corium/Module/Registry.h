@@ -32,6 +32,11 @@ static_assert(CORIUM_MAX_MODULES <= 32, "post and profile masks are 32 bits");
 #define CORIUM_LOOP_BUDGET_US 2000
 #endif
 
+// The Activity line: 0 = every minute with sends, 1 = fails and the first ok after
+#ifndef CORIUM_ACTIVITY_OK_ONCE
+#define CORIUM_ACTIVITY_OK_ONCE 0
+#endif
+
 // A loop() longer than this counts as a stall, a module's stallMs() can give it longer
 #define CORIUM_STALL_US 10000
 

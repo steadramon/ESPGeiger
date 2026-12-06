@@ -299,6 +299,8 @@ void corium::Registry::logActivityAndReset() {
     uint8_t ok = s->takePublishOk();
     uint8_t err = s->takePublishErr();
     if (ok == 0 && err == 0) continue;
+    if (CORIUM_ACTIVITY_OK_ONCE && err == 0 && s->loggedOk) continue;
+    s->loggedOk = (err == 0);
     any = true;
     PGM_P sep = pos ? PSTR(" ") : PSTR("");
     int n;
