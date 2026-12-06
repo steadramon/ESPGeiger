@@ -3,7 +3,7 @@ layout: page
 title: Configuration
 permalink: /configuration
 has_children: true
-nav_order: 4
+nav_order: 3
 ---
 
 # Configuration
@@ -50,7 +50,7 @@ Some pins save with a warning shown after the save:
 
 **Origin check** refuses a save whose page came from another website, so a page you open elsewhere can't change the device through your browser. curl, Home Assistant and scripts send no origin and aren't affected, nor are the device's own pages. Behind a reverse proxy that changes the host name, saves come back 403 Forbidden: turn it off there.
 
-A new web password works for the web pages at once; [espota](/install/ota#via-espotapy-arduinoota) only reads it at boot, so it takes the new one after a restart. A new friendly name shows in the web UI at once and reaches mDNS (the `fname` record) after a restart.
+A new web password works for the web pages at once; [espota](/dev/ota-commands#via-espotapy-arduinoota) only reads it at boot, so it takes the new one after a restart. A new friendly name shows in the web UI at once and reaches mDNS (the `fname` record) after a restart.
 
 ### Firmware update
 
@@ -107,7 +107,7 @@ On the **Input** tab. Some settings only appear on specific builds. Pin, Count w
 | Background (uSv/h) | `counter.bg_usvh` | Float 0-1 | `0.1` | all | Usual here, 0.1 if unsure |
 | No count warning after (min) | `counter.quiet_min` | Int 5-360 | `30` | all | Slow tubes need longer |
 | Count with | `counter.count_mode` | `0` Hardware, `1` Interrupt | varies by build | ESP32 / ESP32-S2 / ESP32-S3 pulse builds | Hardware uses the chip's pulse counter. Interrupt counts in software, with the Debounce filter. Reboot. |
-| PCNT filter | `counter.pcnt_filter` | Int 0-1023 | `200` | ESP32 PCNT builds | Glitch filter threshold. `0` disables. See [PCNT Filter](/hardware/esphardware#pcnt-filter). |
+| PCNT filter | `counter.pcnt_filter` | Int 0-1023 | `200` | ESP32 PCNT builds | Glitch filter threshold. `0` disables. See [PCNT Filter](/dev/counting#pcnt-filter). |
 | PCNT pull | `counter.pcnt_pull` | `0` None, `1` Pull-up, `2` Pull-down | `0` None, unless the board sets a pull | ESP32 PCNT builds | PCNT input pin pull. None suits modules that drive the line both ways; a pull-up can hold some (the Cajoe IOT-GM v1.1) high so no pulse counts. Pull-up is for open-drain outputs, and keeps an unconnected pin quiet. Pull-down is for active-high modules without their own idle pull. |
 | Debounce (us) | `counter.debounce` | Int 0-10000 | `200` | pulse builds (interrupt counting) | Software interrupt debounce in microseconds. Filters electrical noise; 100-300 is typical. |
 | Pulse width | `counter.pulse_width_us` | Int 10-2000 | `500` | `test`, `testpulse` | Width of the simulated pulse on the TX pin, in microseconds. |
@@ -117,7 +117,7 @@ On the **Input** tab. Some settings only appear on specific builds. Pin, Count w
 
 <!-- /gen -->
 
-**Count with** is on the ESP32, ESP32-S2 and ESP32-S3 pulse builds. Hardware shows PCNT filter and PCNT pull, Interrupt shows Debounce. See [PCNT](/hardware/esphardware#pcnt).
+**Count with** is on the ESP32, ESP32-S2 and ESP32-S3 pulse builds. Hardware shows PCNT filter and PCNT pull, Interrupt shows Debounce. See [PCNT](/dev/counting#pcnt).
 
 ## Blip LED Settings
 

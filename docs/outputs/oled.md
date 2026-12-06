@@ -3,7 +3,7 @@ layout: page
 title: OLED and LCD
 permalink: /output/oled
 parent: Outputs
-nav_order: 10
+nav_order: 15
 ---
 
 # OLED and LCD Display Output

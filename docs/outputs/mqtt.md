@@ -3,7 +3,7 @@ layout: page
 title: MQTT
 permalink: /output/mqtt
 parent: Outputs
-nav_order: 10
+nav_order: 3
 ---
 
 # MQTT Output

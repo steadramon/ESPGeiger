@@ -3,7 +3,7 @@ layout: page
 title: OLED Displays
 permalink: /hardware/oled
 parent: Hardware
-nav_order: 5
+nav_order: 6
 ---
 
 # OLED Displays

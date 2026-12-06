@@ -2,7 +2,7 @@
 layout: page
 title: CPM Mode Internals
 permalink: /dev/cpm-mode-internals
-nav_order: 30
+nav_order: 40
 parent: Testing & Development
 ---
 

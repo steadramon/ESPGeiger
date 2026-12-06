@@ -3,7 +3,7 @@ layout: page
 title: Serial Output
 permalink: /output/serial
 parent: Outputs
-nav_order: 10
+nav_order: 14
 ---
 
 # Serial Output

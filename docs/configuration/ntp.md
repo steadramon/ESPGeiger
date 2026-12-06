@@ -2,7 +2,7 @@
 layout: page
 title: NTP
 permalink: /configuration/ntp
-nav_order: 10
+nav_order: 14
 parent: Configuration
 ---
 

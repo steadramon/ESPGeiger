@@ -2,7 +2,7 @@
 layout: page
 title: High Voltage (HV)
 permalink: /configuration/hv
-nav_order: 10
+nav_order: 12
 parent: Configuration
 ---
 
@@ -89,7 +89,7 @@ If the displayed voltage drifts noticeably when you reconnect the tube, that's n
 
 ## Generic HV Builds (esp8266_hv / esp32_hv)
 
-1. Flash `esp8266_hv` or `esp32_hv` and wire your boost circuit (transistor, inductor, diode, cap, feedback divider). See [Build Targets](/install/buildtargets#hv-builds). Fit a pull-down on the transistor's gate or base: the pin floats until the firmware drives it low, early in boot.
+1. Flash `esp8266_hv` or `esp32_hv` and wire your boost circuit (transistor, inductor, diode, cap, feedback divider). See [Build Targets](/dev/buildtargets#hv-builds). Fit a pull-down on the transistor's gate or base: the pin floats until the firmware drives it low, early in boot.
 2. HV starts **inactive**. On the [Config page](/configuration), System tab, **HV Hardware**, set **HV PWM pin** to the GPIO driving your transistor, save and **restart**.
 3. Open `/hv` to set frequency, duty and, after calibration, the target.
 4. Once calibrated, set a cut-off a little above your working voltage with `set espghw.ov_v <volts>`.

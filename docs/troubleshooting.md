@@ -2,7 +2,7 @@
 layout: page
 title: Troubleshooting
 permalink: /troubleshooting
-nav_order: 7
+nav_order: 5
 ---
 
 # Troubleshooting
@@ -60,7 +60,7 @@ are not reaching the board:
   check the counting board's output against what your build expects.
 - **PCNT pull.** On ESP32 boards counting with Hardware (PCNT), a pull-up
   can hold some modules' output high so nothing counts. **PCNT pull** on the
-  Input tab is None by default; see [PCNT](/hardware/esphardware#pcnt).
+  Input tab is None by default; see [PCNT](/dev/counting#pcnt).
 
 The warning clears itself the moment the first count arrives.
 

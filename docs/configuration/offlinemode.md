@@ -2,7 +2,7 @@
 layout: page
 title: Offline Mode
 permalink: /configuration/offlinemode
-nav_order: 5
+nav_order: 15
 parent: Configuration
 ---
 

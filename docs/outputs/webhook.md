@@ -3,7 +3,7 @@ layout: page
 title: Webhook
 permalink: /output/webhook
 parent: Outputs
-nav_order: 10
+nav_order: 6
 ---
 
 # Webhook Output

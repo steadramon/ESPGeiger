@@ -2,16 +2,16 @@
 layout: page
 title: OTA (Firmware Update)
 permalink: /install/ota
-nav_order: 30
-parent: Install
+nav_order: 17
+parent: Configuration
 ---
 
 # OTA Firmware Update
 
-Once ESPGeiger is installed on a device, future updates are done over Wi-Fi
-from your browser. No USB cable, no toolchain, no command line.
+Once ESPGeiger is installed on a device, future updates go over Wi-Fi
+from your browser.
 
-If you've never flashed the device before, use the [Web Installer](/install/webinstall)
+If you've never flashed the device before, use the [web installer](/install/flash)
 instead - OTA only works on a device that's already connected to your Wi-Fi
 and reachable on your network.
 
@@ -35,7 +35,7 @@ A version can be withdrawn or recalled by the server. A withdrawn version shows 
 
 ### 1. Download the firmware
 
-Grab the latest `.bin` file for your board from the
+Download the latest `.bin` file for your board from the
 [GitHub Releases page](https://github.com/steadramon/ESPGeiger/releases).
 
 Every release includes one `.bin` per build variant. The filename tells you
@@ -53,9 +53,9 @@ a USB install; for OTA use the plain `-firmware` file.
 
 Not sure which one you're running? The **Info** page shows it in the **Build** row - match that.
 
-> ⚠️ Flashing the wrong variant will either refuse to boot or boot with the
-> wrong hardware assumptions (wrong pins, wrong counter type). If this
-> happens, recover with the [Web Installer](/install/webinstall) over USB.
+Flashing the wrong variant will either refuse to boot or boot with the
+wrong hardware assumptions (wrong pins, wrong counter type). If this
+happens, recover with the [web installer](/install/flash) over USB.
 
 ### 2. Open the device's web portal
 
@@ -76,7 +76,7 @@ Click **Browse...** and pick the `.bin` you downloaded in step 1.
 The page checks the file before upload. **Looks compatible** means the file
 names the build you run; a **Warning** means it doesn't, and you can still
 upload if you are sure. A `_no_pcnt` device also accepts the plain
-`_pulse` file (see [Build Targets](/install/buildtargets#pulse)).
+`_pulse` file (see [Build Targets](/dev/buildtargets#pulse)).
 
 Boards that drive the tube's high voltage (`espgeigerhw`,
 `esp32_hv`, `esp8266_hv`, `esp8266oled_hv`) only take their own build:
@@ -123,7 +123,7 @@ their settings. There's nothing to do.
 0.15 needs that move done: the **Firmware** row on the **Info** page must end
 in *of 1920 KB*. A board still on *of 1280 KB* turns 0.15 down without writing
 anything; update it to 0.14 first and give it the hour, or install 0.15 with
-the [Web Installer](/install/webinstall).
+the [web installer](/install/flash).
 
 ## If it fails
 
@@ -136,58 +136,6 @@ the [Web Installer](/install/webinstall).
 - **"Update failed: table move not done"** - an ESP32 is in the middle of its
   [table move](#esp32-4-mb-table-move). Try again in a minute.
 
-## Advanced: command-line OTA
+## Command line
 
-### Via curl (web `/update`)
-
-`/update` reads the raw firmware as the request body (not a multipart
-upload). Send it with `--data-binary` so curl doesn't wrap the bytes in a
-multipart envelope:
-
-```
-curl --data-binary @esp8266_pulse-firmware.v1.2.3.bin \
-  -H "Content-Type: application/octet-stream" \
-  http://192.168.1.167/update
-```
-
-> Don't use `-F image=@file` - that posts a `multipart/form-data` envelope
-> and the device sees the boundary dashes (`----...`) as the first bytes,
-> reads them as the entry-address and refuses the upload as
-> wrong-platform (`entry=0x2d2d2d2d`).
-
-If you've set a web password under **Config -> System -> Web password**,
-include Basic Auth:
-
-```
-curl -u admin:<password> --data-binary @esp8266_pulse-firmware.v1.2.3.bin \
-  -H "Content-Type: application/octet-stream" \
-  http://192.168.1.167/update
-```
-
-The response body is the same status text the browser would show. The
-device rejects wrong-platform binaries server-side (entry-address check),
-so an ESP32 `.bin` sent at an ESP8266 device aborts before any flash
-writes happen.
-
-### Via espota.py (ArduinoOTA)
-
-A separate path that doesn't go through the web stack. `espota.py` ships
-with the Arduino ESP core. It's off by default: tick **Arduino OTA** under
-System, Advanced, and restart. ESP8266 builds then listen on port 8266, ESP32
-builds (including C3 and S3) on port 3232:
-
-```
-python espota.py -i 192.168.1.167 -p 8266 -f esp8266_pulse-firmware.v1.2.3.bin
-```
-
-If you've set a web password, ArduinoOTA uses it too. Add it with `-a`:
-
-```
-python espota.py -i 192.168.1.167 -p 8266 -a <password> -f esp8266_pulse-firmware.v1.2.3.bin
-```
-
-Without it the upload fails with an auth error. ArduinoOTA only reads the
-password at boot, so after changing the web password restart the device
-before using the new one with espota.
-
-Useful if the web stack is wedged but ArduinoOTA is still alive.
+To send firmware with curl or espota.py, see [Update from the command line](/dev/ota-commands).

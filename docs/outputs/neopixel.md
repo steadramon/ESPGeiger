@@ -3,7 +3,7 @@ layout: page
 title: Neopixel
 permalink: /output/neopixel
 parent: Outputs
-nav_order: 10
+nav_order: 16
 ---
 
 # Neopixel Output

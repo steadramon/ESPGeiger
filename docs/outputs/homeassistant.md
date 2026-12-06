@@ -3,7 +3,7 @@ layout: page
 title: Home Assistant
 permalink: /output/ha
 parent: Outputs
-nav_order: 10
+nav_order: 4
 ---
 
 # Home Assistant MQTT Discovery

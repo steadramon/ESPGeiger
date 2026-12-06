@@ -3,7 +3,7 @@ layout: page
 title: Alert Out
 permalink: /output/alertout
 parent: Outputs
-nav_order: 13
+nav_order: 20
 ---
 
 # Alert Out

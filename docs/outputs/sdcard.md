@@ -3,7 +3,7 @@ layout: page
 title: SDCard
 permalink: /output/sdcard
 parent: Outputs
-nav_order: 10
+nav_order: 17
 ---
 
 # SD Output

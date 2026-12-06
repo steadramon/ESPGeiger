@@ -3,7 +3,7 @@ layout: page
 title: Audio Tick
 permalink: /output/audiotick
 parent: Outputs
-nav_order: 11
+nav_order: 18
 ---
 
 # Audio Tick Output
@@ -54,9 +54,7 @@ powered speaker. No I2S amplifier required.
 
 <!-- /gen -->
 
-Test routes: `/tick` plays the configured boot chime, `/tick?c=N` plays
-chime N (2-8), `/tick?click=0` or `/tick?click=1` plays one click with the
-Pool or Chirp engine.
+The test routes `/tick`, `/klaxon` and `/adpcm` are in the [HTTP endpoints](/dev/http-endpoints#audio-test-routes) developer page.
 
 ## Throttle
 
@@ -93,10 +91,6 @@ between `klax.quiet_from` and `klax.quiet_to`.
 
 <!-- /gen -->
 
-Test routes:
-
-* `/adpcm?w=alert` plays a single vocabulary word
-* `/adpcm?n=240` speaks a number
 
 ## Alert klaxon
 
@@ -128,8 +122,6 @@ quiet-hours window suppresses the klaxon at night.
 
 <!-- /gen -->
 
-Test routes: `/klaxon` plays the configured pattern and `/klaxon?t=0` through
-`/klaxon?t=4` the chosen one, immediately, ignoring the cooldown and quiet hours.
 
 ## See also
 

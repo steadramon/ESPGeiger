@@ -2,7 +2,7 @@
 layout: page
 title: Environment sensor
 permalink: /configuration/env
-nav_order: 30
+nav_order: 13
 parent: Configuration
 ---
 

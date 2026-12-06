@@ -3,7 +3,7 @@ layout: page
 title: Pause Posts
 permalink: /output/pause
 parent: Outputs
-nav_order: 90
+nav_order: 12
 ---
 
 # Pause External Posts

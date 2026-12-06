@@ -3,7 +3,7 @@ layout: page
 title: Radmon.org
 permalink: /output/radmon
 parent: Outputs
-nav_order: 10
+nav_order: 8
 ---
 
 # Radmon.org Output

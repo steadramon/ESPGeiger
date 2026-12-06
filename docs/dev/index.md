@@ -46,6 +46,28 @@ ESPGeiger Log has its own `espgeigerlog_test`, `espgeigerlog_testpulse`, `espgei
 
 A build option is available to count the number of CPM sent on the local device, note that if this option is enabled and the `RXPIN` and `TXPIN` of the same device are connected together, counted values will be doubled *unless the debounce window filters the duplicate* - see below.
 
+## Test build CPM setter
+
+Test builds (any target whose `GEIGER_TYPE` has the test bit set, e.g. `espgeigerlog_test`, `esp32_testpulse`) expose `/cpm` so you can steer the simulated counter from a browser or script. This is useful for exercising downstream integrations (MQTT, `/json`, the display, alert thresholds, dashboards) without needing a radiation source.
+
+```
+GET /cpm?v=<target_cpm>
+```
+
+| Parameter | Meaning |
+|---|---|
+| `v` | Target CPM, up to two decimals (`0.4`, `2.25`). Values ≤ 0 are ignored. |
+
+The internal test counter retargets to generate pulses at the given rate (Poisson-distributed for pulse-type test builds). Response body is `OK` on success.
+
+Example - set target to 150 CPM:
+
+```
+curl http://192.168.1.100/cpm?v=150
+```
+
+The endpoint is absent from non-test builds.
+
 ## Emulation and Communication
 
 In these test build modes, you can connect the `TXPIN` (transmit pin) of one ESPGeiger device to the `RXPIN` (receive pin) of another ESPGeiger device, either the same unit or a different one. This setup allows you to create a closed-loop testing environment, mimicking real-world Geiger counter communication scenarios.
