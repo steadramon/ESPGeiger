@@ -30,6 +30,10 @@
 #endif
 #define LOG_LINE_MAX 255   // chars in a line, without its stamp
 #define LOG_STAMP_MAX 12   // room for "HH:MM:SS*" and then some
+// rows /cs sends on a first load, after folding. /cs?full=1 sends all
+#ifndef LOG_FIRST_ROWS
+#define LOG_FIRST_ROWS 100
+#endif
 // 0 console, 1 error, 2 info, 3 debug. info/debug compile out when LOG_LEVEL is below them
 #ifndef LOG_LEVEL
 #define LOG_LEVEL    1

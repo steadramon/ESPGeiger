@@ -1033,14 +1033,37 @@ void corium::WebPortal::hMetrics(EGHttpRequest& req, EGHttpResponse& res, void*)
   res.endChunked();
 }
 
-// Sends log lines idx to end-1, one per row
-static void send_log(EGHttpResponse& res, uint16_t idx, uint16_t end) {
+// log lines idx to end-1, a row each. fold = a run of the same text is one row,
+// "<stamp> <text> (xN to <stamp>)". keep = only the newest keep rows, 0 = all
+static void send_log(EGHttpResponse& res, uint16_t idx, uint16_t end, bool fold, uint16_t keep) {
   corium::Log::Cursor c;
+  uint16_t skip = 0;
+  if (keep) {
+    uint16_t rows = 0;
+    corium::Log::seek(c, idx);
+    while (corium::Log::next(c, end)) rows += !c.l.same;
+    skip = rows > keep ? rows - keep : 0;
+  }
   corium::Log::seek(c, idx);
   while (corium::Log::next(c, end)) {
+    uint32_t t = c.l.t;
+    uint16_t n = 1;
+    while (fold && corium::Log::nextSame(c, end)) n++;
+    if (skip) {
+      skip--;
+      continue;
+    }
     size_t len;
-    const char* row = corium::Log::row(c, c.l.t, len, '\n');
-    if (!res.sendChunk(row, len + 1)) return;
+    const char* row = corium::Log::row(c, t, len, '\n');
+    if (n == 1) {
+      if (!res.sendChunk(row, len + 1)) return;
+      continue;
+    }
+    char tail[40], last[LOG_STAMP_MAX];
+    corium::Log::stamp(last, c.l.k, c.l.t);
+    if (last[8] == ' ') last[8] = '\0';
+    snprintf_P(tail, sizeof(tail), PSTR(" (x%u to %s)\n"), (unsigned)n, last);
+    if (!res.sendChunk(row, len) || !res.sendChunk(tail)) return;
   }
 }
 
@@ -1054,14 +1077,16 @@ void corium::WebPortal::hWebCmd(EGHttpRequest& req, EGHttpResponse& res, void*) 
   uint16_t idx = corium::Log::nextIdx();
   bool ok = corium::Console::run(body, req.bodyLen());
   res.beginChunked(ok ? 200 : 400, FPSTR(HTTP_CT_PLAIN));
-  send_log(res, idx, corium::Log::nextIdx());
+  send_log(res, idx, corium::Log::nextIdx(), false, 0);
   res.endChunked();
 }
 
 void corium::WebPortal::hConsoleStream(EGHttpRequest& req, EGHttpResponse& res, void*) {
-  // first line is "<idx>,<tz_min>", then the new log lines
+  // first line is "<idx>,<tz_min>", then the new log lines. c1=0 is a first load, the newest rows.
+  // full=1 is every line the ring holds
   int32_t c1 = 0;
   parseI32(req.arg(F("c1")), &c1);
+  bool full = req.arg(F("full")) != nullptr;
 
   res.addHeader(FPSTR(HTTP_H_CACHE), F("no-store"));
   res.beginChunked(200, FPSTR(HTTP_CT_PLAIN));
@@ -1069,7 +1094,7 @@ void corium::WebPortal::hConsoleStream(EGHttpRequest& req, EGHttpResponse& res, 
   // Read the index once, sendChunk can yield
   uint16_t end = corium::Log::nextIdx();
   corium::WebPortal::sendf(res, PSTR("%u,%d\n"), (unsigned)end, corium::Clock::tzOffsetMin);
-  if (c1 >= 0 && c1 <= 0xFFFF) send_log(res, (uint16_t)c1, end);
+  if (c1 >= 0 && c1 <= 0xFFFF) send_log(res, (uint16_t)c1, end, !full, full || c1 ? 0 : LOG_FIRST_ROWS);
   res.endChunked();
 }
 
