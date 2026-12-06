@@ -15,9 +15,25 @@ If you've never flashed the device before, use the [Web Installer](/install/webi
 instead - OTA only works on a device that's already connected to your Wi-Fi
 and reachable on your network.
 
-Set a [web password](/install/setup) first: without one, anyone on your network can flash the device, and images are not signed.
+Set a [web password](/install/setup) first: without one, anyone on your network can flash the device, and an uploaded file is not checked for who made it.
 
-## 1. Download the firmware
+## Update from the Update page
+
+The **Update** page opens with a **Firmware** box: the build you run and its channel (stable, or preview on a release candidate), the latest version the update server has for this build, and when the last check was. **Check now** asks again. The device also checks by itself, the first time within 30 minutes of starting and then every 12 hours. It asks `fw.espgeiger.com` over plain HTTP for a short list for its own build. The list and the image are signed, and the device installs only an image that matches both.
+
+When a newer version is open for this board, an **Install** button appears. New versions open for boards in stages over a number of days, each board at its own time. Until then the box says when it opens for this board, and **Install ... now anyway** goes sooner. With no clock set it can't say when, and offers the same button. Nothing new is offered in [safe mode](/configuration/safemode).
+
+Install downloads the image, writes it as an upload does and restarts the device by itself. A progress bar shows the download. A new firmware, from here or from an upload, gets three boots to run for 10 minutes. If it can't, the device goes back to the firmware it had before, and the log says `Update: rolled back from ...`. Automatic install skips a version that failed this way.
+
+A version can be withdrawn or recalled by the server. A withdrawn version shows a **Go back** button. A device that runs a recalled one goes back to the previous firmware by itself, in the install hours below, whatever the automatic setting.
+
+### Automatic install
+
+**Install updates automatically** is in the **Firmware update** box on Config, System. It is on for a new install and off on a device that already had settings, so an update to 0.15 leaves it as it was. It installs only between **Install window opens** and **Install window closes**, in the device's own time (the time zone on the Network Config page), 2 to 5 by default. Each device takes its own minute in the window and tries a version once per window. With no clock set it waits.
+
+## Manual update
+
+### 1. Download the firmware
 
 Grab the latest `.bin` file for your board from the
 [GitHub Releases page](https://github.com/steadramon/ESPGeiger/releases).
@@ -41,19 +57,19 @@ Not sure which one you're running? The **Info** page shows it in the **Build** r
 > wrong hardware assumptions (wrong pins, wrong counter type). If this
 > happens, recover with the [Web Installer](/install/webinstall) over USB.
 
-## 2. Open the device's web portal
+### 2. Open the device's web portal
 
 In a browser, go to your device's address. Either:
 
 - `http://<ip-address>` - e.g. `http://192.168.1.167` (find it in your router's DHCP list), **or**
 - `http://<hostname>.local` - e.g. `http://ESPGeiger-abcdef.local`
 
-## 3. Click **Update** on the main menu
+### 3. Click **Update** on the main menu
 
 From the main portal page, click the **Update** button. This takes you to
 the firmware upload page.
 
-## 4. Choose the `.bin` file
+### 4. Choose the `.bin` file
 
 Click **Browse...** and pick the `.bin` you downloaded in step 1.
 
@@ -75,7 +91,7 @@ curl --data-binary @firmware.bin -H "Content-Type: application/octet-stream" "ht
 
 Add `-u admin:<password>` if the portal has one. In [safe mode](/configuration/safemode) the Update page has an **Another build (an older firmware)** tick box that does the same. USB flashing always works.
 
-## 5. Click **Upload**
+### 5. Click **Upload**
 
 Click **Upload**. The button stays greyed until a file is chosen. The device:
 
@@ -89,7 +105,7 @@ close the browser tab until the upload bar finishes.
 
 ## After the update
 
-The device restarts into the new firmware. Wait about 10 seconds, the
+The device restarts into the new firmware. Wait about 10 seconds (20 on an ESP8266, which copies the new image over at boot), the
 page should refresh. The version on the **Info** page should show the
 new release tag.
 

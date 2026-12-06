@@ -53,7 +53,7 @@ Dead times are from the datasheets. Ratios vary with the source a tube was measu
 
 ### uRADMonitor tube ids
 
-uRADMonitor's upload names the tube by number (field `10`, [detectors.h](https://github.com/radhoo/uradmonitor_kit1/blob/master/code/124/geiger/detectors.h)). For a future uRADMonitor upload:
+uRADMonitor's upload names the tube by number (field `10`, [detectors.h](https://github.com/radhoo/uradmonitor_kit1/blob/master/code/124/geiger/detectors.h)). The [uRADMonitor upload](/output/uradmonitor) doesn't send the tube yet. The ids, for when it does:
 
 | Tube | uRADMonitor id |
 |---|---|

@@ -50,7 +50,7 @@ A build option is available to count the number of CPM sent on the local device,
 
 In these test build modes, you can connect the `TXPIN` (transmit pin) of one ESPGeiger device to the `RXPIN` (receive pin) of another ESPGeiger device, either the same unit or a different one. This setup allows you to create a closed-loop testing environment, mimicking real-world Geiger counter communication scenarios.
 
-### TestPulse → esp8266_pulse cross-device setup
+### TestPulse to esp8266_pulse cross-device setup
 
 To sanity-check the end-to-end count pipeline, wire a `*_testpulse` device's TX pin (default GPIO 12 on ESP8266, configurable via the Input preferences) to an `esp8266_pulse` device's RX pin (default GPIO 13) and share GND between the two boards. Only the `esp8266_pulse` device posts (test builds never upload); the two CPM readings should agree within Poisson noise.
 

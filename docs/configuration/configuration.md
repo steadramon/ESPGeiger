@@ -52,6 +52,10 @@ Some pins save with a warning shown after the save:
 
 A new web password works for the web pages at once; [espota](/install/ota#via-espotapy-arduinoota) only reads it at boot, so it takes the new one after a restart. A new friendly name shows in the web UI at once and reaches mDNS (the `fname` record) after a restart.
 
+### Firmware update
+
+The **Firmware update** box on the **System** tab has the automatic install settings: **Install updates automatically** (`fw.auto`), and the hours the install window opens (`fw.start`, default `2`) and closes (`fw.end`, default `5`), in the device's own time. See [Update from the Update page](/install/ota#update-from-the-update-page). Not on the Linux build.
+
 ### Location
 
 Its own box on the **System** tab. **Find location** opens a map and fills both.
@@ -218,6 +222,18 @@ UDP-Receiver builds (`*_udp` targets) listen for [Local Broadcast](/output/udp) 
 | Interval | `webhook.interval` | Int 10-3600 | `60` | POST interval in seconds |
 
 <!-- /gen -->
+
+## uRADMonitor Configuration (ESPGeiger-HW)
+
+On the **Upload** tab of the ESPGeiger-HW build only. See [uRADMonitor](/output/uradmonitor).
+
+| Setting | Key | Type | Default | Description |
+|---|---|---|---|---|
+| Enable | `uradmon.send` | Boolean | `0` off | Upload to uRADMonitor |
+| User ID | `uradmon.user_id` | String (16) | (empty) | From the uRADMonitor dashboard |
+| User key | `uradmon.user_hash` | String (64) | (empty) | From the uRADMonitor dashboard (sensitive) |
+| Device ID | `uradmon.device_id` | 8 hex digits | (empty) | Empty gets one from uRADMonitor. Not in an export |
+| Interval | `uradmon.interval` | Int 60-1800 | `60` | Send interval in seconds |
 
 ## SD Card Settings (SD-enabled builds)
 

@@ -47,7 +47,7 @@ A device with an OLED screen locks its setup network with a code, so only someon
 * The first tap hides the code and brings the normal readings back, so the screen can be used again. The network stays locked, and the code shows again the next time a setup network starts.
 * The same code is used every time, so a phone that saved it joins again after a restart. A factory reset takes it away and the next setup network makes a new one. `reset wifi.ap_code` in the console does the same.
 * It is not on a settings page, in a config export or in the log. The live screen view (`/screen`) draws what the screen shows, so a phone already joined to the setup network sees it there, and a cable user sees one line on the serial port when the network starts.
-* The setting is **Hotspot code** under Config &rarr; System (`sys.ap_lock`), on by default. Off, the setup network is as before: open, or locked with a web password of 8 or more characters. Changing it does not touch a hotspot that is already up, it applies from the next hotspot start.
+* The setting is **Hotspot code** under Config > System (`sys.ap_lock`), on by default. Off, the setup network is as before: open, or locked with a web password of 8 or more characters. Changing it does not touch a hotspot that is already up, it applies from the next hotspot start.
 * A web password of 8 or more characters is used as the WiFi password instead, and the code is not made.
 
 Known limits:
@@ -59,7 +59,7 @@ Known limits:
 
 ## Locked out of the web UI?
 
-If you set a web password (Config &rarr; System &rarr; Web password) and have forgotten it, the device's main web pages and the setup portal will keep prompting you for credentials. The password is stored on the device, not in the cloud, so there is no remote reset. There are four ways to recover, in order of least to most disruptive:
+If you set a web password (Config > System > Web password) and have forgotten it, the device's main web pages and the setup portal will keep prompting you for credentials. The password is stored on the device, not in the cloud, so there is no remote reset. There are four ways to recover, in order of least to most disruptive:
 
 ### 1. Clear via the USB serial console
 
@@ -104,7 +104,7 @@ Nuclear option: reflash the firmware from [install.espgeiger.com](https://instal
 
 ESPGeiger is designed to run on your **local network**, not on the open internet.
 
-The web interface uses HTTP Basic Auth with no TLS. With a web password set, `/update` and espota (when **Arduino OTA** is on) take new firmware from anyone who has it; with no password, from anyone on your network. Firmware images are not signed. The web login stops for <!-- gen:const EGHTTP_BRAKE_MS ms -->10 seconds<!-- /gen --> after <!-- gen:const EGHTTP_BRAKE_TRIES -->5<!-- /gen --> wrong passwords (the [login brake](/configuration#login-brake)); espota has no brake. None of that is a problem on a trusted LAN. **It is a problem on a port-forwarded WAN address.**
+The web interface uses HTTP Basic Auth with no TLS. With a web password set, `/update` and espota (when **Arduino OTA** is on) take new firmware from anyone who has it; with no password, from anyone on your network. An uploaded firmware file is not checked for who made it. The web login stops for <!-- gen:const EGHTTP_BRAKE_MS ms -->10 seconds<!-- /gen --> after <!-- gen:const EGHTTP_BRAKE_TRIES -->5<!-- /gen --> wrong passwords (the [login brake](/configuration#login-brake)); espota has no brake. None of that is a problem on a trusted LAN. **It is a problem on a port-forwarded WAN address.**
 
 If you need to reach your device from outside your LAN, use one of:
 
@@ -117,7 +117,7 @@ Do **not** port-forward the device's HTTP port directly to the internet.
 What the device doesn't do:
 
 - No TLS: the password and pages cross your network in clear.
-- No update check: it doesn't tell you a new release is out.
+- No TLS for the [update check](/install/ota#update-from-the-update-page) either: what it fetches is signed and checked, but the requests go out in clear.
 - No check on NTP replies: it takes the time it is given.
 - Anyone with the device in hand can reflash it and read what is stored on it.
 - WiFi and service passwords stay on the device until a factory reset or an erase, so clear it before you give it away. A factory reset keeps the station key. **Reset key** under Advanced on the `/webapi` page clears it, as does a Web Installer erase, so the next owner doesn't post as your station.

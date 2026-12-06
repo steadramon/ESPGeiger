@@ -18,9 +18,10 @@ working on the device.
 
 * [Radmon](/output/radmon)
 * WebAPI (stations.espgeiger.com)
-* [GMC / GeigerLog](/output/gmc)
+* [GMC](/output/gmc)
 * [Webhook](/output/webhook)
 * [ThingSpeak](/output/thingspeak)
+* [uRADMonitor](/output/uradmonitor)
 
 ## What stays running
 
