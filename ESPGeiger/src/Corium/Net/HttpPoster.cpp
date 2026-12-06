@@ -46,6 +46,7 @@ void corium::HttpPoster::onPrefsSaved() {
   _told = false;
   _fails = 0;
   _skip = 0;
+  _oom = 0;
   onPrefsLoaded();
 }
 
@@ -174,11 +175,16 @@ void corium::HttpPoster::send(const char* url, const char* body) {
   m.timeoutS = timeoutS();
   corium::HttpDriver::Sent s = request.send(m, (const uint8_t*)body, body ? strlen(body) : 0);
   if (s == corium::HttpDriver::NO_MEMORY) {
-    corium::Log::console(PSTR("%s: alloc failed"), logTag());
-    notePublish(false);
-    backoff(false);   // memory won't be back by the next slot
+    // the next slot tries again, a run of misses is a failed post and backs off
+    if (!_oom) corium::Log::console(PSTR("%s: alloc failed"), logTag());
+    if (_oom < 255) _oom++;
+    if (_oom >= POSTER_OOM_MAX) {
+      notePublish(false);
+      backoff(false);
+    }
     return;
   }
+  _oom = 0;
   noteAttempt();
   if (s == corium::HttpDriver::BAD_URL) {
     if (!_told) {

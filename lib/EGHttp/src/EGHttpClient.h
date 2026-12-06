@@ -131,7 +131,7 @@ class EGHttpClient {
       char* p = nullptr;
       size_t len = 0;
       size_t cap = 0;
-      bool add(const char* s, size_t n, bool flash = false);
+      bool add(const char* s, size_t n, bool flash = false, size_t extra = 0);
       bool add(const char* s) { return add(s, strlen(s)); }
       bool add_P(PGM_P s) { return add(s, strlen_P(s), true); }
       void clear();
@@ -175,8 +175,6 @@ class EGHttpClient {
     int16_t _err = 0;
 
     // request
-    char _method[8] = {};
-    char _host[EGHTTP_HOST_MAX + 1] = {};
     uint16_t _port = 80;
     Buf _req;
     size_t _sent = 0;
@@ -217,6 +215,8 @@ class EGHttpClient {
     uint32_t _heardMs = 0;     // last bytes either way
     uint8_t _redirects = 0;
     uint8_t _hops = 0;
+    char _method[8] = {};   // the text last, a byte load reaches 255 bytes in
+    char _host[EGHTTP_HOST_MAX + 1] = {};
 };
 
 #endif

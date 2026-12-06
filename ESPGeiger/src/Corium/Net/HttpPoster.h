@@ -32,6 +32,10 @@
 #ifndef CORIUM_HTTPPOSTER_REPLY_MAX
 #define CORIUM_HTTPPOSTER_REPLY_MAX 128
 #endif
+// Memory misses in a row before the poster backs off, each is only a slot lost
+#ifndef POSTER_OOM_MAX
+#define POSTER_OOM_MAX 3
+#endif
 namespace corium {
 
 // One request at a time
@@ -84,6 +88,7 @@ class HttpPoster : public Sender {
     bool _told = false;   // Logged once until the prefs change
     uint8_t _fails = 0;   // fails in a row
     uint8_t _skip = 0;    // slots left to sit out
+    uint8_t _oom = 0;     // memory misses in a row
     void result(bool ok);
     void backoff(bool ok);
     bool slot_due(unsigned long now);

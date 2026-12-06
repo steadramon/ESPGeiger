@@ -44,10 +44,11 @@ EGHttpClient::~EGHttpClient() {
   free(_location);
 }
 
-bool EGHttpClient::Buf::add(const char* s, size_t n, bool flash) {
+// extra = what is still to come, so one growth holds all of it
+bool EGHttpClient::Buf::add(const char* s, size_t n, bool flash, size_t extra) {
   if (len + n + 1 > cap) {
     size_t want = cap ? cap * 2 : 128;
-    if (want < len + n + 1) want = len + n + 1;
+    if (want < len + n + 1 + extra) want = len + n + 1 + extra;
     char* bigger = (char*)realloc(p, want);
     if (!bigger) return false;
     p = bigger;
@@ -188,7 +189,8 @@ bool EGHttpClient::send(const uint8_t* body, size_t len) {
 // headers, length, blank line, body
 bool EGHttpClient::seal(const uint8_t* body, size_t len, bool has_body) {
   if (_phase != DIAL || _ready) return false;
-  bool ok = !_bad && _req.add(_hdrs.p ? _hdrs.p : "", _hdrs.len);
+  // the length line and the blank line are 32 bytes at most
+  bool ok = !_bad && _req.add(_hdrs.p ? _hdrs.p : "", _hdrs.len, false, 32 + len);
   if (has_body) {
     char cl[32];
     snprintf_P(cl, sizeof(cl), PSTR("Content-Length: %u\r\n"), (unsigned)len);

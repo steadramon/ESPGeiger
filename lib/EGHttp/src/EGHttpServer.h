@@ -283,16 +283,15 @@ class EGHttpServer {
       BodyHandler handler;
       void* user;
     };
+    // the scalars first: a byte load reaches 255 bytes in, the arrays go last
     Route* _routes = nullptr;
     uint8_t _routeCount = 0;
     uint8_t _routeCap = 0;
-    Upload _uploads[EGHTTP_MAX_UPLOADS];
     uint8_t _uploadCount = 0;
     Handler _notFound = nullptr;
     void* _notFoundUser = nullptr;
 
     EGTcpServer* _server = nullptr;
-    Slot _slots[EGHTTP_MAX_CLIENTS];
     uint8_t _maxClients = EGHTTP_MAX_CLIENTS;
 
     // Stream buffer holds one TCP window
@@ -313,9 +312,11 @@ class EGHttpServer {
 #endif
 
     bool _authEnabled = false;
+    PGM_P _authHelp = nullptr;
+    Upload _uploads[EGHTTP_MAX_UPLOADS];
+    Slot _slots[EGHTTP_MAX_CLIENTS];
     char _authValue[EGB64_LEN(EGHTTP_AUTH_MAX) + 1] = {};   // base64, past "Basic "
     char _authRealm[40] = {};
-    PGM_P _authHelp = nullptr;
 
     Slot* allocSlot(EGTcpClient* c);
     Slot* shareSlot(EGTcpClient* c);
