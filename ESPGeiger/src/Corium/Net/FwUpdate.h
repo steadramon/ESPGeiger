@@ -76,6 +76,16 @@
 #ifndef FWU_AUTO_DEFAULT
 #define FWU_AUTO_DEFAULT 1   // 1 = a new install has auto install on, 0 = off. The pref default stays off
 #endif
+// StationsAPI can ask for a check, the signed manifest still says what happens
+#ifndef FWU_PROMPT
+#define FWU_PROMPT 1   // 0 = it is ignored
+#endif
+#ifndef FWP_JITTER_S
+#define FWP_JITTER_S 900   // the check comes 0 to this long after the ask
+#endif
+#ifndef FWP_MIN_GAP_S
+#define FWP_MIN_GAP_S 3600   // asks closer than this to the last one are ignored
+#endif
 #ifndef FWU_AUTO_START
 #define FWU_AUTO_START 2   // local hour, window opens
 #endif

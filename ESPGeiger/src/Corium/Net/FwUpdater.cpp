@@ -244,9 +244,28 @@ void FwUpdater::checkNow() {
   Registry::post(this);
 }
 
+#if FWU_PROMPT
+// Only asks for a check, the manifest decides
+void FwUpdater::prompt() {
+  if (fwupdater._job || fwupdater._dl) return;   // a fetch runs, the next prompt will do
+  uint32_t up = (uint32_t)Uptime::seconds();
+  if (fwupdater._askS && up - fwupdater._askS < FWP_MIN_GAP_S) return;
+  fwupdater._askS = up;
+  uint32_t at = fastMillis() + scatter(FWP_JITTER_S + 1) * 1000UL;
+  fwupdater._ask = at ? at : 1;
+  Registry::dueAt(&fwupdater, at);
+}
+#endif
+
 // runs on period, post, while a fetch runs, when auto is due
-// Only the first two start a check
+// only period, post and a prompt's time start a check
 void FwUpdater::loop(unsigned long now) {
+#if FWU_PROMPT
+  if (_ask && reached(now, _ask)) {
+    _ask = 0;
+    if (!_job && !_dl && !otaInProgress) _want = true;   // busy, the next prompt will do
+  }
+#endif
   if (_dl) {
     load();
     return;

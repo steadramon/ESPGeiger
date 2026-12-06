@@ -48,6 +48,9 @@ class FwUpdater : public Module {
     void registerRoutes(EGHttpServer& http) override;
 
     void checkNow();   // not while one runs
+#if FWU_PROMPT
+    static void prompt();   // StationsAPI says check: 0 to FWP_JITTER_S later, not twice in FWP_MIN_GAP_S
+#endif
     bool checking() const { return _job != nullptr; }
     Result result() const { return _result; }
     Fail lastFail() const { return _why; }
@@ -115,6 +118,10 @@ class FwUpdater : public Module {
     uint32_t _autoSha = 0;
     Dl* _dl = nullptr;
     uint32_t _first = 0;   // the first check is due
+#if FWU_PROMPT
+    uint32_t _ask = 0;     // a prompted check is due, 0 = none
+    uint32_t _askS = 0;    // uptime second of the last prompt taken, 0 = none
+#endif
     uint32_t _lastMs = 0;  // when the last check started
     uint32_t _okS = 0;
     fwu::Manifest _man;

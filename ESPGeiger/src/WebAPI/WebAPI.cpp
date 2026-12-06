@@ -33,6 +33,9 @@
 #include "Corium/Logger/Logger.h"
 #include "Corium/Module/Registry.h"
 #include "Corium/Net/SendSlot.h"
+#if CORIUM_FW_UPDATE
+#include "Corium/Net/FwUpdater.h"
+#endif
 #include "Corium/Util/Backoff.h"
 #include "Corium/Prefs/Prefs.h"
 #include "App/AppKeys.h"
@@ -483,6 +486,15 @@ void WebAPI::handshakeHourly() {
     corium::SendSlot::wallNext(key_min + _hs_off % MIN_MS, WEBAPI_HANDSHAKE_MS, WEBAPI_HANDSHAKE_MS));
 }
 
+#if CORIUM_FW_UPDATE && FWU_PROMPT
+// fc: this version is withdrawn. It only asks for a check, a missing or odd one changes nothing
+static void prompted(const uint8_t* r, size_t n) {
+  MsgPack::Reader reader(r, n);
+  bool fc = false;
+  if (reader.find_key(PSTR("fc")) && reader.read_bool(&fc) && fc) corium::FwUpdater::prompt();
+}
+#endif
+
 void WebAPI::onHandshake(int code, const uint8_t* r, size_t n) {
   // every exit calls notePublish()
   if (code == 200) {
@@ -508,6 +520,9 @@ void WebAPI::onHandshake(int code, const uint8_t* r, size_t n) {
       }
       _hs_backoff_ms = WEBAPI_BACKOFF_MS;
       _exc_sent = true;
+#if CORIUM_FW_UPDATE && FWU_PROMPT
+      prompted(r, n);
+#endif
 #ifdef ESPGEIGER_ATTEST
       // a burned chip with no blob asks for it back, the rest never ask
       if (_att == ATT_WAIT && corium::HwKey::present()) _att = ATT_DUE;
