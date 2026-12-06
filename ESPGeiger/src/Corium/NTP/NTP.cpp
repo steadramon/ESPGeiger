@@ -27,6 +27,7 @@
 #include "Corium/Prefs/Prefs.h"
 #include "Corium/System/Clock.h"
 #include "Corium/System/Spread.h"
+#include "Corium/System/Tz.h"
 #if defined(NTP_DRIFT_LOG) && defined(ESP32) && !defined(NTP_CHIP_TEMP)
 #include "Corium/System/DeviceInfo.h"
 #define NTP_CHIP_TEMP corium::DeviceInfo::chipTempC()
@@ -224,12 +225,9 @@ static const char* posix_tz() {
 }
 
 static void set_tz(const char* posix) {
-#ifdef ESP8266
-  setTZ(posix);   // copies from flash
-#else
-  setenv("TZ", posix, 1);
-  tzset();
-#endif
+  if (corium::Tz::set(posix)) return;
+  corium::Log::console(PSTR("NTP: Timezone rule refused, using UTC"));
+  (void)corium::Tz::set("");
 }
 
 // Runs before the modules begin, so a kept, RTC or browser clock shows local time with or without wifi
@@ -246,7 +244,6 @@ void corium::NTP_Client::setup()
   server = s_server;
 
   corium::Log::console(PSTR("NTP: Starting ... %s"), server);
-  const char *posix = posix_tz();
 #ifdef ESP8266
   // An RTC's settimeofday fires this too, hence the from_sntp check
   settimeofday_cb([](bool from_sntp){
@@ -257,7 +254,7 @@ void corium::NTP_Client::setup()
     note(sec, (uint32_t)tv.tv_usec);
   });
 
-  configTime(posix, server);
+  configTime(0, 0, server);   // sntp only, no zone
 #else
 #if !CORIUM_NTP_GATE
   // Runs on the tcpip task, never wait here
@@ -268,9 +265,9 @@ void corium::NTP_Client::setup()
 #endif
   set_gap(drift);
   start_sntp(server);
-  set_tz(posix);
 #endif
 #endif
+  set_tz(posix_tz());
 }
 
 void corium::NTP_Client::onPrefsSaved() {

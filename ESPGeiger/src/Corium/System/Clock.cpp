@@ -21,6 +21,7 @@
 #include <sys/time.h>
 #include "Uptime.h"
 #include "RtcMap.h"
+#include "Tz.h"
 #include "Corium/Logger/Logger.h"
 #include "Corium/Util/StringUtil.h"
 
@@ -41,14 +42,8 @@ void onStep(StepFn fn) { s_on_step = fn; }
 
 // Local minus UTC, in minutes
 void refreshTzOffsetMin() {
-  time_t now = time(NULL);
-  struct tm loc, utc;
-  localtime_r(&now, &loc);
-  gmtime_r(&now, &utc);
-  int days = loc.tm_yday - utc.tm_yday;
-  if (days > 1) days = -1;   // across new year
-  else if (days < -1) days = 1;
-  tzOffsetMin = (int16_t)((days * 24 + loc.tm_hour - utc.tm_hour) * 60 + loc.tm_min - utc.tm_min);
+  bool dst;
+  tzOffsetMin = (int16_t)(Tz::offsetAt(time(NULL), &dst) / 60);
 }
 
 bool onSync(Source s) {

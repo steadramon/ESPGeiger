@@ -72,9 +72,10 @@ namespace Clock {
   }
   constexpr long leapsTo(long y) { return y / 4 - y / 100 + y / 400; }
   constexpr bool leapYear(long y) { return y % 4 == 0 && (y % 100 != 0 || y % 400 == 0); }
-  constexpr int MONTH_START[12] = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334};
+  // Days before month m (0 = Jan, 12 = the year's end) in a common year
+  constexpr int monthStart(int m) { return (367 * (m + 1) - 362) / 12 - (m > 1 ? 2 : 0); }
   constexpr long dayNum(long y, int m, int day) {
-    return (y - 1970) * 365 + leapsTo(y - 1) - leapsTo(1969) + MONTH_START[m] + (m > 1 && leapYear(y)) + day - 1;
+    return (y - 1970) * 365 + leapsTo(y - 1) - leapsTo(1969) + monthStart(m) + (m > 1 && leapYear(y)) + day - 1;
   }
   constexpr time_t dateEpoch(const char* d) {
     return (time_t)dayNum(dateNum(d[7]) * 1000 + dateNum(d[8]) * 100 + dateNum(d[9]) * 10 + dateNum(d[10]),

@@ -126,9 +126,8 @@ struct LinuxConsole : Print {
 };
 inline LinuxConsole Serial;
 
-// 8266 core: pwm range, and the time zone as the C library has it
+// 8266 core: pwm range
 inline void analogWriteRange(uint32_t) {}
-inline void setTZ(const char* posix) { setenv("TZ", posix, 1); tzset(); }
 inline void configTime(long, int, const char*, const char* = nullptr, const char* = nullptr) {}
 inline void configTime(const char*, const char*, const char* = nullptr, const char* = nullptr) {}
 

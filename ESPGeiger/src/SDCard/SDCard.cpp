@@ -29,6 +29,7 @@
 #include "Corium/System/Uptime.h"
 #include "Corium/System/DeviceInfo.h"
 #include "Corium/System/Lifecycle.h"
+#include "Corium/System/Tz.h"
 #include "Corium/System/Yield.h"
 #include "Corium/Util/StringUtil.h"
 #include "Corium/Util/Words.h"
@@ -126,9 +127,8 @@ static uint32_t fat_stamp(const struct tm& t) {
 }
 
 static void fat_now(uint16_t *date, uint16_t *tod) {
-  time_t now = corium::Clock::now();
   struct tm t;
-  localtime_r(&now, &t);
+  corium::Tz::localTm(corium::Clock::now(), &t);
   uint32_t s = fat_stamp(t);
   *date = (uint16_t)(s >> 16);
   *tod = (uint16_t)s;
@@ -204,7 +204,7 @@ static uint32_t clusters_of(uint32_t bytes) {
 static uint32_t year_ago() {
   time_t cutoff_t = corium::Clock::now() - (365L * 86400L);
   struct tm tmv;
-  localtime_r(&cutoff_t, &tmv);
+  corium::Tz::localTm(cutoff_t, &tmv);
   return fat_stamp(tmv);
 }
 
