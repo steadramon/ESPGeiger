@@ -290,6 +290,8 @@ public:
   static bool restartPending();  // a commit since boot changed a P_REBOOT row
   // false = no saved file, running on defaults
   static bool stored(const char* module);
+  // true = no group has a saved file: a fresh flash, or after a factory reset
+  static bool blank();
   // true if nothing is waiting to write and nothing was refused at load
   static bool landed(const char* module);
   // false = refused at load so the default stands. If two or more in a group were refused, every row reads false

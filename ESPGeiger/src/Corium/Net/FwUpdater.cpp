@@ -51,7 +51,7 @@ CORIUM_PSTR(K_AUTO, "auto");
 CORIUM_PSTR(K_START, "start");
 CORIUM_PSTR(K_END, "end");
 CORIUM_PSTR(FW_L_AUTO, "Install updates automatically");
-CORIUM_PSTR(FW_H_AUTO, "A new version goes in by itself, only inside the hours below");
+CORIUM_PSTR(FW_H_AUTO, "Only between the hours set below.");
 CORIUM_PSTR(FW_L_START, "Install window opens (hour)");
 CORIUM_PSTR(FW_L_END, "Install window closes (hour)");
 CORIUM_PSTR(FW_P_CHAN, "[a-z]+");
@@ -60,7 +60,7 @@ CORIUM_PSTR(FW_P_HOST, "[A-Za-z0-9._:\\-]+");
 static const Pref FW_PREF_ITEMS[] PROGMEM = {
   {K_CHAN,  nullptr,    nullptr,   "",                    FW_P_CHAN, 0, 0,  7,                   P_STRING, P_HIDDEN | P_LOCAL},
   {K_HOST,  nullptr,    nullptr,   "",                    FW_P_HOST, 0, 0,  CORIUM_HOST_MAX + 6, P_STRING, P_HIDDEN | P_LOCAL},
-  {K_AUTO,  FW_L_AUTO,  FW_H_AUTO, STR(FWU_AUTO_DEFAULT), nullptr,   0, 0,  0,                   P_BOOL,   0},
+  {K_AUTO,  FW_L_AUTO,  FW_H_AUTO, "0",                   nullptr,   0, 0,  0,                   P_BOOL,   0},
   {K_START, FW_L_START, nullptr,   STR(FWU_AUTO_START),   nullptr,   0, 23, 0,                   P_UINT,   0},
   {K_END,   FW_L_END,   nullptr,   STR(FWU_AUTO_END),     nullptr,   0, 23, 0,                   P_UINT,   0},
 };
@@ -190,6 +190,10 @@ static Chan pick() {
 }
 
 void FwUpdater::onPrefsLoaded() {
+#if FWU_AUTO_DEFAULT
+  // no file at all is a new install, an updated board has files and keeps its off
+  if (Prefs::blank() && Prefs::put("fw", K_AUTO, "1")) (void)Prefs::commit(false);
+#endif
   Chan c = pick();
   if (c != _chan) {
     _chan = c;

@@ -74,7 +74,7 @@
 #define FWU_RELEASE_URL "https://github.com/steadramon/ESPGeiger/releases/tag/v"   // then the version
 #endif
 #ifndef FWU_AUTO_DEFAULT
-#define FWU_AUTO_DEFAULT 0   // auto install pref
+#define FWU_AUTO_DEFAULT 1   // 1 = a new install has auto install on, 0 = off. The pref default stays off
 #endif
 #ifndef FWU_AUTO_START
 #define FWU_AUTO_START 2   // local hour, window opens

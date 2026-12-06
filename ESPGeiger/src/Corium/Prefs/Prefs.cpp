@@ -1107,6 +1107,13 @@ bool corium::Prefs::stored(const char* module) {
   return gs && gs->stored;
 }
 
+bool corium::Prefs::blank() {
+  for (size_t i = 0; i < s_group_count; i++) {
+    if (s_groups[i].stored) return false;
+  }
+  return true;
+}
+
 bool corium::Prefs::landed(const char* module) {
   GroupShadow* gs = find_group(module);
   return gs && gs->dirty == CLEAN && !gs->partial;
