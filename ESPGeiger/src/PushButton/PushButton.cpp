@@ -95,9 +95,10 @@ static void set_pin_slot(uint8_t slot, int pin) {
   b.deb.reset(down, now);
   b.down_ms = now;
   b.long_fired = down;
-  bool on = s_btn[0].pin >= 0 || s_btn[1].pin >= 0;
-  corium::Registry::every(&pushbutton, on ? POLL_MS : 0);
+  corium::Registry::every(&pushbutton, PushButton::present() ? POLL_MS : 0);
 }
+
+bool PushButton::present() { return s_btn[0].pin >= 0 || s_btn[1].pin >= 0; }
 
 void PushButton::set_pin(int pin)  { set_pin_slot(0, pin); }
 void PushButton::set_pin2(int pin) { set_pin_slot(1, pin); }

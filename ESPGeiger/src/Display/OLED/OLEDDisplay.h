@@ -26,6 +26,7 @@
 #include <U8g2lib.h>
 #include "App/AppConfig.h"
 #include "Corium/Module/Module.h"
+#include "Corium/System/FastMillis.h"
 #include "Corium/Prefs/Prefs.h"
 #include "Display/DisplayBackend.h"
 #include "Display/DisplayType.h"
@@ -34,6 +35,11 @@ class EGHttpServer;
 
 #ifndef OLED_PAGES
 #define OLED_PAGES 4
+#endif
+
+// seconds off page 1 before it goes back, no button boards only. 0 = never
+#ifndef OLED_HOME_S
+#define OLED_HOME_S 30
 #endif
 
 #ifndef OLED_WIDTH
@@ -162,6 +168,7 @@ public:
     void redraw(unsigned long now);   // draw a frame now, the page changed
     void next_frame(unsigned long now);
     void take_events(unsigned long now);
+    bool go_home(unsigned long now);
     void draw_frame(unsigned long now);
     uint16_t loop_ms() const;
     unsigned long frame_ms() const;
@@ -213,6 +220,7 @@ public:
     char _page4_num[8] = {};
     uint8_t _page4_variant = 0;
     uint8_t _last_page = 0;
+    corium::Stamp _away;   // when the page last changed
     bool _p1_alt = false;
     // 0xFF.. = force a render
     P1 _p1_last = { 0xFFFFFFFFu, -1, P1_LIVE, 0, 0xFFu, 0 };

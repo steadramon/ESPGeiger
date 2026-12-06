@@ -36,7 +36,7 @@ Three settings in the **Display** section of the [Config page](/configuration#di
 
 On page 1 a warning sign left of the CPM shows the warning level is reached; at the alert level the sign sits in a white box.
 
-On builds **without** a push button, only the schedule applies.
+On builds **without** a push button, only the schedule applies. A tap from the [`/screen`](#browser-screen-viewer) page changes the page, and the OLED goes back to page 1 after 30 seconds.
 
 On builds **with** a push button, the resolution order is:
 

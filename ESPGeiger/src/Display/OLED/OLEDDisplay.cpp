@@ -27,6 +27,9 @@
 #include "fonts.h"
 #include "logo.h"
 #include "Display/Display.h"
+#ifdef GEIGER_PUSHBUTTON
+#include "PushButton/PushButton.h"
+#endif
 #include "Display/DisplayType.h"
 #include "Corium/Logger/Logger.h"
 #include "Corium/Measure/Measure.h"
@@ -248,6 +251,7 @@ void SSD1306Display::page_changed(unsigned long now) {
     if (s_static_noise) { free(s_static_noise); s_static_noise = nullptr; }
   }
   _last_page = oled_page;
+  _away.mark(now);
   _next_render_due = now;
   corium::Registry::every(&display, loop_ms());
 }
@@ -393,9 +397,25 @@ void SSD1306Display::loop(unsigned long now) {
   draw_frame(now);
 }
 
+// web tap pages on, no button to go back. Matrix and static stay
+bool SSD1306Display::go_home(unsigned long now) {
+  if (!OLED_HOME_S || oled_page == PAGE_MAIN) return false;
+  if (oled_page == PAGE_SAVER) return false;   // matrix, static, the tiny meter
+  if (_away.fresh(now, OLED_HOME_S * 1000UL)) return false;
+#ifdef GEIGER_PUSHBUTTON
+  return !PushButton::present();
+#else
+  return true;
+#endif
+}
+
 void SSD1306Display::take_events(unsigned long now) {
   if (oled_page > OLED_PAGES) oled_page = PAGE_MAIN;
   if (oled_page != _last_page) page_changed(now);
+  if (go_home(now)) {
+    oled_page = PAGE_MAIN;
+    oled_last_update = 0;
+  }
   if (oled_page == PAGE_SAVER) display.wake(now);
 #ifdef APP_NOTICE
   // A notice going up or down redraws the lot now
