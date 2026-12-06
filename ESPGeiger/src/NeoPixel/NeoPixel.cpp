@@ -98,12 +98,7 @@ void NeoPixel::precompute_blip() {
 
 #ifndef NEOPIXEL_PIN_BLOCKED
 static int8_t claim_pin(int p) {
-  if (p < 0) return -1;
-  if (const char* why = corium::PinSafety::claimOutput(p, PSTR("NeoPx"))) {
-    corium::Log::console(PSTR("NeoPixel: pin=%d unsafe (%s) - disabled"), p, why);
-    return -1;
-  }
-  return (int8_t)p;
+  return (int8_t)corium::PinSafety::take(p, corium::PinSafety::USE_OUT, PSTR("NeoPx"));
 }
 #endif
 

@@ -46,3 +46,4 @@ const char W_BAD_FORMAT[]   PROGMEM = "bad format";
 const char W_TOO_SHORT[]    PROGMEM = "too short";
 const char W_TOO_LONG[]     PROGMEM = "too long";
 const char W_OOM[]          PROGMEM = "out of memory";
+const char W_NO_MEM[]       PROGMEM = "%s: no memory";

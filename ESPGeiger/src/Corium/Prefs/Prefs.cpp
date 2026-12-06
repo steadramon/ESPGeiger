@@ -27,6 +27,7 @@
 #include "Corium/System/PinSafety.h"
 #include "Corium/System/StatusWord.h"
 #include "Corium/Util/Bytes.h"
+#include "Corium/Util/Scratch.h"
 #include "Corium/Util/StringUtil.h"
 #include "Corium/Util/Words.h"
 #ifndef CORIUM_PREFS_NO_LEGACY
@@ -419,7 +420,8 @@ CORIUM_NODISCARD bool write_group(GroupShadow& gs, bool stage = false) {
     corium::Log::console(PSTR("Prefs: Group %s too large (%u)"), gs.group->moduleId, (unsigned)total);
     return false;
   }
-  uint8_t* buf = (uint8_t*)malloc(total);
+  corium::Scratch scratch(total);
+  uint8_t* buf = scratch.p;
   if (!buf) return false;
   corium::putMagic(buf);
   size_t pos = corium::PREFS_MAGIC_LEN;
@@ -436,7 +438,6 @@ CORIUM_NODISCARD bool write_group(GroupShadow& gs, bool stage = false) {
   corium::putTail(buf, pos);
   const char* id = gs.group->moduleId;
   bool ok = stage ? s_storage.stageGroup(id, buf, total) : s_storage.writeGroup(id, buf, total);
-  free(buf);
   if (ok && !stage) gs.stored = true;
   return ok;
 }

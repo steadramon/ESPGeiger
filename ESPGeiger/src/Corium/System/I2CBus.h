@@ -21,6 +21,7 @@
 
 #include <stdint.h>
 #include "App/AppConfig.h"
+#include "Corium/System/Retry.h"
 #include "Corium/Util/Attr.h"
 
 // i2c.sda/scl defaults, the app's if it sets them, else per chip
@@ -58,10 +59,9 @@ namespace I2CBus {
     enum Edge : uint8_t { SAME, LOST, BACK };
     static constexpr uint8_t FAILS = 3;
     static constexpr uint32_t RETRY_MS = 60000;
-    uint8_t fails = 0;
-    uint32_t retry = 0;
-    bool lost() const { return fails >= FAILS; }
-    bool skip(uint32_t now) const;   // true = don't send, now is fastMillis()
+    Retry retry;
+    bool lost() const { return retry.fails >= FAILS; }
+    bool skip(uint32_t now) const { return lost() && !retry.due(now); }   // true = don't send, now is fastMillis()
     Edge result(bool ok, uint32_t now);   // LOST on the 3rd bad one, BACK on a good one after
   };
 }

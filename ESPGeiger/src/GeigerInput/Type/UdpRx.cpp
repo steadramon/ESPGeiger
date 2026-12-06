@@ -214,14 +214,7 @@ GeigerUdpRx::ProducerRecord* GeigerUdpRx::producer(const char* chipid,
 
 // Rate limits the log so a flood can't log every packet
 bool GeigerUdpRx::logOk() {
-  uint32_t now = corium::fastMillis();
-  if (now - _log_at >= 60000UL) {
-    _log_at = now;
-    _log_left = UDPRX_LOG_MAX;
-  }
-  if (!_log_left) return false;
-  _log_left--;
-  return true;
+  return _log.take(corium::fastMillis(), 60000UL, UDPRX_LOG_MAX);
 }
 
 // A gap up to 1024 is credited now, up to 65535 is drained in, anything bigger is a resync

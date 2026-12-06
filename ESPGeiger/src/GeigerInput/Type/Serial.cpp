@@ -208,9 +208,8 @@ void GeigerSerial::secondTicker() {
 void GeigerSerial::drainPort() {
   static const char DRAIN[] PROGMEM = "GeigerSerial: %u bad lines, draining port";
   unsigned long now = corium::fastMillis();
-  if (now - _last_drain_log > 60000UL) {
+  if (_drain_log.take(now, 60000UL, 1)) {
     corium::Log::console(DRAIN, _bad_streak);
-    _last_drain_log = now;
   } else {
     corium::Log::debug(DRAIN, _bad_streak);
   }

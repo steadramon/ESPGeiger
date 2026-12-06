@@ -38,4 +38,20 @@ static inline bool takeToken(uint32_t now, uint32_t& last, uint8_t& tokens,
   return true;
 }
 
+// lines a window, max. Starts at the first call after the last ended, first from 0
+struct LogGate {
+  uint32_t at = 0;
+  uint8_t left;
+  explicit LogGate(uint8_t max) : left(max) {}
+  bool take(uint32_t now, uint32_t window, uint8_t max) {
+    if (now - at >= window) {
+      at = now;
+      left = max;
+    }
+    if (!left) return false;
+    left--;
+    return true;
+  }
+};
+
 #endif

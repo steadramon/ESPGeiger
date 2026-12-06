@@ -54,7 +54,7 @@ void Feed::configure(bool on, uint16_t port) {
   close();
   _on = on;
   _port = port;
-  _retry_set = false;   // the new setting binds at once
+  _retry.ok();   // the new setting binds at once
   _err = E_NONE;
   _state = (on && !_stopped) ? F_WAIT : F_OFF;
   _group_ok = false;
@@ -125,6 +125,12 @@ bool Feed::open() {
   return true;
 }
 
+// group retried at the same pace
+void Feed::group_wait(const Now& now) {
+  if (_group_ok) _retry.ok();
+  else _retry.fail(now.ms, GW_UDP_RETRY_MS, 0);
+}
+
 // sockets open for this connect, or made. New connect lost the group, a failed bind waits
 bool Feed::ensure(const Now& now, uint32_t session) {
   bool was_bound = _state == F_BOUND, was_group = _group_ok;
@@ -137,8 +143,7 @@ bool Feed::ensure(const Now& now, uint32_t session) {
       return true;
     } else if (GW_FEED_TWO) {   // the unicast socket stays, the group is tried alone
       _group_ok = join_group();
-      _retry_set = !_group_ok;
-      _retry_at = now.ms + GW_UDP_RETRY_MS;
+      group_wait(now);
       if (_group_ok) corium::Log::console(PSTR("Gateway: UDP feed joined the group"));
       return true;
     } else {   // the one socket is made again
@@ -149,14 +154,12 @@ bool Feed::ensure(const Now& now, uint32_t session) {
   Err was = _err;
   if (!open()) {
     _bind_fails++;
-    _retry_at = now.ms + GW_UDP_RETRY_MS;
-    _retry_set = true;
+    _retry.fail(now.ms, GW_UDP_RETRY_MS, 0);
     if (_state != F_FAILED || was != _err) corium::Log::console(PSTR("Gateway: UDP feed not bound on :%u"), (unsigned)_port);
     _state = F_FAILED;
     return false;
   }
-  _retry_set = !_group_ok;
-  _retry_at = now.ms + GW_UDP_RETRY_MS;
+  group_wait(now);
   _session = session;
   _state = F_BOUND;
   if (!was_bound || was_group != _group_ok) {
@@ -169,7 +172,7 @@ bool Feed::loop(const Now& now, bool link, uint32_t session) {
   if (!_on || _stopped) return false;
   if (!link) {   // group goes with the link
     close();
-    _retry_set = false;   // a wait that began before the outage is over with it, the clock may have wrapped since
+    _retry.ok();   // outage ends the wait, clock may have wrapped
     _state = F_WAIT;
     return false;
   }

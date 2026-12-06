@@ -26,6 +26,7 @@
 #ifdef ESPG_GATEWAY
 
 #include "Corium/Platform/Chip.h"
+#include "Corium/System/Retry.h"
 #include "GwTable.h"
 #include "Corium/Net/IgmpRefresh.h"
 #include <IPAddress.h>
@@ -85,7 +86,8 @@ private:
   void close();
   bool open();
   bool join_group();
-  bool gate_open(const Now& now) const { return !_retry_set || (int32_t)(now.ms - _retry_at) >= 0; }
+  bool gate_open(const Now& now) const { return _retry.due(now.ms); }
+  void group_wait(const Now& now);
   bool ensure(const Now& now, uint32_t session);
   void drain(WiFiUDP* u, uint8_t& budget, const Now& now);
 
@@ -98,11 +100,10 @@ private:
   bool _on = false;
   bool _stopped = false;
   bool _group_ok = false;
-  bool _retry_set = false;
   bool _flip = false;
   uint16_t _port = GW_UDP_PORT;
   uint32_t _session = 0;
-  uint32_t _retry_at = 0;
+  corium::Retry _retry;   // a failed bind or join, GW_UDP_RETRY_MS on
   uint32_t _read = 0, _rebinds = 0, _bind_fails = 0;
 };
 

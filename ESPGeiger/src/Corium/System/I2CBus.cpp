@@ -75,12 +75,8 @@ void corium::I2CBus::pins(uint8_t sda, uint8_t scl) {
 bool corium::I2CBus::begin() {
   if (s_up) return true;
   if (s_sda == NO_PIN || s_scl == NO_PIN) return false;
-  const char* why = corium::PinSafety::claimOutput(s_sda, corium::PinSafety::I2C);
-  if (!why) why = corium::PinSafety::claimOutput(s_scl, corium::PinSafety::I2C);
-  if (why) {
-    corium::Log::console(PSTR("I2C: Pins %u/%u unsafe (%s)"), s_sda, s_scl, why);
-    return false;
-  }
+  if (corium::PinSafety::take(s_sda, corium::PinSafety::USE_OUT, corium::PinSafety::I2C) < 0 ||
+      corium::PinSafety::take(s_scl, corium::PinSafety::USE_OUT, corium::PinSafety::I2C) < 0) return false;
   Wire.begin(s_sda, s_scl);
 #ifdef ESP8266
   Wire.setClockStretchLimit(CORIUM_I2C_STRETCH_US);
@@ -102,18 +98,14 @@ bool corium::I2CBus::probe(uint8_t addr) {
   return Wire.endTransmission() == 0;
 }
 
-bool corium::I2CBus::Gate::skip(uint32_t now) const {
-  return lost() && !corium::reached(now, retry);
-}
-
 corium::I2CBus::Gate::Edge corium::I2CBus::Gate::result(bool ok, uint32_t now) {
   if (ok) {
     Edge e = lost() ? BACK : SAME;
-    fails = 0;
+    retry.ok();
     return e;
   }
-  retry = now + RETRY_MS;
-  return fails < FAILS && ++fails == FAILS ? LOST : SAME;
+  retry.fail(now, RETRY_MS, 0);
+  return retry.fails == FAILS ? LOST : SAME;
 }
 
 #endif

@@ -86,10 +86,7 @@ const corium::PrefGroup* PulseOut::prefsGroup() { return &PULSE_PREF_GROUP; }
 
 static int8_t claim_pin(bool enabled, int p) {
   if (!enabled || p < 0) return -1;
-  const char* why = corium::PinSafety::claimOutput(p, PO_NAME);
-  if (!why) return (int8_t)p;
-  corium::Log::console(PSTR("PulseOut: pin=%d unsafe (%s)"), p, why);
-  return -1;
+  return (int8_t)corium::PinSafety::take(p, corium::PinSafety::USE_OUT, PO_NAME);
 }
 
 // The pin is corium::P_REBOOT, msTicker keeps the one it booted with

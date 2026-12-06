@@ -30,6 +30,7 @@
 
 #include "GeigerInput/GeigerInput.h"
 #include "Corium/System/FastMillis.h"
+#include "Corium/Util/TokenBucket.h"
 #ifdef CORIUM_LINUX
 #include "GeigerInput/Gmc.h"
 #endif
@@ -67,7 +68,7 @@ class GeigerSerial final : public GeigerInput
     corium::Stamp _drain;
     corium::Stamp _cps_seen;
     bool _ok = false;
-    unsigned long _last_drain_log = 0;
+    LogGate _drain_log{1};
     void drainPort();
     bool _use_cps = false;
 #ifdef CORIUM_LINUX

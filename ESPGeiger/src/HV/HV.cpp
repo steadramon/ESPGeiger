@@ -559,15 +559,13 @@ static void hv_lifecycle(corium::Lifecycle::Event e) {
 }
 
 void HV::set_pwm_pin(int pin) {
-  const char* why = nullptr;
 #ifdef ESP8266
-  if (pin == 16) why = PSTR("no PWM on GPIO16");
-#endif
-  if (!why) why = corium::PinSafety::claimOutput(pin, PSTR("HV"));
-  if (why) {
-    corium::Log::console(PSTR("HV: pwm_pin=%d unsafe (%s) - disabled"), pin, why);
+  if (pin == 16) {
+    corium::Log::console(PSTR("HV: pin=16 unsafe (no PWM on GPIO16)"));
     pin = -1;
   }
+#endif
+  pin = corium::PinSafety::take(pin, corium::PinSafety::USE_OUT, PSTR("HV"));
   _pwm_pin = pin;
   if (pin < 0) return;
   // Hold the gate low until begin(), in safe mode too

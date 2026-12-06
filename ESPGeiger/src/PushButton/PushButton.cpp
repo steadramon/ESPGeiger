@@ -81,10 +81,7 @@ PushButton::PushButton() {
 static void set_pin_slot(uint8_t slot, int pin) {
   if (slot >= 2) return;
   BtnState& b = s_btn[slot];
-  if (const char* why = corium::PinSafety::claimButton(pin, PSTR("Btn"))) {
-    corium::Log::console(PSTR("Btn: pin=%d unsafe (%s) - disabled"), pin, why);
-    pin = -1;
-  }
+  pin = corium::PinSafety::take(pin, corium::PinSafety::USE_BUTTON, PSTR("Btn"));
   if (pin == b.pin) return;
   uint32_t now = corium::fastMillis();
   bool down = false;

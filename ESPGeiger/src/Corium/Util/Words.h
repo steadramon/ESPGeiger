@@ -51,5 +51,6 @@ extern const char W_BAD_FORMAT[] PROGMEM;
 extern const char W_TOO_SHORT[] PROGMEM;
 extern const char W_TOO_LONG[] PROGMEM;
 extern const char W_OOM[] PROGMEM;
+extern const char W_NO_MEM[] PROGMEM;   // "%s: no memory"
 
 #endif

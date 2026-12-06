@@ -64,11 +64,8 @@ static void alert_lifecycle(corium::Lifecycle::Event e) {
 // Runs every boot, safe mode too, so the output is off before WiFi joins
 void AlertOut::park() {
   int p = corium::Prefs::getInt("alert", EG_K_PIN);
-  if (p < 0 || p > MAX_GPIO_PIN) return;
-  if (const char* why = corium::PinSafety::claimOutput(p, PSTR("AlertOut"))) {
-    corium::Log::console(PSTR("AlertOut: pin=%d unsafe (%s)"), p, why);
-    return;
-  }
+  if (p < 0) return;
+  if (corium::PinSafety::take(p, corium::PinSafety::USE_OUT, PSTR("AlertOut")) < 0) return;
   _invert = (uint8_t)corium::Prefs::getUInt("alert", EG_K_POLARITY) & 1;   // safe mode skips onPrefsLoaded, so read it here
   _pin = (int8_t)p;
   pinMode(_pin, OUTPUT);

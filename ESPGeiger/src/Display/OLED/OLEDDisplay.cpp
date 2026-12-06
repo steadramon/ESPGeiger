@@ -186,24 +186,19 @@ void SSD1306Display::drawStrP(int16_t x, int16_t y, const char* s) {
 
 #ifndef OLED_PINS_BLOCKED
 // Falls back to the default if the pin is unsafe, and claims that one instead
-static uint8_t safe_pin(uint8_t want, uint8_t def, const char* owner, const char* fmt) {
-  const char* why = corium::PinSafety::claimOutput((int)want, owner);
-  if (!why) return want;
-  corium::Log::console(fmt, want, why, def);
-  if (def != 255) corium::PinSafety::claim((int)def, owner);
-  return def;
+static uint8_t safe_pin(uint8_t want, uint8_t def, const char* owner) {
+  int16_t p = corium::PinSafety::take(want, corium::PinSafety::USE_OUT, owner);
+  if (p < 0 && def != 255) p = corium::PinSafety::take(def, corium::PinSafety::USE_OUT, owner);
+  return p < 0 ? 255 : (uint8_t)p;
 }
 #endif
 
 void SSD1306Display::load_pins() {
 #ifndef OLED_PINS_BLOCKED
-  _pin_sda = safe_pin((uint8_t)corium::Prefs::getUInt("i2c", corium::K_SDA), _pin_sda, corium::PinSafety::I2C,
-                      PSTR("OLED: sda=%u unsafe (%s) - keeping default %u"));
-  _pin_scl = safe_pin((uint8_t)corium::Prefs::getUInt("i2c", corium::K_SCL), _pin_scl, corium::PinSafety::I2C,
-                      PSTR("OLED: scl=%u unsafe (%s) - keeping default %u"));
+  _pin_sda = safe_pin((uint8_t)corium::Prefs::getUInt("i2c", corium::K_SDA), _pin_sda, corium::PinSafety::I2C);
+  _pin_scl = safe_pin((uint8_t)corium::Prefs::getUInt("i2c", corium::K_SCL), _pin_scl, corium::PinSafety::I2C);
   uint8_t rst = (uint8_t)corium::Prefs::getUInt("display", K_RST);
-  _pin_rst = rst == 255 ? 255 : safe_pin(rst, _pin_rst, PIN_OWNER,
-                                         PSTR("OLED: rst=%u unsafe (%s) - keeping default %u"));
+  _pin_rst = rst == 255 ? 255 : safe_pin(rst, _pin_rst, PIN_OWNER);
 #endif
 #if DISP_MANY
   _type = (uint8_t)corium::Prefs::getUInt("display", EG_K_TYPE);

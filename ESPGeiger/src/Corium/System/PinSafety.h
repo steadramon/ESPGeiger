@@ -62,6 +62,9 @@ const char* claimButton(int pin, const char* owner);   // input without the stra
 
 enum Use : uint8_t { USE_OUT, USE_IN, USE_BUTTON };
 
+// The pin, or -1 and one log line. A pin of -1 is -1
+int16_t take(int pin, Use use, const char* owner);
+
 // A pin the board wires up, a null owner ends the table (PROGMEM)
 struct Fixed { const char* owner; int8_t pin; Use use; };
 

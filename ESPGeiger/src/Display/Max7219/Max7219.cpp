@@ -296,10 +296,7 @@ void Max7219Display::read_prefs() {
 bool Max7219Display::claim_pins() {
   const int8_t pins[] = {_din, _clk, tm() ? (int8_t)-1 : _cs};
   for (int8_t p : pins) {
-    if (const char* why = corium::PinSafety::claimOutput(p, PSTR("Max7219"))) {
-      corium::Log::console(PSTR("MAX7219: pin=%d unsafe (%s) - disabled"), p, why);
-      return false;
-    }
+    if (p >= 0 && corium::PinSafety::take(p, corium::PinSafety::USE_OUT, PSTR("Max7219")) < 0) return false;
   }
   return true;
 }

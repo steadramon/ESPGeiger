@@ -29,6 +29,7 @@
 #include "Corium/System/BootGuard.h"
 #include "Corium/Net/Wifi.h"
 #include "Corium/Net/WifiInfo.h"
+#include "Corium/Util/Scratch.h"
 #include "Corium/Util/StringUtil.h"
 #include "Corium/Util/Words.h"
 #include "Corium/System/Lifecycle.h"
@@ -987,16 +988,15 @@ void corium::WebPortal::sendf(EGHttpResponse& res, PGM_P fmt, ...) {
     res.sendChunk(buf, (size_t)n);
     return;
   }
-  char* big = (char*)malloc((size_t)n + 1);
-  if (!big) {
-    corium::Log::console(PSTR("Web: %d B line not sent, no memory"), n);
+  corium::Scratch big((size_t)n + 1);
+  if (!big.p) {
+    corium::Log::console(W_NO_MEM, PSTR("Web"));
     return;
   }
   va_start(ap, fmt);
-  vsnprintf_P(big, (size_t)n + 1, fmt, ap);
+  vsnprintf_P(big.text(), (size_t)n + 1, fmt, ap);
   va_end(ap);
-  res.sendChunk(big, (size_t)n);
-  free(big);
+  res.sendChunk(big.text(), (size_t)n);
 }
 
 static void metrics_render_info(EGHttpResponse& res, const char* cid, const char* name) {

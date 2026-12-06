@@ -23,6 +23,8 @@
 #include <string.h>
 #include "Corium/Logger/Logger.h"
 #include "Corium/Module/Registry.h"
+#include "Corium/Util/Scratch.h"
+#include "Corium/Util/Words.h"
 #include "Corium/System/Clock.h"
 #include "Counter/CounterUpload.h"
 #include "Counter/CounterMaths.h"
@@ -209,20 +211,21 @@ bool URADMonitor::prepare(char* url, size_t cap, const char** body) {
                      cpm, hvs, envs);
   if (!urlFits(n, cap)) return false;
 
-  // empty, so it still says Content-Length: 0. post() frees it
-  char* b = (char*)malloc(1);
-  if (!b) {
-    corium::Log::console(PSTR("uRADMonitor: malloc failed"));
+  // empty, so it still says Content-Length: 0
+  corium::Scratch b(1);
+  if (!b.p) {
+    corium::Log::console(W_NO_MEM, logTag());
     notePublish(false);
     return false;
   }
-  b[0] = '\0';
+  b.p[0] = '\0';
 
   _hdr[0] = {UR_X_UID, user};
   _hdr[1] = {UR_X_KEY, key};
   _hdr[2] = {UR_X_DID, _id};
   corium::Log::debug(PSTR("uRADMonitor: POST %s %s"), _id, url);
-  *body = b;
+  *body = b.text();
+  (void)b.give();   // post() frees it
   return true;
 }
 #endif

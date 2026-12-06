@@ -22,6 +22,7 @@
 #include "GeigerInput/GeigerInput.h"
 #include "UdpBlip/UdpBlip.h"
 #include "Corium/Util/MathUtil.h"
+#include "Corium/Util/TokenBucket.h"
 #include "Corium/Net/IgmpRefresh.h"
 #include <IPAddress.h>
 
@@ -164,8 +165,7 @@ private:
   float _drain_partial = 0.0f;
   bool  _draining      = false;   // int guard
   bool  _any_packet    = false;
-  uint32_t _log_at = 0;
-  uint8_t  _log_left = UDPRX_LOG_MAX;
+  LogGate _log{UDPRX_LOG_MAX};
 
   ProducerRecord _producers[UDPRX_PRODUCER_SLOTS] = {};
   uint8_t _producers_seen = 0;

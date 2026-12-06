@@ -23,6 +23,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include "Corium/Util/Scratch.h"
 #include "Radio/RadioLimits.h"
 
 #ifdef ESPG_GATEWAY
@@ -35,14 +36,7 @@ static constexpr char PATH_KNOWN_BAD[] = "/known.bad";
 static constexpr char SUFFIX_NEW[] = ".new";   // a write that did not land, never read back
 static constexpr char SUFFIX_BAD[] = ".bad";   // a file that failed its check, kept to look at
 
-// A buffer for one read or write of a file, given back when done. p is null when there was no room
-struct Scratch {
-  uint8_t* p;
-  explicit Scratch(size_t n) : p((uint8_t*)malloc(n)) {}
-  ~Scratch() { free(p); }
-  Scratch(const Scratch&) = delete;
-  Scratch& operator=(const Scratch&) = delete;
-};
+using corium::Scratch;
 
 // Whole file or none. The old file stands until the rename
 bool stage_write(const char* path, const uint8_t* buf, size_t len);

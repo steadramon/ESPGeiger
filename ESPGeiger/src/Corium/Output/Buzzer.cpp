@@ -128,7 +128,7 @@ void watch(void*) {
 const char corium::Buzzer::NAME[] PROGMEM = "Buzzer";
 
 bool corium::Buzzer::begin(int pin, Limits lim) {
-  if (corium::PinSafety::claimOutput(pin, NAME)) return false;
+  if (corium::PinSafety::take(pin, corium::PinSafety::USE_OUT, NAME) < 0) return false;
 #if BUZZER_RMT_NG
   rmt_tx_channel_config_t c = {};
   c.gpio_num = (gpio_num_t)pin;
