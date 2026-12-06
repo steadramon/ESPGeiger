@@ -21,10 +21,9 @@
 #include "Logger.h"
 #include "Corium/System/Clock.h"
 #include "Corium/System/Uptime.h"
+#include "Corium/Util/ByteIO.h"
 
-char corium::Log::_idx = 1;
 corium::Log::LoggingLevels corium::Log::_level = (corium::Log::LoggingLevels)LOG_LEVEL;
-char corium::Log::_log[MAX_LOG_SIZE] = "";
 bool corium::Log::_serial = true;
 
 // On esp32 other tasks log too, so it needs a lock
@@ -92,10 +91,27 @@ void corium::Log::banner(const char* fmt, ...)
   va_end(arg);
 }
 
-static uint8_t next_idx(uint8_t i) { return i == 255 ? 1 : i + 1; }
+static const uint16_t NOOFF = 0xFFFF;   // not walked yet
+static const uint32_t DAY = 86400;
+static const size_t HDR_MAX = 12;   // longest record header is 9 bytes
+
+static_assert(LOG_RING_SIZE >= 2 * (LOG_LINE_MAX + HDR_MAX) && LOG_RING_SIZE < NOOFF, "LOG_RING_SIZE");
+static_assert(offsetof(corium::Log::Cursor, l) == LOG_STAMP_MAX, "stamp room");
+
+// Ring of front coded records, one per line after the oldest:
+//   uvar t      0 = stamp follows: u8 kind, then uvar secs of day (none = no secs)
+//               else secs of day since the last stamped line, +1, mod a day
+//   uvar keep   chars shared with the line before
+//   uvar add    chars after those, then the add bytes
+// oldest and newest line are kept decoded, to drop and to code against
+// a line's idx is its place: s_hidx for the oldest, +1 each
+static uint8_t s_ring[LOG_RING_SIZE];
+static uint16_t s_off = 0, s_used = 0;   // oldest record, bytes of records
+static uint16_t s_hidx = 1, s_next = 1;  // idx of the oldest, idx of the next. Equal = none
+static corium::Log::Line s_head, s_tail;
 
 static bool s_held = false;
-static uint8_t s_owed = 0;   // first line serial hasn't printed yet, 0 = none
+static uint16_t s_owed = 0;   // first line serial hasn't printed yet, 0 = none
 
 void (*corium::Log::wake)() = nullptr;
 
@@ -104,142 +120,299 @@ void corium::Log::hold(bool on) {
   if (!on && s_owed && wake) wake();
 }
 
+static uint16_t inc(uint16_t i) { return i == 0xFFFF ? 1 : i + 1; }
+static uint16_t dec(uint16_t i) { return i == 1 ? 0xFFFF : i - 1; }
+// Lines from a to b, idx run 1..65535 and round
+static uint16_t dist(uint16_t a, uint16_t b) { return b >= a ? b - a : (uint16_t)(b - a + 0xFFFF); }
+static uint16_t wrap(uint32_t o) { return o >= LOG_RING_SIZE ? o - LOG_RING_SIZE : o; }
+
+static void ring_put(uint16_t off, const uint8_t* src, size_t n)
+{
+  size_t a = LOG_RING_SIZE - off;
+  if (n <= a) { memcpy(s_ring + off, src, n); return; }
+  memcpy(s_ring + off, src, a);
+  memcpy(s_ring, src + a, n - a);
+}
+
+static void ring_get(uint8_t* dst, uint16_t off, size_t n)
+{
+  size_t a = LOG_RING_SIZE - off;
+  if (n <= a) { memcpy(dst, s_ring + off, n); return; }
+  memcpy(dst, s_ring + off, a);
+  memcpy(dst + a, s_ring, n - a);
+}
+
+// Bytes of records from off to the last one
+static uint16_t ring_left(uint16_t off)
+{
+  uint16_t e = wrap((uint32_t)s_off + s_used);
+  uint16_t n = e >= off ? e - off : e + LOG_RING_SIZE - off;
+  return n ? n : s_used;
+}
+
+struct Head {
+  uint32_t t, keep, add;
+  uint8_t tk, k, size;
+};
+
+// header at off, left = bytes of records from there. false = not a record
+static bool read_head(const corium::Log::Line& l, uint16_t off, uint16_t left, Head& h)
+{
+  uint8_t b[HDR_MAX];
+  uint16_t n = left < sizeof(b) ? left : sizeof(b);
+  ring_get(b, off, n);
+  ByteReader r(b, n);
+  h.t = l.t;
+  h.tk = h.k = l.tk;
+  uint32_t d = r.uvar();
+  if (d) {
+    if (!h.tk || d > DAY) return false;
+    h.t += d - 1;
+    if (h.t >= DAY) h.t -= DAY;
+  } else {
+    h.k = r.u8();
+    if (h.k > corium::Log::KIND_UPTIME) return false;
+    if (h.k) {
+      h.t = r.uvar();
+      h.tk = h.k;
+    }
+  }
+  h.keep = r.uvar();
+  h.add = r.uvar();
+  h.size = (uint8_t)r.at();
+  return r.ok() && h.t < DAY && h.keep <= l.len && h.add <= LOG_LINE_MAX - h.keep && h.size + h.add <= left;
+}
+
+// Decodes the record at off onto l. Returns its size, 0 = bad record
+// same: false if the text differs, l untouched
+static uint16_t step(corium::Log::Line& l, uint16_t off, uint16_t left, bool same)
+{
+  Head h;
+  if (!read_head(l, off, left, h)) return 0;
+  bool same_text = !h.add && h.keep == l.len && h.k == l.k && h.k;
+  if (same && !same_text) return 0;
+  ring_get((uint8_t*)l.text + h.keep, wrap((uint32_t)off + h.size), h.add);
+  l.len = (uint8_t)(h.keep + h.add);
+  l.t = h.t;
+  l.tk = h.tk;
+  l.k = h.k;
+  l.same = same_text;
+  return (uint16_t)(h.size + h.add);
+}
+
+// Drops the oldest line. A bad record leaves only the newest
+static void drop()
+{
+  uint16_t n = step(s_head, s_off, s_used, false);
+  if (n) {
+    s_off = wrap((uint32_t)s_off + n);
+    s_used -= n;
+    s_hidx = inc(s_hidx);
+  } else {
+    s_head = s_tail;
+    s_used = 0;
+    s_hidx = dec(s_next);
+  }
+}
+
+static void load(corium::Log::Line& l, const char* text, size_t len, uint8_t k, uint32_t t)
+{
+  memcpy(l.text, text, len);
+  l.len = (uint8_t)len;
+  l.k = k;
+  l.same = false;
+  if (k) {
+    l.tk = k;
+    l.t = t;
+  }
+}
+
+// A timed line: clock or uptime stamp, and its seconds of the day
+static uint8_t stamp_now(uint32_t& t)
+{
+#ifndef DISABLE_LOG_TS
+  struct tm tm;
+  if (corium::Clock::localTm(&tm)) {
+    t = (uint32_t)tm.tm_hour * 3600 + (uint32_t)tm.tm_min * 60 + (uint32_t)tm.tm_sec;
+    return corium::Log::KIND_CLOCK;
+  }
+  // * = uptime, not clock
+  corium::Uptime::Split u = corium::Uptime::split((uint32_t)corium::Uptime::seconds());
+  t = (uint32_t)u.h * 3600 + (uint32_t)u.m * 60 + u.s;
+  return corium::Log::KIND_UPTIME;
+#else
+  return corium::Log::KIND_NONE;
+#endif
+}
+
+// stamp: step from the newest line if same kind, else kind and time
+static void put_stamp(ByteWriter& w, uint8_t k, uint32_t t)
+{
+  if (k && k == s_tail.tk) {
+    w.uvar((t >= s_tail.t ? t - s_tail.t : t + DAY - s_tail.t) + 1);
+  } else {
+    w.uvar(0);
+    w.u8(k);
+    if (k) w.uvar(t);
+  }
+}
+
 // Based on arendst/Tasmota addLog (support.ino)
 void corium::Log::AddLog(corium::Log::LoggingLevels level, const char* line, bool timed)
 {
-  char stamp[13] = {};
-#ifndef DISABLE_LOG_TS
-  if (timed) {
-    struct tm t;
-    if (corium::Clock::localTm(&t)) {
-      snprintf_P (stamp, sizeof (stamp), PSTR("%02d:%02d:%02d "), t.tm_hour, t.tm_min, t.tm_sec);
-    } else {
-      // * = uptime, not clock
-      corium::Uptime::Split u = corium::Uptime::split((uint32_t)corium::Uptime::seconds());
-      snprintf_P (stamp, sizeof (stamp), PSTR("%02u:%02u:%02u*"), u.h, u.m, u.s);
-    }
-  }
-#endif
+  uint32_t t = 0;
+  uint8_t k = timed ? stamp_now(t) : KIND_NONE;
   if (_serial && s_held) {
-    if (!s_owed) s_owed = (uint8_t)_idx;
+    if (!s_owed) s_owed = s_next;
   } else if (_serial) {
     flush();   // print the held lines first
-    if (stamp[0]) Serial.print(stamp);
+    char st[LOG_STAMP_MAX];
+    stamp(st, k, t);
+    Serial.print(st);
     Serial.println(line);
   }
 
-  // Delimited, zero-terminated buffer of log lines.
-  // Each entry has this format: [index][log data]['\1']
-  while (_idx == _log[0] ||  // If _log already holds the next index, remove it
-          strlen(_log) + strlen(line) + 13 > MAX_LOG_SIZE)  // 13 = idx + time + '\1' + '\0'
-  {
-    char* it = _log;
-    it++;                                // Skip web_log_index
-    it += strchrspn(it, '\1');           // Skip log line
-    it++;                                // Skip delimiting "\1"
-    memmove(_log, it, MAX_LOG_SIZE -(it-_log));  // Move buffer forward to remove oldest log line
+  size_t len = strlen(line);
+  if (s_next == s_hidx) {   // the first line
+    load(s_head, line, len, k, t);
+    load(s_tail, line, len, k, t);
+    s_next = inc(s_next);
+    return;
   }
-
-  size_t len = strlen(_log);
-  snprintf_P(_log + len, sizeof(_log) - len, PSTR("%c%s%s\1"), _idx, stamp, line);
-  _idx = (char)next_idx((uint8_t)_idx);
+  size_t keep = 0;
+  while (keep < len && keep < s_tail.len && line[keep] == s_tail.text[keep]) keep++;
+  uint8_t h[HDR_MAX];
+  ByteWriter w(h, sizeof(h));
+  put_stamp(w, k, t);
+  w.uvar((uint32_t)keep);
+  w.uvar((uint32_t)(len - keep));
+  size_t need = w.at() + len - keep;
+  while (LOG_RING_SIZE - s_used < need) drop();
+  uint16_t at = wrap((uint32_t)s_off + s_used);
+  ring_put(at, h, w.at());
+  ring_put(wrap((uint32_t)at + w.at()), (const uint8_t*)line + keep, len - keep);
+  s_used += (uint16_t)need;
+  memcpy(s_tail.text + keep, line + keep, len - keep);
+  s_tail.len = (uint8_t)len;
+  s_tail.k = k;
+  if (k) {
+    s_tail.tk = k;
+    s_tail.t = t;
+  }
+  s_next = inc(s_next);
 }
 
-// Reads the next "[idx]line\1", span includes the \1. false = none left
-static bool next_line(const char*& it, const char* stop, uint8_t& idx, const char*& line, size_t& span)
+void corium::Log::stamp(char* out, uint8_t kind, uint32_t t)
 {
-  if (it >= stop || *it == '\0') return false;
-  idx = (uint8_t)*it++;
-  const char* delim = (const char*)memchr(it, '\1', (size_t)(stop - it));
-  if (!delim) return false;
-  line = it;
-  span = (size_t)(delim - it) + 1;
-  it = delim + 1;
-  return true;
+  if (!kind) {
+    out[0] = '\0';
+    return;
+  }
+  snprintf_P(out, LOG_STAMP_MAX, PSTR("%02u:%02u:%02u%c"), (unsigned)(t / 3600), (unsigned)(t / 60 % 60),
+             (unsigned)(t % 60), kind == KIND_CLOCK ? ' ' : '*');
 }
 
-size_t corium::Log::copyLog(uint32_t idx, char* out, size_t cap)
+uint16_t corium::Log::nextIdx()
 {
-  if (!idx || cap < 2) return 0;
-  size_t n = 0;
   LOG_LOCK();
-  const char* it = _log;
-  const char* line;
-  uint8_t cur_idx;
-  size_t span;
-  while (next_line(it, _log + MAX_LOG_SIZE, cur_idx, line, span)) {
-    if (cur_idx == idx) {
-      n = span < cap - 1 ? span : cap - 1;
-      memcpy(out, line, n);
-      break;
+  uint16_t i = s_next;
+  LOG_UNLOCK();
+  return i;
+}
+
+void corium::Log::seek(Cursor& c, uint16_t idx)
+{
+  c.want = idx;
+  c.off = NOOFF;
+  c.steps = 0;
+}
+
+// from c.want on, count = lines in the ring, end = where the reply stops
+// same = only a line with the text c holds
+static bool read(corium::Log::Cursor& c, uint16_t end, uint16_t count, bool same)
+{
+  uint16_t d = dist(s_hidx, c.want);
+  if (same) {
+    if (c.off == NOOFF || !d || d >= count) return false;
+  } else if (d >= count) {   // gone, take the oldest
+    uint16_t e = dist(s_hidx, end);
+    if (!e || e > count) return false;
+    c.want = s_hidx;
+    d = 0;
+  }
+  if (!d) {
+    c.l = s_head;
+    c.l.same = false;
+    c.off = s_off;
+    return true;
+  }
+  if (c.off == NOOFF) {   // walk to the line before it
+    c.l = s_head;
+    c.off = s_off;
+    for (uint16_t i = 1; i < d; i++) {
+      uint16_t n = step(c.l, c.off, ring_left(c.off), false);
+      if (!n) {
+        c.off = NOOFF;
+        return false;
+      }
+      c.off = wrap((uint32_t)c.off + n);
     }
   }
-  LOG_UNLOCK();
-  return n;
+  uint16_t n = step(c.l, c.off, ring_left(c.off), same);
+  c.off = wrap((uint32_t)c.off + n);
+  return n != 0;
 }
 
-// Steps from a to b, indices run 1..255
-static int idx_dist(uint8_t a, uint8_t b) {
-  int d = b - a;
-  return d < 0 ? d + 255 : d;
-}
-
-size_t corium::Log::copySince(uint32_t* idx, uint8_t end, char* out, size_t cap)
+static bool advance(corium::Log::Cursor& c, uint16_t end, bool same)
 {
-  if (*idx > 255 || !end || cap < 2) return 0;
-  uint8_t from = *idx ? (uint8_t)*idx : next_idx(end);
-  int want = idx_dist(from, end);
-  size_t n = 0;
   LOG_LOCK();
-  const char* it = _log;
-  const char* line;
-  uint8_t cur_idx;
-  size_t span;
-  while (next_line(it, _log + MAX_LOG_SIZE, cur_idx, line, span)) {
-    if (idx_dist(from, cur_idx) >= want) continue;
-    if (n + span > cap - 1) {
-      if (n) break;
-      span = cap - 1;   // a single long line, cut the same as copyLog
-    }
-    memcpy(out + n, line, span);
-    n += span;
-    out[n - 1] = '\n';
-    *idx = next_idx(cur_idx);
+  if (!c.want) c.want = s_hidx;
+  uint16_t count = dist(s_hidx, s_next);
+  bool got = count && c.steps < LOG_RING_SIZE && c.want != end && c.want != s_next && read(c, end, count, same);
+  if (got) {
+    c.want = inc(c.want);
+    c.steps++;
   }
   LOG_UNLOCK();
-  return n;
+  return got;
+}
+
+bool corium::Log::next(Cursor& c, uint16_t end)
+{
+  return advance(c, end, false);
+}
+
+bool corium::Log::nextSame(Cursor& c, uint16_t end)
+{
+  return advance(c, end, true);
+}
+
+const char* corium::Log::row(Cursor& c, uint32_t t, size_t& n, char term)
+{
+  char st[LOG_STAMP_MAX];
+  stamp(st, c.l.k, t);
+  size_t sl = strlen(st);
+  char* p = (char*)&c + offsetof(Cursor, l) - sl;
+  memcpy(p, st, sl);
+  c.l.text[c.l.len] = term;
+  n = sl + c.l.len;
+  return p;
 }
 
 // Prints the owed lines, any the ring already dropped are lost
+__attribute__((noinline)) static void print_owed()
+{
+  corium::Log::Cursor c;
+  uint16_t end = s_next;
+  corium::Log::seek(c, s_owed);
+  s_owed = 0;
+  size_t n;
+  while (corium::Log::next(c, end)) Serial.println(corium::Log::row(c, c.l.t, n, '\0'));
+}
+
 void corium::Log::flush()
 {
-  if (!s_owed || s_held) return;
-  uint8_t from = s_owed;
-  s_owed = 0;
-  int want = idx_dist(from, (uint8_t)_idx);
-  const char* it = _log;
-  const char* line;
-  uint8_t cur_idx;
-  size_t span;
-  while (next_line(it, _log + MAX_LOG_SIZE, cur_idx, line, span)) {
-    if (idx_dist(from, cur_idx) >= want) continue;
-    char* end = (char*)line + span - 1;   // swap the \1 in _log for a NUL to print, then put it back
-    *end = '\0';
-    Serial.println(line);
-    *end = '\1';
-  }
-}
-
-// Get span until single character in string
-size_t corium::Log::strchrspn(const char *str1, int character)
-{
-  const char *end = strchr(str1, character);
-  return end ? (size_t)(end - str1) : 0;
-}
-
-char corium::Log::getLogIdx()
-{
-  return _idx;
+  if (s_owed && !s_held) print_owed();
 }
 
 void corium::Log::setSerialOn(bool on)

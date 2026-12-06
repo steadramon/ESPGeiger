@@ -23,10 +23,13 @@
 #include "Arduino.h"
 #include "App/AppConfig.h"
 
-// Web log buffer in bytes, oldest lines drop out
-#ifndef MAX_LOG_SIZE
-#define MAX_LOG_SIZE 4000
+// Web log ring in bytes, front coded records
+// same RAM as the old 4000 byte text buffer
+#ifndef LOG_RING_SIZE
+#define LOG_RING_SIZE 3456
 #endif
+#define LOG_LINE_MAX 255   // chars in a line, without its stamp
+#define LOG_STAMP_MAX 12   // room for "HH:MM:SS*" and then some
 // 0 console, 1 error, 2 info, 3 debug. info/debug compile out when LOG_LEVEL is below them
 #ifndef LOG_LEVEL
 #define LOG_LEVEL    1
@@ -50,11 +53,33 @@ public:
   template <class... A> static void debug(const char*, A...) {}
 #endif
   static void banner(const char* fmt, ...);  // Raw serial, no timestamp
-  // Copies line idx with its '\1' end, at most cap-1 bytes. 0 if it's gone
-  static size_t copyLog(uint32_t idx, char* out, size_t cap);
-  // copies whole lines idx..end-1, idx 0 = all, over 255 = none
-  static size_t copySince(uint32_t* idx, uint8_t end, char* out, size_t cap);
-  static char getLogIdx();   // idx the next line gets, 1..255
+  // idx runs 1..65535 and wraps, never 0
+  static uint16_t nextIdx();   // idx the next line gets
+  enum Kind : uint8_t {KIND_NONE, KIND_CLOCK, KIND_UPTIME};   // no stamp, "HH:MM:SS ", "HH:MM:SS*"
+  struct Line {
+    char text[LOG_LINE_MAX + 1];   // no stamp, len bytes, not a C string
+    uint32_t t;                    // seconds of the day, of the last stamped line
+    uint8_t len, tk, k;            // tk = t's stamp kind, k = this line's
+    bool same;                     // text and stamp kind as the line before (folds)
+  };
+  // A reader's place. next() carries on from the oldest if lines dropped
+  struct Cursor {
+    char room[LOG_STAMP_MAX];   // the stamp goes here, right before l.text
+    Line l;
+    uint16_t off, want;         // next record, idx of the line next() gives
+    uint16_t steps;             // lines since seek, a walk ends at LOG_RING_SIZE
+  };
+  // next() gives line idx first, 0 or gone = the oldest
+  static void seek(Cursor& c, uint16_t idx);
+  // next line into c.l, false at end or none left
+  static bool next(Cursor& c, uint16_t end);
+  // same, only if the text matches c.l, else c stays
+  static bool nextSame(Cursor& c, uint16_t end);
+  // stamp for t, c.l's text and term in one run of n bytes, term not counted. t = c.l.t,
+  // or the first line's after nextSame. Valid until the next call
+  static const char* row(Cursor& c, uint32_t t, size_t& n, char term);
+  // "HH:MM:SS" and the kind's last char, 9 bytes and a NUL, empty for none
+  static void stamp(char* out, uint8_t kind, uint32_t t);
   static void setSerialOn(bool on);
   // For the 8266 tick in SYS context. Lines only go to the ring, serial prints them later
   static void hold(bool on);
@@ -65,9 +90,6 @@ public:
 private:
   static void vlog(LoggingLevels level, bool timed, const char* fmt, va_list arg);
   static void AddLog(LoggingLevels level, const char* line, bool timed = true);
-  static size_t strchrspn(const char *str1, int character);
-  static char _log[MAX_LOG_SIZE];
-  static char _idx;
   static LoggingLevels _level;
   static bool _serial;
 };

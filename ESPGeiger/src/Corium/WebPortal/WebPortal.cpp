@@ -1033,11 +1033,15 @@ void corium::WebPortal::hMetrics(EGHttpRequest& req, EGHttpResponse& res, void*)
   res.endChunked();
 }
 
-// sends log lines idx to end-1, one per row
-static void send_log(EGHttpResponse& res, uint32_t idx, uint8_t end) {
-  char line[256];
-  size_t len;
-  while ((len = corium::Log::copySince(&idx, end, line, sizeof(line))) > 0) res.sendChunk(line, len);
+// Sends log lines idx to end-1, one per row
+static void send_log(EGHttpResponse& res, uint16_t idx, uint16_t end) {
+  corium::Log::Cursor c;
+  corium::Log::seek(c, idx);
+  while (corium::Log::next(c, end)) {
+    size_t len;
+    const char* row = corium::Log::row(c, c.l.t, len, '\n');
+    if (!res.sendChunk(row, len + 1)) return;
+  }
 }
 
 void corium::WebPortal::hWebCmd(EGHttpRequest& req, EGHttpResponse& res, void*) {
@@ -1047,10 +1051,10 @@ void corium::WebPortal::hWebCmd(EGHttpRequest& req, EGHttpResponse& res, void*) 
     return;
   }
   // The reply is whatever the command logged
-  uint32_t idx = (uint8_t)corium::Log::getLogIdx();
+  uint16_t idx = corium::Log::nextIdx();
   bool ok = corium::Console::run(body, req.bodyLen());
   res.beginChunked(ok ? 200 : 400, FPSTR(HTTP_CT_PLAIN));
-  send_log(res, idx, (uint8_t)corium::Log::getLogIdx());
+  send_log(res, idx, corium::Log::nextIdx());
   res.endChunked();
 }
 
@@ -1058,15 +1062,14 @@ void corium::WebPortal::hConsoleStream(EGHttpRequest& req, EGHttpResponse& res, 
   // first line is "<idx>,<tz_min>", then the new log lines
   int32_t c1 = 0;
   parseI32(req.arg(F("c1")), &c1);
-  uint32_t idx = (uint32_t)c1;
 
   res.addHeader(FPSTR(HTTP_H_CACHE), F("no-store"));
   res.beginChunked(200, FPSTR(HTTP_CT_PLAIN));
 
   // Read the index once, sendChunk can yield
-  uint8_t end = (uint8_t)corium::Log::getLogIdx();
+  uint16_t end = corium::Log::nextIdx();
   corium::WebPortal::sendf(res, PSTR("%u,%d\n"), (unsigned)end, corium::Clock::tzOffsetMin);
-  send_log(res, idx, end);
+  if (c1 >= 0 && c1 <= 0xFFFF) send_log(res, (uint16_t)c1, end);
   res.endChunked();
 }
 

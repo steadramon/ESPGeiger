@@ -36,6 +36,18 @@ public:
   uint32_t le32() { return take(4) ? rdLe32(_p + _at - 4) : 0; }
   int8_t i8() { return (int8_t)u8(); }
   int16_t i16() { return (int16_t)le16(); }
+  // 7 bits a byte, low first, high bit = more
+  uint32_t uvar() {
+    uint32_t v = 0;
+    for (uint8_t i = 0; i < 5; i++) {
+      uint8_t b = u8();
+      if (i == 4 && b > 0x0F) _ok = false;   // a sixth byte, or past 32 bits
+      if (!_ok) return 0;
+      v |= (uint32_t)(b & 0x7F) << (7 * i);
+      if (!(b & 0x80)) break;
+    }
+    return v;
+  }
 
   bool bytes(uint8_t* dst, size_t n) {
     if (!take(n)) return false;
@@ -79,6 +91,14 @@ public:
   void le32(uint32_t v) { if (take(4)) wrLe32(_p + _at - 4, v); }
   void i8(int8_t v) { u8((uint8_t)v); }
   void i16(int16_t v) { le16((uint16_t)v); }
+  // Same bytes as ByteReader::uvar
+  void uvar(uint32_t v) {
+    size_t n = 1;
+    for (uint32_t x = v >> 7; x; x >>= 7) n++;
+    if (!take(n)) return;
+    uint8_t* d = _p + _at - n;
+    for (size_t i = 0; i < n; i++, v >>= 7) d[i] = (uint8_t)(v & 0x7F) | (i + 1 < n ? 0x80 : 0);
+  }
 
   void bytes(const uint8_t* src, size_t n) { if (take(n)) memcpy(_p + _at - n, src, n); }
   void fill(uint8_t v, size_t n) { if (take(n)) memset(_p + _at - n, v, n); }
