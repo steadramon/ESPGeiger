@@ -45,7 +45,6 @@
 #include "Corium/Platform/linux/LinuxInfo.h"
 #endif
 
-static const char IR_BYTES[] PROGMEM = "%u bytes";
 static const char IR_HEX[]   PROGMEM = "0x%08x";
 static const char IR_CODE_END[] PROGMEM = "</code></td></tr>";
 static const char IR_END[]   PROGMEM = "</table></details>";

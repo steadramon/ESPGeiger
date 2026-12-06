@@ -35,6 +35,7 @@
 #include "Corium/System/UpdateTrial.h"
 #include "Corium/System/Uptime.h"
 #include "Corium/Util/Sha256.h"
+#include "Corium/Util/StringUtil.h"
 #include "Corium/Util/SlhVerify.h"
 #include "Corium/WebPortal/UpdateWriter.h"
 
@@ -182,14 +183,9 @@ PGM_P corium::failWord(uint8_t f) {
   }
 }
 
-static void pgm(char* to, size_t cap, PGM_P from) {
-  strncpy_P(to, from, cap - 1);
-  to[cap - 1] = '\0';
-}
-
 static Chan pick() {
   char own[sizeof(OWN_VER)];
-  pgm(own, sizeof(own), OWN_VER);
+  flashToRam(OWN_VER, own, sizeof(own));
   return chanFor(Prefs::getString("fw", K_CHAN), own);
 }
 
@@ -309,7 +305,7 @@ void FwUpdater::start(unsigned long now) {
   }
   _job->drv = &request;
   _job->chan = _chan;
-  pgm(_job->env, sizeof(_job->env), ENV_NAME);
+  flashToRam(ENV_NAME, _job->env, sizeof(_job->env));
   if (keptLoad(&_job->kept) == LOAD_BAD) Log::console(PSTR("fw: kept state damaged, starting empty"));
   (void)get(S_MAN, _job->env, false);
 }
@@ -319,7 +315,7 @@ HttpDriver::Sent FwUpdater::open(PGM_P path, const char* name, const char* ext, 
   char p[8];
   char url[7 + CORIUM_HOST_MAX + 6 + sizeof(p) + 2 * HASH_LEN + 5];
   static_assert(sizeof(BUILD_ENV) <= 2 * HASH_LEN + 1, "a manifest name fits the url");
-  pgm(p, sizeof(p), path);
+  flashToRam(path, p, sizeof(p));
   *why = nullptr;
   int n = snprintf_P(url, sizeof(url), PSTR("http://%s%s%s%s"), host(), p, name, ext);
   if (n < 0 || (size_t)n >= sizeof(url)) {
@@ -480,7 +476,7 @@ void FwUpdater::got_man_sig() {
 
 FwUpdater::Offer FwUpdater::offer(uint32_t* opensAt) const {
   char own[sizeof(OWN_VER)];
-  pgm(own, sizeof(own), OWN_VER);
+  flashToRam(OWN_VER, own, sizeof(own));
   if (!_has || _man.state != LIVE || BootGuard::safeMode()) return OFFER_NONE;
   Cmp c = cmpOwn(_man.ver, own);
   if (c != NEWER && c != UNKNOWN) return OFFER_NONE;
@@ -494,7 +490,7 @@ FwUpdater::Offer FwUpdater::offer(uint32_t* opensAt) const {
 
 fwu::Plan FwUpdater::plan() const {
   char own[sizeof(OWN_VER)];
-  pgm(own, sizeof(own), OWN_VER);
+  flashToRam(OWN_VER, own, sizeof(own));
   return _has ? planFor(_man, own) : PLAN_NONE;
 }
 
@@ -521,7 +517,7 @@ Refuse FwUpdater::busy() const {
 
 Refuse FwUpdater::judge(const Manifest& m, const Kept& k, How how, Target* t) const {
   char own[sizeof(OWN_VER)];
-  pgm(own, sizeof(own), OWN_VER);
+  flashToRam(OWN_VER, own, sizeof(own));
   Plan p = planFor(m, own);
   *t = target(m, p);
   Ctx c = {BootGuard::safeMode(), isFailed(k, t->sha), cmpOwn(m.ver, own) != UNKNOWN, Clock::synced ? Clock::epoch() : 0};

@@ -23,6 +23,7 @@
 #include <Arduino.h>
 #include "App/AppConfig.h"
 #include "Corium/Util/Attr.h"
+#include "Corium/Util/StringUtil.h"
 
 // Bytes of values a group gets if it doesn't set its own, keys not counted
 #ifndef CORIUM_PREFS_GROUP_DEFAULT
@@ -271,8 +272,7 @@ public:
   // After a failed commit, frozen()'s text or else WRITE_FAILED
   static void whyNotSaved(char* out, size_t cap) {
     if (frozen(out, cap)) return;
-    strncpy_P(out, WRITE_FAILED, cap - 1);
-    out[cap - 1] = '\0';
+    flashToRam(WRITE_FAILED, out, cap);
   }
   // Same, for any group an export would leave out
   static size_t anyFrozen(char* out, size_t cap);

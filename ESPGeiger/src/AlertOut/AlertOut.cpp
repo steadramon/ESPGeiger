@@ -50,8 +50,8 @@ static const corium::PrefGroup ALERT_PREF_GROUP PROGMEM = {
 const corium::PrefGroup* AlertOut::prefsGroup() { return &ALERT_PREF_GROUP; }
 
 void AlertOut::onPrefsLoaded() {
-  _invert = (uint8_t)corium::Prefs::getUInt("alert", EG_K_POLARITY) & 1;
-  _mode   = (uint8_t)corium::Prefs::getUInt("alert", EG_K_MODE) & 1;
+  _invert = (uint8_t)corium::Prefs::getUInt("alert", EG_K_POLARITY);
+  _mode   = (uint8_t)corium::Prefs::getUInt("alert", EG_K_MODE);
   // Pin is only claimed once at boot, PinSafety holds the claim
   _pulsing = false;
   corium::Registry::post(this);
@@ -66,7 +66,7 @@ void AlertOut::park() {
   int p = corium::Prefs::getInt("alert", EG_K_PIN);
   if (p < 0) return;
   if (corium::PinSafety::take(p, corium::PinSafety::USE_OUT, PSTR("AlertOut")) < 0) return;
-  _invert = (uint8_t)corium::Prefs::getUInt("alert", EG_K_POLARITY) & 1;   // safe mode skips onPrefsLoaded, so read it here
+  _invert = (uint8_t)corium::Prefs::getUInt("alert", EG_K_POLARITY);   // safe mode skips onPrefsLoaded, so read it here
   _pin = (int8_t)p;
   pinMode(_pin, OUTPUT);
   apply_level(false);

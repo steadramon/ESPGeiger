@@ -103,6 +103,7 @@ class Registry {
 #endif
 #ifdef CORIUM_TRACE
     static constexpr uint8_t TRACE_N = 16;
+    static_assert(256 % TRACE_N == 0, "_trace_at is 8 bit and wraps into the ring");
     static void keepTrace();   // crash boots, before preWifiAll
     static const uint32_t* trace();   // TRACE_N, oldest first, ms << 8 | slot, slot IN_NONE = empty; nullptr = none
 #endif

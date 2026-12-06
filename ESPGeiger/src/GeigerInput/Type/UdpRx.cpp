@@ -83,7 +83,6 @@ void GeigerUdpRx::begin() {
 
 void GeigerUdpRx::readPrefs() {
   _mode = (uint8_t)corium::Prefs::getUInt("counter", EG_K_UDPRX_MODE);
-  if (_mode > RX_SUM) _mode = RX_ONE;   // legacy 2 = auto
   const char* id = corium::Prefs::getString("counter", EG_K_UDPRX_CHIPID);
   size_t n = strlen(id);
   if (n && n != BLIP_ID_LEN) {   // a short pin would match nothing
@@ -98,10 +97,8 @@ void GeigerUdpRx::readPrefs() {
   if (!g || !g[0] || !_group.fromString(g)) {
     _group.fromString(UDPRX_DEFAULT_GROUP);
   }
-  uint32_t p = corium::Prefs::getUInt("counter", EG_K_UDPRX_PORT);
-  _port = (p > 0 && p < 65536) ? (uint16_t)p : UDPRX_DEFAULT_PORT;
-  uint32_t rm = corium::Prefs::getUInt("counter", EG_K_UDPRX_RXMODE);
-  _rx_mode = (rm <= 2) ? (uint8_t)rm : 1;
+  _port = (uint16_t)corium::Prefs::getUInt("counter", EG_K_UDPRX_PORT);
+  _rx_mode = (uint8_t)corium::Prefs::getUInt("counter", EG_K_UDPRX_RXMODE);
 }
 
 void GeigerUdpRx::onPrefsSaved() {

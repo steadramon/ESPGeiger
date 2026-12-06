@@ -44,7 +44,6 @@
 #include "STYLE_CSS.gz.h"
 #include "THEME_JS.gz.h"
 
-#define CACHE_1D "public, max-age=86400"
 #define CACHE_7D "public, max-age=604800"
 extern const char wifiAdvancedHTML[] PROGMEM;
 #ifdef APP_OFFLINE_OK

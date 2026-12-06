@@ -50,7 +50,6 @@
 #endif
 #endif
 
-#define MQTT_MAX_PACKET_SIZE 1024
 #ifndef MQTT_JSON_BUFFER_SIZE
 #define MQTT_JSON_BUFFER_SIZE 1024
 #endif

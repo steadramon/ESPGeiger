@@ -143,9 +143,7 @@ bool Radmon::loc_due(float* lat, float* lon) {
 
 // radmon.php?function=<fn>&user=..&password=.. then the tail
 static int url_of(char* url, size_t cap, PGM_P fn, const char* user, const char* pass, PGM_P tail, ...) {
-  char f[24] = {};
-  strncpy_P(f, fn, sizeof(f) - 1);   // %s can't read flash on the 8266
-  size_t n = snprintf_P(url, cap, PSTR("http://radmon.org/radmon.php?function=%s&user=%s&password=%s"), f, user, pass);
+  size_t n = snprintf_P(url, cap, PSTR("http://radmon.org/radmon.php?function=%s&user=%s&password=%s"), fn, user, pass);
   if (n < cap) {
     va_list ap;
     va_start(ap, tail);

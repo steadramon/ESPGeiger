@@ -109,8 +109,7 @@ void GwModule::onPrefsLoaded() {
   else if (memcmp(&m, &had, sizeof(m)) != 0) s_table.reload_keys(m);
   wipe(&m, sizeof(m));
   wipe(&had, sizeof(had));
-  uint32_t port = corium::Prefs::getUInt("gw", K_UDP_PORT);
-  s_feed.configure(corium::Prefs::getBool("gw", K_UDP), (port > 0 && port < 65536) ? (uint16_t)port : GW_UDP_PORT);
+  s_feed.configure(corium::Prefs::getBool("gw", K_UDP), (uint16_t)corium::Prefs::getUInt("gw", K_UDP_PORT));
   if (!_up) return;
   pace();
   corium::Registry::post(this);   // binds next pass, not next period

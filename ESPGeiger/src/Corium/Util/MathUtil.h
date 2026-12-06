@@ -67,6 +67,21 @@ inline float emaNan(float avg, float v, float alpha) {
   return avg * (1.0f - alpha) + v * alpha;
 }
 
+// p to sea level at altM m, p / (1 - altM / 44330) ^ 5.255. Degree 7 fit over 0..9000 m,
+// within 0.0003 hPa of powf at 1100 hPa, keeps powf's 2.6 KB out
+inline float seaLevel(float p, uint16_t altM) {
+  float x = (float)altM * (1.0f / 44330.0f);
+  float k = 1641.52515f;
+  k = k * x - 244.272949f;
+  k = k * x + 248.028275f;
+  k = k * x + 72.2966614f;
+  k = k * x + 40.2670479f;
+  k = k * x + 16.4214745f;
+  k = k * x + 5.2551322f;
+  k = k * x + 0.999999762f;
+  return p * k;
+}
+
 // Marsaglia 13/17/5, 0 stays 0
 inline uint32_t xorshift32(uint32_t x) {
   x ^= x << 13;

@@ -116,12 +116,9 @@ void NeoPixel::onPrefsLoaded() {
   int b = (int)corium::Prefs::getUInt("neopixel", EG_K_BRIGHTNESS);
   setBrightness(b);
   _swap_rg = corium::Prefs::getBool("neopixel", K_SWAP);
-  uint32_t m = corium::Prefs::getUInt("neopixel", EG_K_MODE);
-  neoPixelMode = m > NP_TREND_STATUS ? NP_TREND_STATUS : m;
-  uint32_t c = corium::Prefs::getUInt("neopixel", K_COLOR);
-  _blip_colour_idx = c > 7 ? 0 : (uint8_t)c;
-  uint32_t f = corium::Prefs::getUInt("neopixel", K_FADE);
-  _fade_rate = f > 3 ? 0 : (uint8_t)f;
+  neoPixelMode = corium::Prefs::getUInt("neopixel", EG_K_MODE);
+  _blip_colour_idx = (uint8_t)corium::Prefs::getUInt("neopixel", K_COLOR);
+  _fade_rate = (uint8_t)corium::Prefs::getUInt("neopixel", K_FADE);
   precompute_blip();
   _rest = false;
   bool active = (b > 0) && (neoPixelMode != NP_OFF) && (_pin >= 0);

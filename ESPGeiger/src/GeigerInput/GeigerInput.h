@@ -50,7 +50,6 @@
 #define GEIGER_IS_UDPRX(t)   ((t) & GEIGER_FLAG_UDPRX)
 #define GEIGER_IS_GPIO(t)    ((t) & GEIGER_FLAG_GPIO)
 #define GEIGER_IS_TEST(t)    ((t) & GEIGER_FLAG_TEST)
-#define GEIGER_HAS_INTPWM(t) ((t) & GEIGER_FLAG_INTPWM)
 
 #include "Corium/Platform/Chip.h"
 

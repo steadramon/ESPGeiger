@@ -106,8 +106,7 @@ void UdpBlipModule::readPrefs() {
   if (!group || !group[0] || !_group.fromString(group)) {
     _group.fromString(UDPBLIP_DEFAULT_GROUP);
   }
-  uint32_t p = corium::Prefs::getUInt("udpblip", EG_K_PORT);
-  _port = (p > 0 && p < 65536) ? (uint16_t)p : UDPBLIP_DEFAULT_PORT;
+  _port = (uint16_t)corium::Prefs::getUInt("udpblip", EG_K_PORT);
   // Pace for the retry gate, the loop sets its own due. When off it keeps running until mDNS is down
   corium::Registry::every(this, (_mode > UB_OFF || _mdns_port) ? LOOP_MS : 0);
   _wake_at = corium::fastMillis();
