@@ -7,12 +7,18 @@ on:
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
+# release assets are what the signer trusts: the build never holds the write token
+permissions:
+  contents: read
+
 jobs:
-  build-upload:
+  build:
     runs-on: ubuntu-24.04
-    name: Build and upload Assets to Release
+    name: Build Assets
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false   # the build runs registry code
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
@@ -41,14 +47,24 @@ jobs:
         run: |
           sudo apt install rename
           bash ./scripts/prepare_deploy.sh ${GITHUB_REF#refs/tags/}
-      - name: Get upload url
-        id: release-id
-        run: |
-          RELEASE_ID=$(jq --raw-output '.release.id' $GITHUB_EVENT_PATH)
-          echo "release_upload_url=https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets{?name,label}" >> $GITHUB_ENV
-      - name: Upload Release Assets
-        uses: csexton/release-asset-action@v3
+      - uses: actions/upload-artifact@v7
         with:
-          pattern: "toDeploy/*"
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          release-url: ${{ env.release_upload_url }}
+          name: assets
+          path: toDeploy/*
+          if-no-files-found: error
+
+  upload:
+    needs: build
+    runs-on: ubuntu-24.04
+    name: Upload Assets to Release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: assets
+          path: toDeploy
+      - name: Upload Release Assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${GITHUB_REF#refs/tags/}" toDeploy/* --clobber --repo "$GITHUB_REPOSITORY"   # --clobber: a re-run replaces
