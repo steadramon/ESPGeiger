@@ -202,6 +202,10 @@ namespace MDNSImplementation
         {
             m_pUDPContext->unref();
             m_pUDPContext = 0;
+#if MDNS_RX_IN_LOOP
+            m_u8RxQueued = 0;  // the queue went with it
+            m_bHeld      = false;
+#endif
             _leaveMulticastGroups();
         }
         return true;

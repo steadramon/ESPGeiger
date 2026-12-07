@@ -206,6 +206,9 @@ void corium::ArduinoOTAModule::begin() {
   if (s_espota) espota_begin();
   else (void)MDNS.begin(corium::DeviceInfo::hostname());   // ArduinoOTA.begin() starts it when espota is on
   // Without mdns the IP still works, so the results are ignored
+#if defined(ESP8266) && MDNS_RX_IN_LOOP
+  MDNS.onRx([]() { corium::Registry::post(&ota); });   // the packet is read in the loop
+#endif
   (void)MDNS.addService("http",   "tcp", 80);
 #ifdef APP_MDNS_SERVICE
   (void)MDNS.addService(APP_MDNS_SERVICE, "tcp", 80);
@@ -228,5 +231,12 @@ void corium::ArduinoOTAModule::loop(unsigned long now) {
   if ((unsigned long)(now - s_igmp_ms) > 300000UL) {
     s_igmp_ms = now;
     corium::IgmpRefresh::refresh();
+#if defined(ESP8266) && MDNS_RX_IN_LOOP
+    // packets in faster than the loop read them
+    static uint32_t s_dropped = 0;
+    uint32_t d = MDNS.rxDropped();
+    if (d != s_dropped) corium::Log::console(PSTR("mDNS: %u dropped"), (unsigned)(d - s_dropped));
+    s_dropped = d;
+#endif
   }
 }

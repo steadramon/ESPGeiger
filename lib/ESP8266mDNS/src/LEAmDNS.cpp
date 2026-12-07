@@ -715,7 +715,16 @@ namespace MDNSImplementation
                 DEBUG_EX_INFO(DEBUG_OUTPUT.printf_P(
                     PSTR("[MDNSResponder] queryService: Waiting %u ms for answers...\n"),
                     p_u16Timeout););
+#if MDNS_RX_IN_LOOP
+                // the callback only queues, read while waiting
+                for (uint32_t u32Start = millis(); (millis() - u32Start) < p_u16Timeout;)
+                {
+                    delay(1);
+                    _readQueued();
+                }
+#else
                 delay(p_u16Timeout);
+#endif
 
                 // All answers should have arrived by now -> stop adding new answers
                 pServiceQuery->m_bAwaitingAnswers = false;

@@ -173,6 +173,30 @@ namespace MDNSImplementation
 */
 #define MDNS_UDPCONTEXT_TIMEOUT 50
 
+/*
+    1 = the rx callback only queues, update() parses (user stack, not SYS)
+    0 = parse in the callback
+*/
+#ifndef MDNS_RX_IN_LOOP
+#define MDNS_RX_IN_LOOP 1
+#endif
+
+/*
+    With MDNS_RX_IN_LOOP: packets waiting for update(), past this the oldest
+    goes unread. The core alone would queue 5, 1.5 KB each
+*/
+#ifndef MDNS_RX_QUEUE_MAX
+#define MDNS_RX_QUEUE_MAX 2
+#endif
+
+/*
+    With MDNS_RX_IN_LOOP: packets read in one update(), the rest wait for the
+    next. A parse can wait 50 ms on a send while more come
+*/
+#ifndef MDNS_RX_READ_MAX
+#define MDNS_RX_READ_MAX (MDNS_RX_QUEUE_MAX + 1)
+#endif
+
     /**
         MDNSResponder
     */
@@ -470,6 +494,13 @@ namespace MDNSImplementation
 
         // 'update' should be called in every 'loop' to run the MDNS processing
         bool update(void);
+
+#if MDNS_RX_IN_LOOP
+        // called from the rx callback when a packet is queued, SYS context
+        void onRx(void (*p_fnRx)(void)) { m_fnRx = p_fnRx; }
+        // packets the queue dropped unread, since begin
+        uint32_t rxDropped(void) const { return m_u32RxDropped; }
+#endif
 
         // 'announce' can be called every time, the configuration of some service
         // changes. Mainly, this would be changed content of TXT items.
@@ -1176,10 +1207,18 @@ namespace MDNSImplementation
         stcProbeInformation               m_HostProbeInformation;
         bool                              m_bLwipCb;
         bool                              m_bRestarting;
+#if MDNS_RX_IN_LOOP
+        void (*m_fnRx)(void) = 0;
+        uint32_t m_u32RxDropped = 0;
+        uint8_t  m_u8RxQueued   = 0;   // unread, the open one too
+        bool     m_bReading     = false;
+        bool     m_bHeld        = false;   // next() has the oldest open, unread
+#endif
 
         /** CONTROL **/
         /* MAINTENANCE */
         bool _process(bool p_bUserContext);
+        bool _readQueued(void);
         bool _restart(void);
 
         /* RECEIVING */

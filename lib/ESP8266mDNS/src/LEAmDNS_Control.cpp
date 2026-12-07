@@ -72,21 +72,77 @@ namespace MDNSImplementation
 
         if (!p_bUserContext)
         {
-            if ((m_pUDPContext) &&        // UDPContext available AND
-                (m_pUDPContext->next()))  // has content
+#if MDNS_RX_IN_LOOP
+            // past the max the oldest goes unread, the newest stay. Not while _readQueued has a packet open: a yield in it lets this run
+            if ((++m_u8RxQueued > MDNS_RX_QUEUE_MAX) && (!m_bReading) && (m_pUDPContext))
             {
-                // DEBUG_EX_INFO(DEBUG_OUTPUT.printf_P(PSTR("[MDNSResponder] _update: Calling
-                // _parseMessage\n")););
-                bResult = _parseMessage();
-                // DEBUG_EX_INFO(DEBUG_OUTPUT.printf_P(PSTR("[MDNSResponder] _parsePacket %s\n"),
-                // (bResult ? "succeeded" : "FAILED")););
+                if (!m_bHeld)
+                {
+                    m_pUDPContext->next();  // opens the oldest, frees nothing
+                }
+                m_bHeld = m_pUDPContext->next();  // frees it, the next is open and unread
+                --m_u8RxQueued;
+                ++m_u32RxDropped;
             }
+            if (m_fnRx)
+            {
+                m_fnRx();
+            }
+#else
+            bResult = _readQueued();
+#endif
         }
         else
         {
+#if MDNS_RX_IN_LOOP
+            bResult = _readQueued();
+#endif
             bResult = _updateProbeStatus() &&     // Probing
-                      _checkServiceQueryCache();  // Service query cache check
+                      _checkServiceQueryCache() && bResult;  // Service query cache check
         }
+        return bResult;
+    }
+
+    /*
+        MDNSResponder::_readQueued
+    */
+    bool MDNSResponder::_readQueued(void)
+    {
+        bool bResult = true;
+#if MDNS_RX_IN_LOOP
+        // a few a pass, the rest on the next: a parse can wait on a send while more come
+        m_bReading  = true;
+        uint8_t u8Read = 0;
+        bool    bMore  = (m_pUDPContext) && ((m_bHeld) || (m_pUDPContext->next()));
+        m_bHeld        = false;
+        while (bMore)
+        {
+            --m_u8RxQueued;
+            bResult = _parseMessage() && bResult;
+            bMore   = (m_pUDPContext) && (m_pUDPContext->next());  // frees the one just read, the last one too
+            if ((bMore) && (++u8Read >= MDNS_RX_READ_MAX))
+            {
+                m_bHeld = true;  // open and unread, the next pass starts on it
+                break;
+            }
+        }
+        if (!bMore)
+        {
+            m_u8RxQueued = 0;
+        }
+        m_bReading = false;
+        if ((m_bHeld) && (m_fnRx))
+        {
+            m_fnRx();  // the rest next pass
+        }
+#else
+        // every queued packet, and the last next() frees the last one instead of holding it to the next
+        while ((m_pUDPContext) &&        // UDPContext available AND
+               (m_pUDPContext->next()))  // has content
+        {
+            bResult = _parseMessage() && bResult;
+        }
+#endif
         return bResult;
     }
 
