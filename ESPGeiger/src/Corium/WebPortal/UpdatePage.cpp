@@ -41,7 +41,7 @@
 #endif
 
 static const char UPDATE_FORM_BODY[] PROGMEM = R"HTML(
-<p>Upload a firmware <code>.bin</code> built for this board. The device will restart when the upload completes.</p>
+<div class=card><h2>Upload</h2>
 <form id=uf>
 <input type=file id=uf_file accept=".bin,application/octet-stream" required>
 <div id=uf_check class=a style=display:none></div>
@@ -49,6 +49,7 @@ static const char UPDATE_FORM_BODY[] PROGMEM = R"HTML(
 </form>
 <progress id=uf_p style="width:100%;margin-top:.6em;display:none" value=0 max=1></progress>
 <p id=uf_st style="margin-top:.6em"></p>
+<p class=muted>A <code>.bin</code> built for this board. It restarts when the upload is done.</p>
 )HTML";
 
 // normal mode script, served gzipped at /updatejs
@@ -125,10 +126,12 @@ void corium::WebPortal::hUpdateForm(EGHttpRequest& req, EGHttpResponse& res, voi
   corium::sendFwPage(res);
 #endif
   res.sendChunk(FPSTR(UPDATE_FORM_BODY));
-  if (corium::BootGuard::safeMode()) {
+  bool safe = corium::BootGuard::safeMode();
 #ifdef CORIUM_OTA_SAME_ENV
-    res.sendChunk(FPSTR(UPDATE_SAFE_ANY));
+  if (safe) res.sendChunk(FPSTR(UPDATE_SAFE_ANY));
 #endif
+  res.sendChunk(F("</div>"));   // the Upload card
+  if (safe) {
     res.sendChunk(FPSTR(UPDATE_SAFE_JS));
   } else {
     sendf(res, PSTR("<script>window._dev={env:\"" BUILD_ENV "\",tag:\"%s\",rs:%u" OTA_OWN "};</script>"

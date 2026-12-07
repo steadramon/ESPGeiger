@@ -37,6 +37,10 @@ const char W_NONE[]        PROGMEM = "(none)";
 const char W_ADMIN[]       PROGMEM = "admin";
 const char W_FACTORY_RESET[] PROGMEM = "Factory reset";
 const char W_UPDATE[]      PROGMEM = "Update";
+const char W_FW_CHECK[]    PROGMEM = "/fwcheck";
+const char W_FW_INSTALL[]  PROGMEM = "/fwinstall";
+const char W_FW_ANYWAY[]   PROGMEM = "/fwanyway";
+const char W_FW_BACK[]     PROGMEM = "/fwback";
 const char W_NTP[]         PROGMEM = "NTP";
 const char W_BROWSER[]     PROGMEM = "browser";
 

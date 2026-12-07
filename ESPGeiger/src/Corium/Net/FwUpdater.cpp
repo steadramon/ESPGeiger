@@ -37,6 +37,7 @@
 #include "Corium/Util/Sha256.h"
 #include "Corium/Util/StringUtil.h"
 #include "Corium/Util/SlhVerify.h"
+#include "Corium/Util/Words.h"
 #include "Corium/WebPortal/UpdateWriter.h"
 
 corium::FwUpdater fwupdater;
@@ -708,23 +709,25 @@ void FwUpdater::autoStep() {
   }
 }
 
+static void to_page(EGHttpResponse& res) { res.redirect(F("/update")); }
+
 static void hCheck(EGHttpRequest&, EGHttpResponse& res, void*) {
   fwupdater.checkNow();
-  res.redirect(F("/update"));
+  to_page(res);
 }
 
 // the ctx is a How, and 16 for going back
 static void hInstall(EGHttpRequest&, EGHttpResponse& res, void* ctx) {
   uintptr_t c = (uintptr_t)ctx;
   (void)fwupdater.install((How)(c & 15), c >= 16);   // the page says what it did
-  res.redirect(F("/update"));
+  to_page(res);
 }
 
 void FwUpdater::registerRoutes(EGHttpServer& http) {
-  (void)http.on(F("/fwcheck"), EGHttpRequest::POST, hCheck, nullptr);
-  (void)http.on(F("/fwinstall"), EGHttpRequest::POST, hInstall, (void*)(uintptr_t)HOW_CLICK);
-  (void)http.on(F("/fwanyway"), EGHttpRequest::POST, hInstall, (void*)(uintptr_t)HOW_ANYWAY);
-  (void)http.on(F("/fwback"), EGHttpRequest::POST, hInstall, (void*)(uintptr_t)(16 + HOW_CLICK));
+  (void)http.on(FPSTR(W_FW_CHECK), EGHttpRequest::POST, hCheck, nullptr);
+  (void)http.on(FPSTR(W_FW_INSTALL), EGHttpRequest::POST, hInstall, (void*)(uintptr_t)HOW_CLICK);
+  (void)http.on(FPSTR(W_FW_ANYWAY), EGHttpRequest::POST, hInstall, (void*)(uintptr_t)HOW_ANYWAY);
+  (void)http.on(FPSTR(W_FW_BACK), EGHttpRequest::POST, hInstall, (void*)(uintptr_t)(16 + HOW_CLICK));
 }
 
 #endif

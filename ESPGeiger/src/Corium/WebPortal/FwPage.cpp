@@ -26,19 +26,20 @@
 #include "App/Version.h"
 #include "Corium/Net/FwUpdater.h"
 #include "Corium/Prefs/Prefs.h"
+#include "Corium/Util/Words.h"
 #include "Corium/System/BootGuard.h"
 #include "Corium/System/Clock.h"
 #include "Corium/System/Uptime.h"
+#include "Corium/System/UpdateTrial.h"
 #include "Corium/WebPortal/WebPortal.h"
 
 using namespace corium;
 
 static PGM_P state_word(uint8_t s) {
   switch (s) {
-    case fwu::LIVE:  return PSTR("live");
-    case fwu::PAUSE: return PSTR("paused");
-    case fwu::PULL:  return PSTR("withdrawn");
-    default:         return PSTR("recalled");
+    case fwu::PAUSE: return PSTR("is paused");
+    case fwu::PULL:  return PSTR("was withdrawn");
+    default:         return PSTR("was recalled");
   }
 }
 
@@ -57,52 +58,67 @@ static void local(char* out, size_t cap, uint32_t epoch) {
   snprintf_P(out, cap, PSTR("%04d-%02d-%02d %02d:%02d"), tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min);
 }
 
-static void latest_line(EGHttpResponse& res, const FwUpdater& f) {
-  const fwu::Manifest* m = f.latest();
-  if (m) {
-    char v[6 * fwu::VER_MAX + 1];
-    egesc_html(v, sizeof(v), m->ver);
-    WebPortal::sendf(res, PSTR("<p>Latest <b>%s</b>, %s. <a href='" FWU_RELEASE_URL "%s'>Release</a></p>"), v, state_word(m->state), v);
-  } else if (f.result() == FwUpdater::NO_MANIFEST) {
-    res.sendChunk(F("<p>No manifest on the server for this build.</p>"));
-  } else if (f.result() == FwUpdater::OLDER) {
-    res.sendChunk(F("<p>The manifest is older than this build.</p>"));
-  } else if (f.result() == FwUpdater::NO_HOST) {
-    res.sendChunk(F("<p>Channel alpha needs an update host, nothing is checked.</p>"));
-  }
-}
+static const char NIL[] PROGMEM = "";
 
-static void offer_line(EGHttpResponse& res, const FwUpdater& f) {
+// asks every 2 s and reloads once the board answers, so a check, an install and its restart show by themselves
+static const char RELOAD_JS[] PROGMEM = "<script>!function p(){setTimeout(()=>fetch('/ping',{cache:'no-store',"
+  "signal:AbortSignal.timeout(1500)}).then(()=>location.reload(),p),2000)}()</script>";
+
+// The newer version, when to have it
+static void offer_line(EGHttpResponse& res, const FwUpdater& f, const char* v) {
   uint32_t at = 0;
   char t[20];
-  switch (f.offer(&at)) {
-    case FwUpdater::OFFER_NOW:
-      res.sendChunk(F("<div class='a aw'>A new version is available.</div>"));
-      break;
-    case FwUpdater::OFFER_LATER:
-      local(t, sizeof(t), at);
-      WebPortal::sendf(res, PSTR("<p>A new version opens for this board at %s.</p>"), t);
-      break;
-    case FwUpdater::OFFER_NO_CLOCK:
-      res.sendChunk(F("<div class='a aw'>A new version is available, the clock isn't set so when it opens for this board isn't known.</div>"));
-      break;
-    default:
-      break;
+  FwUpdater::Offer o = f.offer(&at);
+  if (o == FwUpdater::OFFER_LATER) {
+    local(t, sizeof(t), at);
+    WebPortal::sendf(res, PSTR("<p><b>%s</b> opens for this board at %s.</p>"), v, t);
+    return;
+  }
+  if (o == FwUpdater::OFFER_NONE) {   // safe mode
+    WebPortal::sendf(res, PSTR("<p>Latest: <b>%s</b>.</p>"), v);
+    return;
+  }
+  WebPortal::sendf(res, PSTR("<div class='a aw'><b>%s</b> is available%s. <a href='" FWU_RELEASE_URL "%s'>Release notes</a></div>"),
+                   v, o == FwUpdater::OFFER_NO_CLOCK ? PSTR(", the clock isn't set") : NIL, v);
+}
+
+// Up to date or why not, then the check
+static void status_line(EGHttpResponse& res, const FwUpdater& f) {
+  char t[12];
+  const fwu::Manifest* m = f.latest();
+  char v[6 * fwu::VER_MAX + 1];
+  if (m) egesc_html(v, sizeof(v), m->ver);
+  if (m && f.plan() == fwu::PLAN_NEW) offer_line(res, f, v);
+  res.sendChunk(F("<p>"));
+  if (m && f.plan() == fwu::PLAN_NONE) {
+    if (m->state == fwu::LIVE) res.sendChunk(F("Up to date. "));
+    else WebPortal::sendf(res, PSTR("<b>%s</b> %s. "), v, state_word(m->state));
+  } else if (f.result() == FwUpdater::NO_MANIFEST) {
+    res.sendChunk(F("No release found for this build. "));
+  } else if (f.result() == FwUpdater::OLDER) {
+    res.sendChunk(F("The server's release is older than this build. "));
+  } else if (f.result() == FwUpdater::NO_HOST) {
+    res.sendChunk(F("Channel alpha needs an update host. "));
+  }
+  if (f.result() == FwUpdater::FAILED) {
+    WebPortal::sendf(res, PSTR("The last check failed: %s.</p>"), failWord(f.lastFail()));
+  } else if (f.checkedS()) {
+    age(t, sizeof(t), Uptime::since(f.checkedS()));
+    WebPortal::sendf(res, PSTR("Checked %s ago.</p>"), t);
+  } else {
+    res.sendChunk(F("Not checked yet.</p>"));
   }
 }
 
-static void button(EGHttpResponse& res, const __FlashStringHelper* path, PGM_P label, const char* ver) {
-  res.sendChunk(F("<form method=post action="));
-  res.sendChunk(path);
-  res.sendChunk(F("><button>"));
-  WebPortal::sendf(res, label, ver);
-  res.sendChunk(F("</button></form>"));
+// The label is pre, ver, post
+static void button(EGHttpResponse& res, PGM_P path, PGM_P pre, const char* ver, PGM_P post, PGM_P attr = NIL) {
+  WebPortal::sendf(res, PSTR("<form method=post action=%s><button%s>%s%s%s</button></form>"), path, attr, pre, ver, post);
 }
 
 // The newer version, or the way back
 static void act_line(EGHttpResponse& res, const FwUpdater& f) {
   const fwu::Manifest* m = f.latest();
-  if (!m || f.installing() || f.sent()) return;
+  if (!m) return;
   char v[6 * fwu::VER_MAX + 1];
   char p[6 * fwu::VER_MAX + 1];
   egesc_html(v, sizeof(v), m->ver);
@@ -111,85 +127,88 @@ static void act_line(EGHttpResponse& res, const FwUpdater& f) {
   switch (f.plan()) {
     case fwu::PLAN_NEW: {
       FwUpdater::Offer o = f.offer(&at);
-      if (o == FwUpdater::OFFER_NOW) button(res, F("/fwinstall"), PSTR("Install %s"), v);
-      else if (o != FwUpdater::OFFER_NONE) button(res, F("/fwanyway"), PSTR("Install %s now anyway"), v);
+      if (o == FwUpdater::OFFER_NOW) button(res, W_FW_INSTALL, PSTR("Install "), v, NIL);
+      else if (o != FwUpdater::OFFER_NONE) button(res, W_FW_ANYWAY, PSTR("Install "), v, PSTR(" now anyway"));
       break;
     }
     case fwu::PLAN_PULL:
-      WebPortal::sendf(res, PSTR("<p>Version %s was withdrawn.</p>"), v);
-      button(res, F("/fwback"), PSTR("Go back to %s"), p);
+      WebPortal::sendf(res, PSTR("<div class='a aw'>Version %s was withdrawn.</div>"), v);
+      button(res, W_FW_BACK, PSTR("Go back to "), p, NIL);
       break;
     case fwu::PLAN_RECALL:
-      WebPortal::sendf(res, PSTR("<p>Version %s was recalled. This board goes back to %s by itself%s.</p>"), v, p,
-                       f.recallAtOnce() ? "" : " in the install hours");
-      button(res, F("/fwback"), PSTR("Go back now to %s"), p);
+      WebPortal::sendf(res, PSTR("<div class='a ae'>Version %s was recalled. This board returns to %s%s.</div>"), v, p,
+                       f.recallAtOnce() ? " by itself" : " in the install hours");
+      button(res, W_FW_BACK, PSTR("Go back now to "), p, NIL);
       break;
     default:
       break;
   }
 }
 
-// What an install is doing, or how the last one ended
-static void install_line(EGHttpResponse& res, const FwUpdater& f) {
+// What an install is doing. False = none running
+static bool install_line(EGHttpResponse& res, const FwUpdater& f) {
   uint32_t done, total;
   if (f.progress(&done, &total)) {
-    WebPortal::sendf(res, PSTR("<p>Installing, %u of %u bytes. The board restarts by itself.</p><progress value=%u max=%u></progress>"),
-                     (unsigned)done, (unsigned)total, (unsigned)done, (unsigned)total);
+    WebPortal::sendf(res, PSTR("<p>Installing, %u%%.</p><progress value=%u max=%u></progress>"
+                               "<p class=muted>Keep it powered, it restarts when done.</p>"),
+                     (unsigned)(total ? done * 100u / total : 0), (unsigned)done, (unsigned)total);   // a 2 MB image * 100 fits
   } else if (f.installing()) {
-    res.sendChunk(F("<p>Asking the server again.</p>"));
+    res.sendChunk(F("<p>Starting the install.</p>"));
   } else if (f.sent()) {
-    res.sendChunk(F("<p>Installed, the board restarts by itself.</p>"));
-  } else if (f.refused() != fwu::REF_OK) {
-    WebPortal::sendf(res, PSTR("<p>Not installed: %s.</p>"), fwu::refWord(f.refused()));
-    return;
+    res.sendChunk(F("<p>Installed, restarting.</p>"));
+    WebPortal::sendRestartCountdown(res);   // the restart's own page, it is already asked. Lands on /, as every restart
+    return true;
   } else {
-    return;
+    return false;
   }
-  if (f.installing()) res.sendChunk(F("<script>setTimeout(function(){location.reload()},3000)</script>"));
+  res.sendChunk(FPSTR(RELOAD_JS));
+  return true;
+}
+
+// The update trial: this image on test, or the last one sent back
+static void trial_line(EGHttpResponse& res) {
+#if CORIUM_UPDATE_TRIAL
+  if (UpdateTrial::armed()) res.sendChunk(F("<p>On trial: it goes back to the version before if it can't prove itself.</p>"));
+  else if (UpdateTrial::rolledFrom()) res.sendChunk(F("<p>The last update couldn't prove itself, so this board went back.</p>"));
+#endif
 }
 
 static void auto_line(EGHttpResponse& res, const FwUpdater& f) {
   if (BootGuard::safeMode()) return;
+  res.sendChunk(F("<p class=muted>Automatic install is "));
   if (!Prefs::getBool("fw", "auto")) {
-    res.sendChunk(F("<p>Automatic install is off. A recalled version still goes back by itself.</p>"));
+    res.sendChunk(F("off.</p>"));
     return;
   }
   uint8_t s = f.winStart();
   uint8_t e = f.winEnd();
   if (!fwu::winSpan(s, e)) {
-    res.sendChunk(F("<p>Automatic install is on, but its hours start and end together, so it never runs.</p>"));
+    res.sendChunk(F("on, but the start and end hours match, so it never runs.</p>"));
     return;
   }
   uint32_t at = (s * 60u + f.autoAt()) % 1440u;
-  WebPortal::sendf(res, PSTR("<p>Automatic install is on, between %02u:00 and %02u:00 board time, this board at %02u:%02u.</p>"),
+  WebPortal::sendf(res, PSTR("on, %02u:00 to %02u:00 board time, this board at %02u:%02u.</p>"),
                    (unsigned)s, (unsigned)e, (unsigned)(at / 60), (unsigned)(at % 60));
-}
-
-static void check_line(EGHttpResponse& res, const FwUpdater& f) {
-  char t[12];
-  if (f.checking()) {
-    res.sendChunk(F("<p>Checking now, reload in a few seconds.</p>"));
-    return;
-  }
-  if (f.result() == FwUpdater::FAILED) WebPortal::sendf(res, PSTR("<p>The last check failed: %s.</p>"), failWord(f.lastFail()));
-  if (!f.checkedS()) {
-    res.sendChunk(F("<p>No good check yet.</p>"));
-    return;
-  }
-  age(t, sizeof(t), Uptime::since(f.checkedS()));
-  WebPortal::sendf(res, PSTR("<p>Last good check %s ago.</p>"), t);
 }
 
 void corium::sendFwPage(EGHttpResponse& res) {
   const FwUpdater& f = fwupdater;
-  WebPortal::sendf(res, PSTR("<div class=card><h2>Firmware</h2><p>This build <b>" RELEASE_VERSION "</b>, channel %s.</p>"), fwu::chanName(f.chan()));
-  latest_line(res, f);
-  offer_line(res, f);
-  act_line(res, f);
-  install_line(res, f);
-  auto_line(res, f);
-  check_line(res, f);
-  res.sendChunk(F("<form method=post action=/fwcheck><button>Check now</button></form></div>"));
+  WebPortal::sendf(res, PSTR("<div class=card><h2>Firmware</h2><p><b>" RELEASE_VERSION "</b> <span class=muted>%s channel</span></p>"),
+                   fwu::chanName(f.chan()));
+  if (!install_line(res, f)) {
+    if (f.checking()) {
+      res.sendChunk(F("<p>Checking now.</p>"));
+      res.sendChunk(FPSTR(RELOAD_JS));
+    } else {
+      status_line(res, f);
+      if (f.refused() != fwu::REF_OK) WebPortal::sendf(res, PSTR("<p>Not installed: %s.</p>"), fwu::refWord(f.refused()));
+      act_line(res, f);
+      button(res, W_FW_CHECK, PSTR("Check now"), NIL, NIL, PSTR(" class=btn-o"));
+    }
+    trial_line(res);
+    auto_line(res, f);
+  }
+  res.sendChunk(F("</div>"));
 }
 
 #endif

@@ -60,6 +60,7 @@ class WebPortal {
 
     static constexpr uint32_t RESTART_MS = 1500;
     static void requestRestart(uint32_t delay_ms = RESTART_MS);   // ok from async callbacks
+    static void sendRestartCountdown(EGHttpResponse& res);   // waits, then back to / once the board answers
     // the countdown, endPage, then the restart
     static void endRestartPage(EGHttpResponse& res, uint32_t delay_ms = RESTART_MS);
     static void sendNotSaved(EGHttpResponse& res);   // commit failed

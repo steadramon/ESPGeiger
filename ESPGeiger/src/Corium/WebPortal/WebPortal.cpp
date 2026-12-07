@@ -569,9 +569,13 @@ waitBack(window._rs,'Reloading in ',t=>byID('ct').textContent=t);
 </script>
 )HTML";
 
-void corium::WebPortal::endRestartPage(EGHttpResponse& res, uint32_t delay_ms) {
+void corium::WebPortal::sendRestartCountdown(EGHttpResponse& res) {
   sendf(res, PSTR("<script>window._rs=%u;</script>"), (unsigned)RESTART_COUNTDOWN_SECS);
   res.sendChunk(FPSTR(RESTART_COUNTDOWN));
+}
+
+void corium::WebPortal::endRestartPage(EGHttpResponse& res, uint32_t delay_ms) {
+  sendRestartCountdown(res);
   endPage(res);
   requestRestart(delay_ms);
 }
