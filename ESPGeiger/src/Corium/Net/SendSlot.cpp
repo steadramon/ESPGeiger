@@ -74,12 +74,12 @@ static void claim_gaps(uint8_t* gap) {
   }
 }
 
-// How near an orbit from s comes to a claimed second, 0 when it touches one of the app's
+// nearness of an orbit from s to a claimed second, +1. 0 = hits an app second
 static uint8_t orbit_dist(uint8_t s, uint8_t orbit_n, uint8_t step60, const uint8_t* gap) {
-  uint8_t dist = 60;
+  uint8_t dist = 61;
   for (uint8_t k = 0; k < orbit_n; k++) {
     if (s < CORIUM_SENDSLOT_FIRST) dist = 0;
-    else if (gap[s] < dist) dist = gap[s];
+    else if (gap[s] + 1 < dist) dist = gap[s] + 1;
     s += step60; if (s >= 60) s -= 60;
   }
   return dist;
@@ -153,12 +153,12 @@ static uint32_t in_interval(uint32_t offset, uint32_t interval_ms) {
 // only the one % is 64 bit (time_t), by whole minutes and intervals
 struct Phase { uint32_t iv, min; };
 static Phase phase_now(uint32_t interval_ms) {
-  const uint32_t s = interval_ms / 1000;
+  const uint32_t s = interval_ms < 1000 ? 1 : interval_ms / 1000;   // under a second is the second's
   struct timeval tv;
   gettimeofday(&tv, nullptr);
   const uint32_t r = (uint32_t)(tv.tv_sec % (s * 60UL));
   const uint32_t ms = (uint32_t)tv.tv_usec / 1000;
-  return { r % s * 1000 + ms, r % 60 * 1000 + ms };
+  return { (r % s * 1000 + ms) % interval_ms, r % 60 * 1000 + ms };
 }
 
 // app seconds stay free, a send landing in one goes later. Odd intervals walk through them
@@ -204,7 +204,8 @@ bool corium::SendSlot::place(uint32_t now, uint32_t& at, uint32_t& offset, uint3
 
 // sends go by own clock, each fixes what the wall moved: crystal, step, boot before set
 bool corium::SendSlot::due(uint32_t now, uint32_t& at, uint32_t offset, uint32_t interval_ms) {
-  if (!reachedMax(now, at, interval_ms * 2)) return false;   // a stale one is due, it can't be further off than the next
+  // stale one due: none further off than the next, app seconds after it
+  if (!reachedMax(now, at, interval_ms * 2 + CORIUM_SENDSLOT_FIRST * 1000UL)) return false;
   if (!interval_ms) return true;   // each call
   uint32_t gone = now - at;
   uint32_t expect = interval_ms - gone % interval_ms;   // the next slot by the device clock
