@@ -54,9 +54,9 @@ CORIUM_REGISTER_MODULE(envsensor)
 CORIUM_PSTR(EN_L_UNIT, "Temp unit");
 CORIUM_PSTR(EN_O_UNIT, "Celsius|Fahrenheit|Kelvin");
 CORIUM_PSTR(EN_L_TOF,  "Temp offset");
-CORIUM_PSTR(EN_H_TOF,  "0.1 C steps, -25 = -2.5 C");
+CORIUM_PSTR(EN_H_TOF,  "In tenths of a degree C. -25 = -2.5 C.");
 CORIUM_PSTR(EN_L_ALT,  "Altitude (m)");
-CORIUM_PSTR(EN_H_ALT,  "For sea level pressure, 0 = station pressure");
+CORIUM_PSTR(EN_H_ALT,  "Corrects pressure to sea level. 0 = as measured.");
 
 // Pins come from i2c.sda/scl
 static const corium::Pref ENV_PREF_ITEMS[] PROGMEM = {

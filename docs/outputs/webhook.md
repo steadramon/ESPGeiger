@@ -19,7 +19,7 @@ ESPGeiger will report the Webhook submission status in the Web Interface console
 
 Your endpoint should reply with a body that contains `OK`. Anything else, including an empty `204` reply, is logged as `Webhook: Error` and `/outputs` shows the webhook as not OK, even though the data arrived.
 
-**Note:** Only HTTP endpoints are supported. An HTTPS URL saves but is never sent (the console shows `Webhook: URL not usable (http only)`); it is never sent as plain HTTP.
+**Note:** Only HTTP endpoints are supported. An HTTPS URL is refused when you save. One stored by an older version is never sent, not even as plain HTTP (the console shows `Webhook: URL not usable (http only)`).
 
 The URL must start with `http://` and may carry a query string, for example `http://192.168.1.10/hook?src=geiger&n=1`. Characters outside the usual URL set, such as a space, `'`, `#`, `[` or `]`, are refused when you save.
 

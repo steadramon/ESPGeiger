@@ -31,5 +31,6 @@
 #define FEAT_SDCARD     8
 #define FEAT_NEOPIXEL   9
 #define FEAT_HV         10
+#define FEAT_URADMON   11
 
 #endif

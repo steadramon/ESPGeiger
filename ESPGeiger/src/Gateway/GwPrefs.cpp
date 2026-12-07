@@ -36,10 +36,10 @@ CORIUM_PSTR(K_MASTER_PREV, "master_prev");
 CORIUM_PSTR(K_MGEN, "mgen");
 CORIUM_PSTR(K_MGEN_PREV, "mgen_prev");
 CORIUM_PSTR(GW_L_NOKEY, "Also show nodes without a key");
-CORIUM_PSTR(GW_H_NOKEY, "Unchecked: as trustworthy as the radio channel, and anyone who can reach the UDP feed can send one. They show here and in /json only, never on MQTT or the uplink");
+CORIUM_PSTR(GW_H_NOKEY, "Their frames are unchecked: anyone on the radio channel or the UDP feed can forge one. Shown here and in /json only, never on MQTT or the uplink.");
 CORIUM_PSTR(GW_P_HEX, "[0-9a-f]{32}");
 CORIUM_PSTR(GW_L_UDP, "Take frames over UDP");
-CORIUM_PSTR(GW_H_UDP, "Nodes and gateways send one frame to a datagram. The multicast group of UdpBlip and this gateway's own address");
+CORIUM_PSTR(GW_H_UDP, "One frame per datagram, sent to the UdpBlip multicast group or to this gateway's address.");
 CORIUM_PSTR(GW_L_UDP_PORT, "UDP port for frames");
 
 static const uint16_t SECRET = corium::P_SENSITIVE | corium::P_LOCAL | corium::P_HIDDEN;

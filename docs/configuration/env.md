@@ -44,7 +44,7 @@ ESPGeiger uses a single I2C bus, shared with the OLED. OLED builds default to th
 | Setting | Key | Type | Default | Description |
 |---|---|---|---|---|
 | Temp unit | `env.unit` | `0` Celsius, `1` Fahrenheit, `2` Kelvin | `0` Celsius | Unit for the local display and Serial templates. |
-| Temp offset | `env.temp_offset` | Int -100 to 100 | `0` | 0.1 C steps. -25 = -2.5 C. |
+| Temp offset | `env.temp_offset` | Int -100 to 100 | `0` | In tenths of a degree C. -25 = -2.5 C. |
 | Altitude (m) | `env.altitude_m` | Int 0-9000 | `0` | Elevation in metres. Corrects pressure to sea level (0 = local station pressure). |
 
 <!-- /gen -->

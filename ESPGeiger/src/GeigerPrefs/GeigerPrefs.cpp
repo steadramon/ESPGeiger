@@ -133,7 +133,7 @@ CORIUM_PSTR(IN_L_GCH, "GPIO chip");
 CORIUM_PSTR(IN_H_GCH, "Blank = the board's own. A number (4), gpiochip4, a /dev path, or part of its label");
 CORIUM_PSTR(IN_L_GED, "GPIO edge");
 CORIUM_PSTR(IN_O_GED, "Falling|Rising|Both");
-CORIUM_PSTR(IN_H_GED, "Falling like the chips. Both counts every pulse twice");
+CORIUM_PSTR(IN_H_GED, "Falling is the usual. Both counts every pulse twice.");
 CORIUM_PSTR(IN_L_GPL, "GPIO pull");
 CORIUM_PSTR(IN_O_GPL, "As the board has it|Pull-up|Pull-down");
 #else
@@ -193,9 +193,9 @@ CORIUM_PSTR(CT_L_ALR, "Alert CPM");
 CORIUM_PSTR(CT_L_LE,  "Track lifetime");
 CORIUM_PSTR(CT_H_LE,  "Keep lifetime clicks and dose across restarts");
 CORIUM_PSTR(CT_L_BG,  "Background (uSv/h)");
-CORIUM_PSTR(CT_H_BG,  "Usual here, 0.1 if unsure");
+CORIUM_PSTR(CT_H_BG,  "Typical background here, 0.01-1. Use 0.1 if unsure.");
 CORIUM_PSTR(CT_L_QM,  "No count warning after (min)");
-CORIUM_PSTR(CT_H_QM,  "Slow tubes need longer");
+CORIUM_PSTR(CT_H_QM,  "At least this long with no counts. Slow tubes need more.");
 
 // a -D one is the row default too
 #if defined(USE_PCNT) && !defined(PCNT_FILTER)

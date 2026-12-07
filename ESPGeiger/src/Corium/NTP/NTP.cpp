@@ -278,8 +278,8 @@ void corium::NTP_Client::onPrefsSaved() {
 static void report(const corium::Drift& d) {
   const uint32_t tenths = (d.ppb < 0 ? -d.ppb : d.ppb) / 100;
   const char* word = tenths ? d.ppb > 0 ? " slow" : " fast" : "";
-  corium::Log::console(PSTR("NTP: Clock %u.%u ppm%s, next in %u h"), (unsigned)(tenths / 10), (unsigned)(tenths % 10),
-                       word, (unsigned)gap_h(d));
+  corium::Log::debug(PSTR("NTP: Clock %u.%u ppm%s, next in %u h"), (unsigned)(tenths / 10), (unsigned)(tenths % 10),
+                     word, (unsigned)gap_h(d));
 #if !defined(ESP8266) && !defined(DISABLE_NTP)
   set_gap(d);
 #endif

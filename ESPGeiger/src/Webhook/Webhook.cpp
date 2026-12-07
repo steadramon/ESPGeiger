@@ -41,7 +41,7 @@ CORIUM_PSTR(WH_H_EN,  "Send to the webhook");
 CORIUM_PSTR(WH_L_URL, "URL");
 CORIUM_PSTR(WH_H_URL, "Webhook endpoint (http only)");
 // URL chars minus ' # [ ], escaped for the browser's v flag
-CORIUM_PSTR(WH_P_URL, "https?://[A-Za-z0-9.:_~%?=&+,;!$*@\\(\\)\\/\\-]+");
+CORIUM_PSTR(WH_P_URL, "http://[A-Za-z0-9.:_~%?=&+,;!$*@\\(\\)\\/\\-]+");
 CORIUM_PSTR(WH_L_KEY, "Key");
 CORIUM_PSTR(WH_H_KEY, "Optional shared secret sent as \"key\"");
 

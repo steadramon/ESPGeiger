@@ -37,7 +37,7 @@ CORIUM_REGISTER_MODULE(sysprefs)
 
 CORIUM_PSTR(SY_L_NAM, "Friendly name");
 CORIUM_PSTR(SY_H_NAM, "Optional label for the web pages");
-CORIUM_PSTR(SY_H_WPW, "User admin, 8+ chars, also the hotspot's WiFi password, blank = no login");
+CORIUM_PSTR(SY_H_WPW, "Login is admin and this, 8+ characters, blank = no login. Also the hotspot and Arduino OTA password.");
 #ifdef APP_SETUP_CODE
 CORIUM_PSTR(SY_L_LCK, "Hotspot code");
 CORIUM_PSTR(SY_H_LCK, "Lock the setup hotspot with a code shown on the screen, from the next hotspot start");

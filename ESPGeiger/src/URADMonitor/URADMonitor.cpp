@@ -31,13 +31,14 @@
 #include "Counter/Counter.h"
 #include "Counter/Tube.h"
 #include "App/AppKeys.h"
+#include "App/FeatureBits.h"
 #include "App/MeasureIds.h"
 #include "Corium/Measure/Measure.h"
 #include <EGFormat.h>
 #include <math.h>
 
 URADMonitor uradmon;
-CORIUM_REGISTER_MODULE(uradmon)
+CORIUM_REGISTER_FEATURE(uradmon, FEAT_URADMON)
 
 // same keys as the first one, boards keep what they saved then
 CORIUM_PSTR(K_USER_ID,   "user_id");
@@ -50,7 +51,7 @@ CORIUM_PSTR(UR_H_UID, "From the uRADMonitor dashboard");
 CORIUM_PSTR(UR_L_KEY, "User key");
 CORIUM_PSTR(UR_H_KEY, "From the uRADMonitor dashboard");
 CORIUM_PSTR(UR_L_DID, "Device ID");
-CORIUM_PSTR(UR_H_DID, "Empty gets one from uRADMonitor, or an existing 8 hex ID");
+CORIUM_PSTR(UR_H_DID, "Leave empty to get one from uRADMonitor, or enter your existing ID (8 hex characters).");
 CORIUM_PSTR(UR_P_DID, "[0-9A-Fa-f]{8}");
 
 CORIUM_PSTR(UR_X_UID, "X-User-id");
@@ -64,8 +65,8 @@ static const corium::Pref UR_PREF_ITEMS[] PROGMEM = {
   {EG_K_SEND,     EG_L_EN,  UR_H_EN,  "0", nullptr,  0, 0, 0, corium::P_BOOL, 0},
   {K_USER_ID,     UR_L_UID, UR_H_UID, "",  nullptr,  0, 0, UR_UID_MAX, corium::P_STRING, 0},
   {K_USER_HASH,   UR_L_KEY, UR_H_KEY, "",  nullptr,  0, 0, UR_KEY_MAX, corium::P_STRING, corium::P_SENSITIVE},
-  {K_DEVICE_ID,   UR_L_DID, UR_H_DID, "",  UR_P_DID, 0, 0, URADMON_ID_LEN, corium::P_STRING, corium::P_LOCAL},
-  {EG_K_INTERVAL, EG_L_INT, EG_H_INT, STR(URADMON_INTERVAL), nullptr, URADMON_INTERVAL_MIN, URADMON_INTERVAL_MAX, 0, corium::P_UINT, 0},
+  {K_DEVICE_ID,   UR_L_DID, UR_H_DID, "",  UR_P_DID, 0, 0, URADMON_ID_LEN, corium::P_STRING, corium::P_LOCAL | corium::P_ADVANCED},
+  {EG_K_INTERVAL, EG_L_INT, EG_H_INT, STR(URADMON_INTERVAL), nullptr, URADMON_INTERVAL_MIN, URADMON_INTERVAL_MAX, 0, corium::P_UINT, corium::P_ADVANCED},
 };
 
 static const corium::PrefGroup UR_PREF_GROUP PROGMEM = {

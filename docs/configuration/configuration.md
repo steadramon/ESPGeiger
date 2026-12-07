@@ -97,15 +97,15 @@ On the **Input** tab. Some settings only appear on specific builds. Pin, Count w
 | Serial type | `counter.serial_type` | `1` GC10, `2` GC10Next, `3` MightyOhm, `4` ESPGeiger, `5` Template | `1` GC10 | serial builds | Serial counter protocol, see [Serial Counters](/hardware/serial). The Linux build also has `6` GMC, see [GQ GMC Counters](/hardware/serial#gq-gmc-counters). Reboot required. |
 | RX pin | `counter.rx_pin` | Int -1 to max GPIO | varies by build | boards without fixed pins | Geiger counter input pin. On the `linux_gpio` build it is shown as GPIO line: a BCM number on a Pi, -1 = off. `--geiger-gpio LINE` fills it, and chip, edge and pull, on the first start only; after that the settings rule. Reboot required. |
 | GPIO chip | `counter.gpio_chip` | String (47) | (empty) | the `linux_gpio` build | Blank = a Pi's own (the RP1 chip on a Pi 5, else the BCM one), else the first gpiochip. A number (4), gpiochip4, a /dev path, or part of its label. Needs Linux 5.10 or newer. Reboot required. |
-| GPIO edge | `counter.gpio_edge` | `0` Falling, `1` Rising, `2` Both | `0` Falling | the `linux_gpio` build | Falling like the chips. Both counts every pulse twice. Reboot required. |
+| GPIO edge | `counter.gpio_edge` | `0` Falling, `1` Rising, `2` Both | `0` Falling | the `linux_gpio` build | Falling is the usual. Both counts every pulse twice. Reboot required. |
 | GPIO pull | `counter.gpio_pull` | `0` As the board has it, `1` Pull-up, `2` Pull-down | `0` As the board has it | the `linux_gpio` build | Pull on the line. Reboot required. |
 | TX pin | `counter.tx_pin` | Int -1 to max GPIO | varies by build | builds with a TX pin | Transmit pin. Reboot required. |
 | Dose ratio | `counter.ratio` | Float 1-100000 | `151.0` | all | CPM to uSv/h conversion factor |
 | Warning CPM | `counter.warn` | Int 0-9999 | `50` | all | CPM threshold for warning state |
 | Alert CPM | `counter.alert` | Int 0-9999 | `100` | all | CPM threshold for alert state |
 | Track lifetime | `counter.life_en` | Boolean | `1` on | all | Persist total clicks + first-boot timestamp + tracked seconds across reboots. Tracked seconds advance only over spans where clicks were persisted, so the lifetime CPM on `/hist` stays accurate across crashes. Toggling off pauses the counter without losing the saved value. View totals and reset from `/hist`. |
-| Background (uSv/h) | `counter.bg_usvh` | Float 0-1 | `0.1` | all | Usual here, 0.1 if unsure |
-| No count warning after (min) | `counter.quiet_min` | Int 5-360 | `30` | all | Slow tubes need longer |
+| Background (uSv/h) | `counter.bg_usvh` | Float 0-1 | `0.1` | all | Typical background here, 0.01-1. Use 0.1 if unsure. |
+| No count warning after (min) | `counter.quiet_min` | Int 5-360 | `30` | all | At least this long with no counts. Slow tubes need more. |
 | Count with | `counter.count_mode` | `0` Hardware, `1` Interrupt | varies by build | ESP32 / ESP32-S2 / ESP32-S3 pulse builds | Hardware uses the chip's pulse counter. Interrupt counts in software, with the Debounce filter. Reboot. |
 | PCNT filter | `counter.pcnt_filter` | Int 0-1023 | `200` | ESP32 PCNT builds | Glitch filter threshold. `0` disables. See [PCNT Filter](/dev/counting#pcnt-filter). |
 | PCNT pull | `counter.pcnt_pull` | `0` None, `1` Pull-up, `2` Pull-down | `0` None, unless the board sets a pull | ESP32 PCNT builds | PCNT input pin pull. None suits modules that drive the line both ways; a pull-up can hold some (the Cajoe IOT-GM v1.1) high so no pulse counts. Pull-up is for open-drain outputs, and keeps an unconnected pin quiet. Pull-down is for active-high modules without their own idle pull. |
