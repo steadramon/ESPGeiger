@@ -27,6 +27,7 @@ static const int32_t PPB_MAX = 100000;      // 100 ppm
 static const int32_t STEP_MS = 1000;        // off by more = the time was stepped
 static const int32_t UP_MS = 50;            // off by less = level up
 static const int32_t DOWN_MS = 250;         // off by more = level down
+static const int32_t LEAP_MS = 50;          // off by 1 s +- this = a leap second, not taught
 static const uint32_t LONG_MS = 3UL * 24 * Drift::HOUR_MS;   // longer = nothing learned
 static const int32_t SEC_MAX = 1000000;     // sec apart, ds * 1000 stays in 32 bits
 static const int32_t GAIN = 500000;         // half the error, in ppb per ms of error per s of run
@@ -67,6 +68,7 @@ void Drift::sync(uint32_t sec, uint16_t ms, uint32_t at) {
     level--;
     return;
   }
+  if (abs(a - STEP_MS) < LEAP_MS) return;
   ppb = std::max(-PPB_MAX, std::min(PPB_MAX, ppb + err * GAIN / rs));
   if (a < UP_MS && level < LEVEL_MAX) level++;
 }

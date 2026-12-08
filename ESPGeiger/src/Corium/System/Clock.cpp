@@ -37,6 +37,7 @@ unsigned long resyncMs = 0;
 
 static const unsigned long RESYNC_MS = 5UL * 60UL * 1000UL;
 static StepFn s_on_step = nullptr;
+static int32_t s_nudged_ms = 0;   // nudged, not yet a whole second of bootEpoch
 
 void onStep(StepFn fn) { s_on_step = fn; }
 
@@ -50,6 +51,7 @@ bool onSync(Source s) {
   bool first = !synced;
   bool changed = source != s;
   unsigned long uptime = Uptime::since(Uptime::start);
+  s_nudged_ms = 0;   // bootEpoch is taken from time() again
   if (first) {
     synced = true;
     bootEpoch = time(NULL) - uptime;
@@ -105,10 +107,13 @@ void kept() {
 
 // The wifi join or portal ran since the clock was set, re-anchor without a step
 void anchor() {
-  if (synced) bootEpoch = time(NULL) - Uptime::since(Uptime::start);
+  if (!synced) return;
+  bootEpoch = time(NULL) - Uptime::since(Uptime::start);
+  s_nudged_ms = 0;
 }
 
-// time() moves by ms. bootEpoch takes the same whole seconds time() crosses, so onSync sees no step
+// time() moves by ms, bootEpoch by whole seconds of the ms, so onSync sees no step.
+// not by the seconds time() crosses, the error walks
 // settimeofday is not from sntp, callbacks not told
 void nudge(int32_t ms) {
   struct timeval tv;
@@ -124,8 +129,10 @@ void nudge(int32_t ms) {
   }
   tv.tv_sec += s;
   tv.tv_usec = us;
-  bootEpoch += s;
   settimeofday(&tv, nullptr);
+  s_nudged_ms += ms;
+  bootEpoch += s_nudged_ms / 1000;
+  s_nudged_ms %= 1000;
 }
 
 bool resyncDue(unsigned long now) {
