@@ -31,6 +31,7 @@ namespace {
 using namespace corium::fwu;
 
 const char KEPT_PATH[] PROGMEM = "/fwkeep";   // not a pref, not in an export
+const char KEPT_NEW[] PROGMEM = "/fwkeep.new";   // old record stands till this is whole
 const uint32_t KEPT_MAGIC1 = 0x314B5746;      // "FWK1", no alpha slot, read only
 const uint32_t KEPT_MAGIC2 = 0x324B5746;      // "FWK2", no failed seq, read only
 const uint32_t KEPT_MAGIC = 0x334B5746;       // "FWK3"
@@ -144,7 +145,9 @@ bool corium::fwu::keptSave(const Kept& k) {
       if (memcmp(again, b, KEPT_LEN) == 0) return true;
     }
   }
-  return corium::Fs::writeWhole(FPSTR(KEPT_PATH), b, KEPT_LEN);
+  // stage, then rename: a failed write can't lose key and seq
+  if (!corium::Fs::writeWhole(FPSTR(KEPT_NEW), b, KEPT_LEN)) return false;
+  return corium::Fs::rename(FPSTR(KEPT_NEW), FPSTR(KEPT_PATH));
 }
 
 #endif
