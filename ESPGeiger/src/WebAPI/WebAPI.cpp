@@ -189,6 +189,7 @@ void WebAPI::begin() {
 }
 
 void WebAPI::pingIfDue(unsigned long now) {
+  if (request.busy()) return;   // the slot stays due, goes when the reply is in
   if (!corium::SendSlot::place(now, _ping_ms, _ping_off, PING_MS) &&
       corium::SendSlot::due(now, _ping_ms, _ping_off, PING_MS)) {
     if (_hold) {
@@ -234,7 +235,7 @@ bool WebAPI::offStep() {
 void WebAPI::loop(unsigned long now) {
   take_reply();
 #ifdef ESPGEIGER_ATTEST
-  const bool sign = takeSign();
+  const uint8_t step = takeSign();
 #endif
   if (offStep()) return;   // A forget isn't a reading, so a pause doesn't hold it
   if (ExternalPause::active()) {
@@ -243,7 +244,7 @@ void WebAPI::loop(unsigned long now) {
   }
 
 #ifdef ESPGEIGER_ATTEST
-  attestIfDue(sign);
+  if (attestIfDue(step)) return;   // the send goes next pass
 #endif
   if (_hs_at == 0) {
     // Own send slot, but a crash not yet sent handshakes straight away
@@ -417,6 +418,8 @@ void WebAPI::doHandshake() {
 #endif
   }
 
+  if (request.busy()) return;   // still due, tried when the reply is in
+
   // Back off before anything can fail, else it spins
   backoffHandshake();
 
@@ -452,7 +455,6 @@ void WebAPI::doHandshake() {
   char sig[WEBAPI_SIG_B64];
   if (!sign(_priv, path_of(url), buf, len, sig)) return;
 
-  if (request.busy()) return;
   corium::HttpDriver::Sent s = send_signed(SENT_HS, url, buf, len, sig);
   if (s == corium::HttpDriver::SENT) {
     handshakeHourly();
@@ -568,38 +570,25 @@ bool WebAPI::replyError(int code, const uint8_t* r, size_t n, bool hs) {
 
 #ifdef ESPGEIGER_ATTEST
 // official hardware, once a boot: the chip signs a challenge with the station key
-static const char ATTEST_TAG[] PROGMEM = "espgeiger-attest-v1";
-
-// nonce nullptr = ask for one; a lost reply asks again after the next handshake
-void WebAPI::sendAttest(const uint8_t* nonce) {
+// hw_sig nullptr = ask for one; a lost reply asks again after the next handshake
+void WebAPI::sendAttest(const uint8_t* hw_sig) {
   const bool fetch = _att == ATT_FETCH;
   _att = ATT_WAIT;
-  uint8_t buf[448], mac[ATT_MAC], hw_sig[corium::HwKey::SIG];
+  uint8_t buf[448], mac[ATT_MAC];
   if (!corium::DeviceInfo::efuseMac(mac)) return;
   MsgPack::Writer mp(buf, sizeof(buf));
   mp.map_begin();
   mp.kv_u64(PSTR("n"), (uint64_t)corium::Clock::now());
   mp.kv(PSTR("pk"), _pub64);
   mp.kv(PSTR("hw"), mac, ATT_MAC);
-  if (nonce) {
-    Sha256Class sha;
-    sha.init();
-    sha.write((const uint8_t*)ATTEST_TAG, sizeof(ATTEST_TAG) - 1);
-    sha.write(mac, ATT_MAC);
-    sha.write(nonce, ATT_NONCE);
-    sha.write(_pub, sizeof(_pub));
-    if (!corium::HwKey::sign(sha.result(), hw_sig)) {
-      corium::Log::console(PSTR("WebAPI: Attest sign failed"));
-      _att = ATT_DONE;
-      return;
-    }
-    mp.kv(PSTR("an"), nonce, ATT_NONCE);
-    mp.kv(PSTR("as"), hw_sig, sizeof(hw_sig));
+  if (hw_sig) {
+    mp.kv(PSTR("an"), _nonce, ATT_NONCE);
+    mp.kv(PSTR("as"), hw_sig, corium::HwKey::SIG);
   }
   mp.map_end();
   uint8_t kind = SENT_ATT_CH;
   PGM_P url = PSTR(WEBAPI_URL "/api/1/attest/challenge");
-  if (nonce) {
+  if (hw_sig) {
     kind = SENT_ATT;
     url = PSTR(WEBAPI_URL "/api/1/attest");
   } else if (fetch) {
@@ -687,7 +676,6 @@ void WebAPI::postMeasurement(bool census) {
   char sig[WEBAPI_SIG_B64];
   if (!sign(_priv, path_of(url), buf, len, sig)) return;   // try again next slot
 
-  if (request.busy()) return;
   corium::HttpDriver::Sent s = send_signed(SENT_POST, url, buf, len, sig);
   if (s == corium::HttpDriver::SENT || s == corium::HttpDriver::NOT_SEALED) corium::Registry::emit(TOPIC_SENT);
   else corium::Log::console(PSTR("WebAPI: Post connect failed"));
@@ -813,7 +801,9 @@ bool forget_key() {
   // Clear the copy first, else a power cut could bring it back
   bool ok = corium::KeyStore::clear();
   if (!ok) corium::Log::console(PSTR("WebAPI: Key backup not cleared"));
-  return corium::Fs::remove(API_KEY_PATH) && ok;
+  bool gone = corium::Fs::remove(API_KEY_PATH);
+  (void)corium::Fs::remove(API_FGT_PATH);   // goes with the key, usually absent so not in the result
+  return gone && ok;
 }
 
 // Either copy keeps it over a reboot

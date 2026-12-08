@@ -28,19 +28,52 @@
 #include "Corium/Util/StringUtil.h"
 #include "Corium/Console/Console.h"
 #include "Corium/System/HwKey.h"
+#include "Corium/Module/Registry.h"
+#include <stdlib.h>
 
 
-// a challenge is answered this pass or never, a stale nonce only fails
-bool WebAPI::takeSign() {
-  if (_att != ATT_SIGN) return false;
+static const char ATTEST_TAG[] PROGMEM = "espgeiger-attest-v1";
+
+// Each step goes the pass it's due or never, a stale nonce only fails
+uint8_t WebAPI::takeSign() {
+  const uint8_t s = _att;
+  if (s != ATT_SEND) {   // sent or dropped
+    free(_hw_sig);
+    _hw_sig = nullptr;
+  }
+  if (s != ATT_SIGN && s != ATT_SEND) return ATT_WAIT;
   _att = ATT_WAIT;
-  return true;
+  return s;
 }
 
-// after the off / forget checks, before a post takes the request
-void WebAPI::attestIfDue(bool sign) {
-  if ((sign || _att == ATT_DUE || _att == ATT_FETCH) && _station != 0 && !request.busy())
-    sendAttest(sign ? _nonce : nullptr);
+// after the off / forget checks, before a post takes the request. true = the chip signed this pass
+bool WebAPI::attestIfDue(uint8_t step) {
+  if (_station == 0 || request.busy()) return false;
+  if (step == ATT_SIGN) return signAttest();
+  if (step == ATT_SEND) sendAttest(_hw_sig);
+  else if (_att == ATT_DUE || _att == ATT_FETCH) sendAttest(nullptr);
+  return false;
+}
+
+// The chip's sign gets its own pass, the station's goes with the send
+bool WebAPI::signAttest() {
+  uint8_t mac[ATT_MAC];
+  if (!corium::DeviceInfo::efuseMac(mac)) return false;
+  Sha256Class sha;
+  sha.init();
+  sha.write((const uint8_t*)ATTEST_TAG, sizeof(ATTEST_TAG) - 1);
+  sha.write(mac, ATT_MAC);
+  sha.write(_nonce, ATT_NONCE);
+  sha.write(_pub, sizeof(_pub));
+  _hw_sig = (uint8_t*)malloc(corium::HwKey::SIG);
+  if (!_hw_sig || !corium::HwKey::sign(sha.result(), _hw_sig)) {
+    corium::Log::console(PSTR("WebAPI: Attest sign failed"));
+    _att = ATT_DONE;
+    return false;
+  }
+  _att = ATT_SEND;
+  corium::Registry::dueIn(this, 0);
+  return true;
 }
 
 static_assert(EGHttpClient::BODY_CAP > corium::HwKey::BLOB, "blob reply needs EGHTTP_BODY_CAP");
