@@ -39,6 +39,7 @@
 #include "Corium/System/Yield.h"
 #include "Corium/System/Spread.h"
 #include "Corium/Util/Words.h"
+#include "Corium/Util/Bytes.h"
 #include "Corium/Platform/Chip.h"
 #include <EGJson.h>
 #include <EGMqtt.h>
@@ -194,6 +195,14 @@ static const char* disconnect_reason_text(int8_t err) {
   }
 }
 
+#ifdef MQTTAUTODISCOVER
+// The broker the client is set up for now
+static uint32_t broker_hash() {
+  uint16_t port = s_mq.port();
+  return crc32Update(crc32Update(0, (const uint8_t*)s_mq.host(), strlen(s_mq.host())), (const uint8_t*)&port, sizeof(port));
+}
+#endif
+
 void MQTT_Client::onMqttDisconnect(int8_t err) {
   bool refused = err == EGMqtt::BAD_CREDENTIALS || err == EGMqtt::NOT_AUTHORIZED;
   corium::Log::console(PSTR("MQTT: Disconnected (%s)"), disconnect_reason_text(err));
@@ -208,8 +217,13 @@ void MQTT_Client::onMqttDisconnect(int8_t err) {
   wakeSoon();
   if (latched) corium::Log::console(PSTR("MQTT: Credentials rejected " STR(MQTT_AUTH_TRIES) " times, stopped until settings are saved"));
 #ifdef MQTTAUTODISCOVER
-  if (_hass_walk_state == HASS_REMOVE) rejoin();   // dropped while leaving, carry on to the new settings
-  else if (_hass_walk_state != HASS_IDLE) _hass_idx = 0;
+  if (_hass_walk_state == HASS_REMOVE) {   // dropped while leaving, the next connect removes them first
+    _hass_gone = true;
+    _hass_gone_srv = broker_hash();   // still set up for the old broker, rejoin moves it
+    rejoin();
+  } else if (_hass_walk_state != HASS_IDLE) {
+    _hass_idx = 0;
+  }
 #endif
 }
 
@@ -600,11 +614,17 @@ static int mqtt_port()
   return port > 0 ? port : 1883;
 }
 
+// true if the prefs name another broker than the connection was set up with
+static bool server_moved()
+{
+  return s_mq.port() != mqtt_port() ||
+         strcmp(corium::Prefs::getString("mqtt", corium::K_SERVER), s_mq.host()) != 0;
+}
+
 // true if the prefs differ from what the connection was set up with
 bool MQTT_Client::moved()
 {
-  if (s_mq.port() != mqtt_port() ||
-      strcmp(corium::Prefs::getString("mqtt", corium::K_SERVER), s_mq.host()) != 0) return true;
+  if (server_moved()) return true;
   char lwt[MQTT_TOPIC_LEN];
   buildTopic(lwt, sizeof(lwt), T_TELE, PSTR("lwt"));
   return strcmp(lwt, s_mq.willTopic()) != 0;
@@ -846,10 +866,12 @@ static const char* hass_type(const char* r) {
 
 // Prefix is kept until the next connect, walks and saves go by it
 void MQTT_Client::setupHassCB() {
-  if (_hass_gone) {   // saved while down, remove the old prefix's entities first
+  if (_hass_gone) {   // saved while down, remove the old prefix's entities first, on the broker they were on
     _hass_gone = false;
-    startHassWalk(HASS_REMOVE);
-    return;
+    if (broker_hash() == _hass_gone_srv) {
+      startHassWalk(HASS_REMOVE);
+      return;
+    }
   }
   hass_prefix(_hass_disc, sizeof(_hass_disc));
   if (_hass_disc[0]) _pending |= PEND_SUB;
@@ -1083,7 +1105,7 @@ void MQTT_Client::rejoin()
   begin();
 }
 
-// HA off or a new prefix, the old prefix's entities are removed first, on the old broker
+// HA off, new prefix or broker: old entities go first, on the old broker
 void MQTT_Client::onPrefsSaved()
 {
   _root_ok = false;
@@ -1093,12 +1115,15 @@ void MQTT_Client::onPrefsSaved()
     char disc[sizeof(_hass_disc)];
     hass_prefix(disc, sizeof(disc));
     bool gone = strcmp(disc, _hass_disc) != 0;
-    if (gone && s_mq.connected()) {
+    bool away = mqtt_on() && server_moved();
+    if ((gone || away) && s_mq.connected()) {
       if (_hass_walk_state == HASS_PUBLISH) _hass_walk_state = HASS_IDLE;
       startHassWalk(HASS_REMOVE);
       return;
     }
     _hass_gone = gone;   // not connected, the next connect removes them
+    if (gone) _hass_gone_srv = broker_hash();   // the client is still set up for the old broker here
+    if (away) corium::Log::console(PSTR("MQTT: Broker changed, HA entities left on the old one"));
   }
 #endif
   rejoin();
