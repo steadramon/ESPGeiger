@@ -427,7 +427,7 @@ void GeigerUdpRx::readDatagrams() {
   int sz;
   // capped so a flood can't hold loop()
   uint8_t budget = 32;
-  while (budget-- && (sz = _udp->parsePacket()) > 0) {
+  while (budget-- && (sz = corium::IgmpRefresh::take(*_udp)) > 0) {
     if ((size_t)sz > sizeof(buf)) {
       while (_udp->available()) _udp->read();
       continue;

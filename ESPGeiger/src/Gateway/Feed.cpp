@@ -191,7 +191,7 @@ bool Feed::loop(const Now& now, bool link, uint32_t session) {
 void Feed::drain(WiFiUDP* u, uint8_t& budget, const Now& now) {
   uint8_t buf[radio::FRAME_MAX];
   while (budget) {
-    int sz = u->parsePacket();
+    int sz = corium::IgmpRefresh::take(*u);
 #if GW_FEED_TWO
     bool empty = sz == 0 && u->emptied();   // off the queue, no frame: counted
 #else

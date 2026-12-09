@@ -26,6 +26,9 @@
 #endif
 
 class IPAddress;
+#ifdef ESP32
+class NetworkUDP;
+#endif
 
 namespace corium {
 namespace IgmpRefresh {
@@ -85,6 +88,32 @@ inline void drop(Udp& udp) {
 #else
   udp.flush();
 #endif
+}
+
+// core 3.3 reads only if FIONREAD > 0: an empty datagram sticks, six block the rest
+#ifdef ESP32
+bool waiting(NetworkUDP& udp);   // datagram queued, empty one at the head taken off
+#else
+template <class Udp>
+inline bool waiting(Udp& udp) {
+  (void)udp;
+  return false;
+}
+#endif
+
+// ArduinoOTA.handle() reads its socket the same way, empties go before it runs
+#ifdef ESP8266
+inline void otaDrain() {}
+#else
+void otaDrain();   // esp32 in IgmpRefresh.cpp, the host test has its own
+#endif
+
+// parsePacket(), with the empty datagrams in front taken off
+template <class Udp>
+inline int take(Udp& udp) {
+  int n = udp.parsePacket();
+  for (uint8_t i = 0; n == 0 && i < 8 && waiting(udp); i++) n = udp.parsePacket();
+  return n;
 }
 
 }

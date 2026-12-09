@@ -25,6 +25,9 @@
 #include <lwip/netif.h>
 #include <lwip/igmp.h>
 #include <lwip/tcpip.h>
+#include <lwip/sockets.h>
+#include <NetworkUdp.h>
+#include <ArduinoOTA.h>
 
 namespace corium {
 namespace IgmpRefresh {
@@ -32,6 +35,40 @@ namespace IgmpRefresh {
 // Must run on the tcpip thread, igmp_group_list is shared with lwIP
 static void report_groups_cb(void* ctx) {
   igmp_report_groups((struct netif*)ctx);
+}
+
+// Private members of the core, reached by explicit instantiation
+template <class Tag, typename Tag::type M>
+struct Reach {
+  friend typename Tag::type reach(Tag) { return M; }
+};
+struct FdTag {
+  typedef int NetworkUDP::*type;
+  friend type reach(FdTag);
+};
+template struct Reach<FdTag, &NetworkUDP::udp_server>;
+struct OtaTag {
+  typedef NetworkUDP ArduinoOTAClass::*type;
+  friend type reach(OtaTag);
+};
+template struct Reach<OtaTag, &ArduinoOTAClass::_udp_ota>;
+
+// 0 an empty datagram was at the head and is taken off, -1 nothing queued, 1 a datagram with bytes
+static int pop_empty(NetworkUDP& udp) {
+  int fd = udp.*reach(FdTag());
+  uint8_t b;
+  int got = fd < 0 ? -1 : recv(fd, &b, 1, MSG_PEEK | MSG_DONTWAIT);
+  if (got == 0) (void)recv(fd, &b, 1, MSG_DONTWAIT);
+  return got;
+}
+
+bool waiting(NetworkUDP& udp) {
+  return pop_empty(udp) >= 0;
+}
+
+void otaDrain() {
+  NetworkUDP& udp = ArduinoOTA.*reach(OtaTag());
+  for (uint8_t i = 0; i < 8 && pop_empty(udp) == 0; i++) {}
 }
 
 bool refresh() {

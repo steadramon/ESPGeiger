@@ -185,7 +185,10 @@ void corium::ArduinoOTAModule::begin() {
 }
 
 void corium::ArduinoOTAModule::loop(unsigned long now) {
-  if (s_espota) ArduinoOTA.handle();
+  if (s_espota) {
+    corium::IgmpRefresh::otaDrain();
+    ArduinoOTA.handle();
+  }
 #ifdef ESP8266
   else MDNS.update();   // handle() does this when espota is on
 #endif
