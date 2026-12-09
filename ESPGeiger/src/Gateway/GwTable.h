@@ -186,6 +186,8 @@ public:
   uint32_t derived = 0;   // key derivations made for frames
 
 private:
+  // A node id a user may act on: well formed and not blocked
+  bool id_free(uint32_t id) const;
   Row* find_row(uint32_t id);
   Count bump(Count c);
   Count refuse(Count c, uint32_t id, const Now& now, uint16_t x, uint16_t y);

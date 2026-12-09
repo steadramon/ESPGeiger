@@ -165,6 +165,7 @@ bool Blocks::save() {
 BlockErr Blocks::add(uint32_t id, bool no_list) {
   if (_state == B_NOROOM) return BE_NOROOM;
   if (_state == B_BAD || (_state == B_NONE && !no_list)) return BE_STATE;
+  if (id > radio::ID_MASK) return BE_STATE;
   if (has(id)) return BE_OK;
   if (_n >= GW_BLOCK_MAX) return BE_FULL;
   _ids[_n++] = id;
@@ -195,7 +196,7 @@ BlockErr Blocks::merge(const uint32_t* ids, size_t n) {
   if (_state != B_OK) return BE_STATE;
   uint16_t had = _n;
   for (size_t i = 0; i < n; i++) {
-    if (!radio::id_ok(ids[i]) || has(ids[i])) continue;
+    if (!radio::id_ok(ids[i]) || ids[i] > radio::ID_MASK || has(ids[i])) continue;
     if (_n >= GW_BLOCK_MAX) {
       _n = had;
       return BE_FULL;

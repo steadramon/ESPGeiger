@@ -658,8 +658,12 @@ Op Table::clear_prev() {
   return r;
 }
 
+bool Table::id_free(uint32_t id) const {
+  return radio::id_ok(id) && id <= radio::ID_MASK && blocks_open() && !blocks.has(id);
+}
+
 bool Table::show_key(uint32_t id, char out[radio::KEYSTR_CHARS + 1]) const {
-  if (!keys.has() || !blocks_open() || !radio::id_ok(id) || id > radio::ID_MASK || blocks.has(id)) return false;
+  if (!keys.has() || !id_free(id)) return false;
   radio::KeyStr k = {};
   k.gen = keys.held().cur;
   k.id = id;
@@ -673,7 +677,7 @@ bool Table::show_key(uint32_t id, char out[radio::KEYSTR_CHARS + 1]) const {
 
 Op Table::pin(uint32_t id) {
   Act act(_user);
-  if (!radio::id_ok(id) || id > radio::ID_MASK) return OP_NOROW;
+  if (!id_free(id)) return OP_NOROW;
   Row* r = find_row(id);
   if (r && (r->flags & RF_KNOWN)) return OP_OK;
   if (known_count() >= GW_KNOWN_MAX) return OP_FULL;
