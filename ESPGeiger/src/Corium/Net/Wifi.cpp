@@ -1026,6 +1026,7 @@ bool corium::Wifi::keepJoined(uint32_t restart_ms) {
   if (corium::Prefs::getUInt("wifi", K_MODE) == 0) {
     if (!corium::Wifi::offlineForced && !corium::Wifi::ap) return true;   // on it already; the hotspot never started the net
   } else if (!joinMode() || !corium::Prefs::commit()) {
+    corium::Prefs::revert("wifi");   // stays dirty, a later commit would write it
     corium::Log::console(PSTR("WiFi: Network settings not saved"));
     return false;
   }

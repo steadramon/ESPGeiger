@@ -593,6 +593,9 @@ static void not_saved_page(EGHttpResponse& res, const __FlashStringHelper* title
   corium::WebPortal::beginPage(res, title);
   corium::WebPortal::sendNotSaved(res);
   corium::WebPortal::endPage(res);
+  // a failed commit stays dirty, a later one would write it. Erase and save put these two
+  corium::Prefs::revert("net");
+  corium::Prefs::revert("wifi");
 }
 
 void corium::WebPortal::hRestart(EGHttpRequest& req, EGHttpResponse& res, void*) {
@@ -923,7 +926,7 @@ void corium::WebPortal::hWifiSave(EGHttpRequest& req, EGHttpResponse& res, void*
   if (!wifi_held_ok(res, held)) return;
 
   bool put = put_net(static_on, has_ssid, ip, gw, sn, dns);
-  if (!corium::Prefs::commit() || !put) {
+  if (!put || !corium::Prefs::commit()) {
     if (has_ssid) corium::Wifi::dropHeld();
     not_saved_page(res, FPSTR(SAVING_WIFI));
     return;
