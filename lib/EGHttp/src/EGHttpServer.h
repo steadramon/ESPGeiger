@@ -210,6 +210,10 @@ class EGHttpServer {
                       const __FlashStringHelper* realm = nullptr);
     // text/plain body for a 401, PROGMEM. nullptr = empty
     void setAuthHelp(PGM_P text);
+    // Host the owner refuses gets 403, any method, before login.
+    // name without :port. No Host header passes, nullptr = any
+    using HostFn = bool(*)(const char* host, size_t n);
+    void setHostCheck(HostFn fn);
     // For every server, a POST whose Origin isn't its Host gets a 403. No Origin passes
     static void setSameOrigin(bool on) { s_sameOrigin = on; }
     // For every server. After EGHTTP_BRAKE_TRIES wrong logins every login gets a 401 for EGHTTP_BRAKE_MS, the right one too
@@ -289,6 +293,7 @@ class EGHttpServer {
     uint8_t _routeCap = 0;
     uint8_t _uploadCount = 0;
     Handler _notFound = nullptr;
+    HostFn _hostOk = nullptr;
     void* _notFoundUser = nullptr;
 
     EGTcpServer* _server = nullptr;
@@ -358,6 +363,7 @@ class EGHttpServer {
     bool readRequest(Slot* s, EGHttpRequest& req);
     inline bool authorized(const Slot* s, const char* p) const;
     inline bool loginOk(const Slot* s) const;
+    inline bool badHost(const Slot* s) const;
     inline bool crossSite(const Slot* s) const;
     inline bool argsFit(const Slot* s, const EGHttpRequest& req) const;
     uint16_t refusal(const Slot* s, const EGHttpRequest& req) const;   // 0, 403, 401 or 400

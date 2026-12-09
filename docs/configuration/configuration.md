@@ -44,11 +44,11 @@ Some pins save with a warning shown after the save:
 | Web password | `sys.web_pass` | String (32) | (empty) | all | Optional HTTP Basic Auth password (user is `admin`), 8 or more characters; a shorter one set before keeps working. Blank disables auth. Sensitive. Restart to apply. |
 | Hotspot code | `sys.ap_lock` | Boolean | `1` on | OLED builds | Lock the setup hotspot with a code shown on the screen (see [Setup code](/install/setup#setup-code)). A web password of 8+ chars is used instead. No screen, no code. Changing it does not touch a hotspot that is already up, it applies from the next hotspot start |
 | Arduino OTA | `sys.espota` | Boolean | `0` off | all | Firmware uploads from PlatformIO (espota) or the Arduino IDE network port. The Update page works without it. Restart to apply. |
-| Origin check | `sys.origin` | Boolean | `1` on | all | Refuse saves sent from other websites. |
+| Origin check | `sys.origin` | Boolean | `1` on | all | Refuse saves sent from other websites, and requests under a name that isn't the device's. |
 
 <!-- /gen -->
 
-**Origin check** refuses a save whose page came from another website, so a page you open elsewhere can't change the device through your browser. curl, Home Assistant and scripts send no origin and aren't affected, nor are the device's own pages. Behind a reverse proxy that changes the host name, saves come back 403 Forbidden: turn it off there.
+**Origin check** refuses a save whose page came from another website, so a page you open elsewhere can't change the device through your browser. curl, Home Assistant and scripts send no origin and aren't affected, nor are the device's own pages. It also refuses a request whose Host is a name other than the device's: an IP address always passes, and so does the host name on its own or followed by names that end in `.local`, `.lan` or `.home`. That stops a page from pointing its own web name at the device (DNS rebinding). Behind a reverse proxy that changes the host name, or reached by any other name, requests come back 403 Forbidden: turn it off there.
 
 A new web password works for the web pages at once; [espota](/dev/ota-commands#via-espotapy-arduinoota) only reads it at boot, so it takes the new one after a restart. A new friendly name shows in the web UI at once and reaches mDNS (the `fname` record) after a restart.
 

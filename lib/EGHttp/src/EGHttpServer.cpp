@@ -340,6 +340,8 @@ void EGHttpServer::onNotFound(Handler h, void* user) {
   _notFoundUser = user;
 }
 
+void EGHttpServer::setHostCheck(HostFn fn) { _hostOk = fn; }
+
 void EGHttpServer::setBasicAuth(const __FlashStringHelper* user, const char* password,
                                   const __FlashStringHelper* realm) {
   _authEnabled = false;
@@ -930,6 +932,21 @@ static const char* header_value(const char* p, const char* end, size_t* n) {
   return p;
 }
 
+// A name the owner doesn't know is a page's own DNS answering with this board's address
+bool EGHttpServer::badHost(const Slot* s) const {
+  if (!_hostOk) return false;
+  const char* h = eghttp_find_header(s->buf, s->headerEnd, PSTR("Host:"));
+  if (!h) return false;   // HTTP/1.0
+  size_t n;
+  h = header_value(h, s->buf + s->headerEnd, &n);
+  while (n && (h[n - 1] == ' ' || h[n - 1] == '\t')) n--;
+  // :port, up to 5 digits; any other tail stays and the owner turns it away
+  size_t d = 0;
+  while (d < n && d < 6 && h[n - 1 - d] >= '0' && h[n - 1 - d] <= '9') d++;
+  if (d && d < 6 && d < n && h[n - 1 - d] == ':') n -= d + 1;
+  return !_hostOk(h, n);
+}
+
 // Compares the page's site with the one asked for. Scheme stripped, then host[:port] in any case
 bool EGHttpServer::crossSite(const Slot* s) const {
   if (strcmp_P(s->buf, M_POST) != 0) return false;   // the request line was cut after the method
@@ -965,6 +982,10 @@ uint16_t EGHttpServer::refusal(const Slot* s, const EGHttpRequest& req) const {
 #else
   bool site = s_sameOrigin;
 #endif
+  if (badHost(s)) {
+    say(PSTR("[EGHttp] Host refused"));
+    return 403;
+  }
   if (site && crossSite(s)) {
     say(PSTR("[EGHttp] POST from another site refused"));
     return 403;

@@ -41,6 +41,10 @@
 #include "Corium/System/Clock.h"
 #include "Corium/System/AppHooks.h"
 
+#ifdef CORIUM_LINUX
+#include <unistd.h>
+#endif
+
 #include "STYLE_CSS.gz.h"
 #include "THEME_JS.gz.h"
 
@@ -374,6 +378,56 @@ bool corium::WebPortal::busy() {
 }
 #endif
 
+// How a home name ends
+static const char HOME_END[] PROGMEM = ".local\0.lan\0.home\0";
+
+// me, then nothing or dotted whole labels ending like a home name. Trailing dot = same name
+static bool name_ours(const char* h, size_t n, const char* me) {
+  if (n && h[n - 1] == '.') n--;
+  size_t m = strlen(me);
+  if (!m || n < m || strncasecmp(h, me, m) != 0) return false;
+  h += m;
+  n -= m;
+  if (!n) return true;
+  if (h[0] != '.') return false;
+  for (size_t i = 0; i < n; i++) {
+    if (h[i] == '.' && (i + 1 == n || h[i + 1] == '.')) return false;   // an empty label
+  }
+  for (PGM_P p = HOME_END; pgm_read_byte(p); p += strlen_P(p) + 1) {
+    size_t k = strlen_P(p);
+    if (k <= n && strncasecmp_P(h + n - k, p, k) == 0) return true;
+  }
+  return false;
+}
+
+// a.b.c.d, 1-3 digits each, no leading zero
+static bool ipv4_literal(const char* h, size_t n) {
+  size_t i = 0;
+  for (uint8_t k = 0; k < 4; k++) {
+    if (k && (i >= n || h[i++] != '.')) return false;
+    size_t at = i;
+    unsigned x = 0;
+    while (i < n && i - at < 3 && h[i] >= '0' && h[i] <= '9') x = x * 10 + (h[i++] - '0');
+    if (i == at || x > 255 || (h[at] == '0' && i - at > 1)) return false;
+  }
+  return i == n;
+}
+
+// Host without port. A rebinding page uses a name, never a bare address
+bool corium::WebPortal::hostOk(const char* h, size_t n) {
+  // the hotspot's DNS answers every name with the board, and the phones' probes bring their own
+  if (corium::Wifi::state() == corium::Wifi::HOTSPOT) return true;
+  if (ipv4_literal(h, n)) return true;
+  if (name_ours(h, n, corium::DeviceInfo::hostname())) return true;
+#ifdef CORIUM_LINUX
+  if (n == 9 && strncasecmp(h, "localhost", 9) == 0) return true;
+  char os[64];
+  return gethostname(os, sizeof(os)) == 0 && name_ours(h, n, os);
+#else
+  return false;
+#endif
+}
+
 void corium::WebPortal::applyAuthFromPrefs() {
   corium::WebPortal* p = s_portal;
   if (!p || !p->_active) return;
@@ -383,7 +437,9 @@ void corium::WebPortal::applyAuthFromPrefs() {
                 "admin:pass must fit EGHTTP_AUTH_MAX or auth switches off");
   p->_http.setBasicAuth(FPSTR(W_ADMIN), cur, FPSTR(APP_NAME));
   p->_http.setAuthHelp(corium::AUTH_HELP);
-  p->_http.setSameOrigin(corium::Prefs::getBool("sys", corium::K_ORIGIN));
+  bool site = corium::Prefs::getBool("sys", corium::K_ORIGIN);
+  p->_http.setSameOrigin(site);
+  p->_http.setHostCheck(site ? &corium::WebPortal::hostOk : nullptr);
   p->_http.setBrake(corium::Prefs::getBool("sys", corium::K_BRAKE));
   static int8_t s_auth = -1;
   int8_t auth = *cur ? 1 : 0;

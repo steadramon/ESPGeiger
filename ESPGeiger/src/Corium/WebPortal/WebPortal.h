@@ -68,6 +68,7 @@ class WebPortal {
     static void sendGz(EGHttpResponse& res, const __FlashStringHelper* type,
                        const uint8_t* gz, size_t len);
 
+    static bool hostOk(const char* host, size_t n);   // a Host of this board, no port
     static void applyAuthFromPrefs();   // not in loop, walks pref tables
     static void setHomeName(PGM_P name);   // APP_NAME till set
 
