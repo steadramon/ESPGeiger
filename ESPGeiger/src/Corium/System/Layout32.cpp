@@ -22,6 +22,7 @@
 #include "Fs.h"
 #include "Lifecycle.h"
 #include "BootGuard.h"
+#include "UpdateTrial.h"
 #include "CrashDump.h"
 #include "Corium/Module/Registry.h"
 #include "Corium/Prefs/PrefsStorage.h"
@@ -659,7 +660,7 @@ class LayoutAuto : public Module {
     }
   private:
     static bool quiet() {
-      if (otaInProgress || Lifecycle::restartPending() || WebPortal::busy()) return false;
+      if (otaInProgress || UpdateTrial::busy() || Lifecycle::restartPending() || WebPortal::busy()) return false;
       for (uint8_t i = 0; i < Registry::count(); i++) {
         Sender* s = Registry::get(i)->sender();
         if (s && s->pending()) return false;

@@ -22,6 +22,7 @@
 #include "UpdateTrialChip.h"
 #include "Corium/Logger/Logger.h"
 #include "Corium/Module/Registry.h"
+#include "Corium/Prefs/Prefs.h"
 #include "Corium/System/BootGuard.h"
 #include "Corium/System/DeviceInfo.h"
 #include "Corium/System/FastMillis.h"
@@ -34,10 +35,12 @@ static constexpr uint8_t CONFIRM_TRIES = 3;
 
 static Chip::Boot s_boot;
 static bool s_armed;       // on trial, not confirmed
+static bool s_trial;       // this boot is a trial: proven keeps it, not lived
 static bool s_lived;       // lived has run
 static bool s_stuck;       // out of trials with no previous image
 static uint32_t s_rolled;
 static uint32_t s_deadline;
+static uint32_t s_trial_s = CORIUM_TRIAL_MIN * 60u;
 static Step s_step;
 static uint8_t s_tries;
 static void (*s_confirmed)();
@@ -65,6 +68,7 @@ void begin() {
   Chip::begin(s_boot);
   s_rolled = s_boot.rolled;
   s_armed = s_boot.armed;
+  s_trial = s_armed && !s_boot.exhausted;
   if (!s_armed || !s_boot.exhausted) return;
   s_armed = false;
   if (Chip::rollBack()) {
@@ -78,8 +82,17 @@ void begin() {
 void lived() {
   if (BootGuard::safeMode()) return;
   s_lived = true;
-  if (!s_armed) confirmed();
-  s_step = s_armed ? CONFIRM : SAVE;
+  if (s_trial) return;
+  confirmed();
+  s_step = SAVE;
+  Registry::post(&trial);
+}
+
+uint32_t trialS() { return s_trial_s; }
+
+void proven() {
+  if (!s_armed || s_step != IDLE || BootGuard::safeMode()) return;
+  s_step = CONFIRM;
   Registry::post(&trial);
 }
 
@@ -108,8 +121,12 @@ void Trial::begin() {
     Chip::rolledAck();
   }
   if (s_stuck) Log::console(PSTR("Update: failed, no previous image to go back to"));
+#if CORIUM_FW_UPDATE
+  uint32_t m = Prefs::getUInt("fw", "trial");   // 0 = the group isn't there
+  s_trial_s = (m ? m : CORIUM_TRIAL_MIN) * 60u;
+#endif
   if (!s_armed) return;
-  s_deadline = fastMillis() + CORIUM_TRIAL_DEADLINE_MS;
+  s_deadline = fastMillis() + s_trial_s * 1000u + CORIUM_TRIAL_GRACE_MS;
   Registry::dueAt(this, s_deadline);
 }
 

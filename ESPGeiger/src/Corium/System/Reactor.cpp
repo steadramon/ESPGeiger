@@ -92,6 +92,22 @@ void corium::Reactor::second() {
 #endif
 }
 
+// lived, and an image on trial kept at its own time
+static void lived_check() {
+  bool trial = corium::UpdateTrial::armed();
+  if (s_lived && !trial) return;
+  uint32_t up = corium::Uptime::since(corium::Uptime::start);
+  if (up < corium::BootGuard::LIVED_S && (!trial || up < corium::UpdateTrial::trialS())) return;
+  // Wifi turned off counts as up, else it could never mark lived
+  if (!corium::Wifi::stableFor(corium::BootGuard::STABLE_MS) && !corium::Wifi::disabled) return;
+  if (trial && up >= corium::UpdateTrial::trialS()) corium::UpdateTrial::proven();
+  if (!s_lived && up >= corium::BootGuard::LIVED_S) {
+    corium::BootGuard::markLived();
+    corium::UpdateTrial::lived();
+    s_lived = true;
+  }
+}
+
 void corium::Reactor::house() {
   corium::statusTick(s_up, corium::Clock::synced, !corium::Wifi::disabled, corium::DeviceInfo::heapNow());
   static uint16_t hour_s = 0;
@@ -107,13 +123,7 @@ void corium::Reactor::house() {
     corium::BootGuard::markDay();
     s_day_marked = true;
   }
-  // Wifi turned off counts as up, else it could never mark lived
-  if (!s_lived && corium::Uptime::since(corium::Uptime::start) >= corium::BootGuard::LIVED_S &&
-      (corium::Wifi::stableFor(corium::BootGuard::STABLE_MS) || corium::Wifi::disabled)) {
-    corium::BootGuard::markLived();
-    corium::UpdateTrial::lived();
-    s_lived = true;
-  }
+  lived_check();
 }
 
 #ifdef ESP32

@@ -51,6 +51,7 @@ CORIUM_PSTR(K_HOST, "host");
 CORIUM_PSTR(K_AUTO, "auto");
 CORIUM_PSTR(K_START, "start");
 CORIUM_PSTR(K_END, "end");
+CORIUM_PSTR(K_TRIAL, "trial");
 CORIUM_PSTR(FW_L_AUTO, "Install updates automatically");
 CORIUM_PSTR(FW_H_AUTO, "Only between the hours set below.");
 CORIUM_PSTR(FW_L_START, "Install window opens (hour)");
@@ -64,6 +65,7 @@ static const Pref FW_PREF_ITEMS[] PROGMEM = {
   {K_AUTO,  FW_L_AUTO,  FW_H_AUTO, "0",                   nullptr,   0, 0,  0,                   P_BOOL,   0},
   {K_START, FW_L_START, nullptr,   STR(FWU_AUTO_START),   nullptr,   0, 23, 0,                   P_UINT,   0},
   {K_END,   FW_L_END,   nullptr,   STR(FWU_AUTO_END),     nullptr,   0, 23, 0,                   P_UINT,   0},
+  {K_TRIAL, nullptr,    nullptr,   STR(CORIUM_TRIAL_MIN), nullptr,   2, 60, 0,                   P_UINT,   P_HIDDEN},   // minutes a new image runs before it's kept
 };
 
 static const PrefGroup FW_PREF_GROUP PROGMEM = {
