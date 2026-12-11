@@ -211,7 +211,7 @@ Identifies a specific product family. Implies a known set of capability flags as
 |---|---|
 | `-D DISABLE_BLIP` | Disable the LED blip on each detected pulse. |
 | `-D DISABLE_INTERNAL_BLIP` | Disable the internal status LED blip on each detected pulse. |
-| `-D NTP_SERVER="server"` | Set the default NTP server (default `pool.ntp.org`). |
+| `-D NTP_SERVER="server"` | Set the default NTP server (default `espgeiger.pool.ntp.org`). |
 | `-D NTP_TZ="tz"` | Default timezone as an Olson name, e.g. `Europe/London`. Default `Etc/UTC`; an unknown name runs as UTC. |
 | `-D RTC_CHIP` | Look for an RTC chip on the I2C bus on ESP8266 and classic ESP32 builds too (C3, S2 and S3 builds with the bus always do). |
 | `-D DISABLE_ENVSENSOR` | Leave out the environment sensor drivers. On builds without an OLED the I2C bus and RTC support go too, about 13 KB on an ESP8266. |

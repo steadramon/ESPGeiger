@@ -24,7 +24,7 @@
 #include "Corium/Prefs/Prefs.h"
 
 #ifndef NTP_SERVER
-#  define NTP_SERVER "pool.ntp.org"
+#  define NTP_SERVER "espgeiger.pool.ntp.org"
 #endif
 
 #ifndef NTP_TZ
