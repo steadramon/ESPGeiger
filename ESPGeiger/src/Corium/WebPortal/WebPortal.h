@@ -59,6 +59,11 @@ class WebPortal {
     static void sendf(EGHttpResponse& res, PGM_P fmt, ...);   // one chunk, any length
 
     static constexpr uint32_t RESTART_MS = 1500;
+#ifdef ESP8266
+    static constexpr uint32_t FLASH_SECS = 20;   // a new image's countdown: the esp8266 copies it over at boot
+#else
+    static constexpr uint32_t FLASH_SECS = 10;
+#endif
     static void requestRestart(uint32_t delay_ms = RESTART_MS);   // ok from async callbacks
     static void sendRestartCountdown(EGHttpResponse& res);   // waits, then back to / once the board answers
     // the countdown, endPage, then the restart

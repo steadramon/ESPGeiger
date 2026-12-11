@@ -33,15 +33,8 @@
   #include <Update.h>
 #endif
 
-// The esp8266 copies the new image over at boot, so it takes longer
-#ifdef ESP8266
-#define FLASH_COUNTDOWN_SECS 20
-#else
-#define FLASH_COUNTDOWN_SECS 10
-#endif
-
 static const char UPDATE_FORM_BODY[] PROGMEM = R"HTML(
-<div class=card><h2>Upload</h2>
+<div class=card><h2>Upload firmware</h2>
 <form id=uf>
 <input type=file id=uf_file accept=".bin,application/octet-stream" required>
 <div id=uf_check class=a style=display:none></div>
@@ -49,7 +42,7 @@ static const char UPDATE_FORM_BODY[] PROGMEM = R"HTML(
 </form>
 <progress id=uf_p style="width:100%;margin-top:.6em;display:none" value=0 max=1></progress>
 <p id=uf_st style="margin-top:.6em"></p>
-<p class=muted>A <code>.bin</code> built for this board. It restarts when the upload is done.</p>
+<p class=muted id=uf_ct>A <code>.bin</code> built for this board. It restarts when the upload is done.</p>
 )HTML";
 
 // normal mode script, served gzipped at /updatejs
@@ -78,18 +71,15 @@ P.style.display='block';P.value=0;
 var x=new XMLHttpRequest();
 x.open('POST','/update',!0);
 x.setRequestHeader('Content-Type','application/octet-stream');
-var dv=0;
-x.upload.onload=function(){if(!dv){P.removeAttribute('value');S.textContent='Sent, device still writing...'}};
 var pt=setInterval(function(){
-fetch('/update/progress',{cache:'no-store'}).then(r=>r.json()).then(j=>{if(j.total){dv=1;P.value=j.done/j.total}}).catch(()=>{});
+fetch('/update/progress',{cache:'no-store'}).then(r=>r.json()).then(j=>{if(j.total){P.value=j.done/j.total;S.textContent='Installing, '+Math.floor(j.done*100/j.total)+'%.'}}).catch(()=>{});
 },1000);
 x.onloadend=function(){clearInterval(pt)};
 x.onload=function(){
 if(x.status===200){
 P.value=1;
-var R=x.responseText;
-function sh(t){S.innerHTML='<b style="color:#0a0"></b><br>'+t;S.firstChild.textContent=R}
-waitBack(D.rs,'Keep it powered, reloading in ',sh);
+S.textContent='Installed.';
+waitBack(D.rs,'Keep it powered, reloading in ',t=>byID('uf_ct').textContent=t);
 }else fl(x.responseText);
 };
 function fl(t){B.disabled=false;S.innerHTML='<b style="color:#c0392b"></b>';S.firstChild.textContent=t?'Upload failed: '+t:'Upload error (connection lost?)'}
@@ -102,10 +92,10 @@ x.send(f);
 )JS";
 #endif
 
-// Safe mode script, sent inline. The device still checks the image
+// safe mode script, inline, sendf format: FLASH_SECS. Device still checks the image
 static const char UPDATE_SAFE_JS[] PROGMEM = R"JS(<script>
 byID('uf_btn').disabled=false;
-byID('uf').onsubmit=function(e){e.preventDefault();var f=byID('uf_file').files[0];if(!f)return;var B=byID('uf_btn'),S=byID('uf_st');B.disabled=true;S.textContent='Uploading '+f.size+' bytes...';var A=byID('ua'),x=new XMLHttpRequest();x.open('POST','/update'+(A&&A.checked?'?any=1':''));x.setRequestHeader('Content-Type','application/octet-stream');x.onload=function(){S.textContent=x.responseText||'Done';if(x.status==200)setTimeout(function(){location.href='/'},3000)};x.onerror=function(){B.disabled=false;S.textContent='Upload failed'};x.send(f)};
+byID('uf').onsubmit=function(e){e.preventDefault();var f=byID('uf_file').files[0];if(!f)return;var B=byID('uf_btn'),S=byID('uf_st');B.disabled=true;S.textContent='Uploading '+f.size+' bytes...';var A=byID('ua'),x=new XMLHttpRequest();x.open('POST','/update'+(A&&A.checked?'?any=1':''));x.setRequestHeader('Content-Type','application/octet-stream');x.onload=function(){if(x.status!=200)return S.textContent=x.responseText||'Done';S.textContent='Installed.';waitBack(%u,'Keep it powered, reloading in ',function(t){byID('uf_ct').textContent=t})};x.onerror=function(){B.disabled=false;S.textContent='Upload failed'};x.send(f)};
 </script>)JS";
 
 // BUILD_ENV on its own would match other variants too, so it's wrapped
@@ -132,11 +122,11 @@ void corium::WebPortal::hUpdateForm(EGHttpRequest& req, EGHttpResponse& res, voi
 #endif
   res.sendChunk(F("</div>"));   // the Upload card
   if (safe) {
-    res.sendChunk(FPSTR(UPDATE_SAFE_JS));
+    sendf(res, UPDATE_SAFE_JS, (unsigned)corium::WebPortal::FLASH_SECS);
   } else {
     sendf(res, PSTR("<script>window._dev={env:\"" BUILD_ENV "\",tag:\"%s\",rs:%u" OTA_OWN "};</script>"
                     "<script src=/updatejs" CORIUM_CACHE_BUST "></script>"),
-      EG_ENV_TAG, (unsigned)FLASH_COUNTDOWN_SECS);
+      EG_ENV_TAG, (unsigned)corium::WebPortal::FLASH_SECS);
   }
   corium::WebPortal::endPage(res);
 }
@@ -162,6 +152,7 @@ static struct {
   uint8_t last = 0;        // held back until the checks at the end
   uint32_t len = 0;        // 8266 only, the length the image itself gives
   bool    started = false; // OTA_START went out, so OTA_FAILED is owed on a failure
+  bool    end = false;     // the image is in, the restart is asked
   PGM_P   why = nullptr;   // reason shown on the page
 } s_ota;
 
@@ -194,6 +185,7 @@ static void ota_begin(size_t expected) {
   s_ota.tag_n       = 0;
   s_ota.len         = 0;
   s_ota.started     = false;
+  s_ota.end         = false;
   s_ota.why         = nullptr;
   // A restart from a save would cut the upload off
   if (corium::Lifecycle::restartPending()) {
@@ -388,6 +380,7 @@ static void ota_end() {
   if (Update.end()) {
     corium::Log::console(PSTR("OTA: Success (%u bytes), restarting"),
                          (unsigned)s_ota.delivered);
+    s_ota.end = true;
     // restart from here too, the reply may never go out
     corium::WebPortal::requestRestart();
   } else {
@@ -445,11 +438,11 @@ void corium::WebPortal::hUpdateDone(EGHttpRequest& req, EGHttpResponse& res, voi
   corium::WebPortal::requestRestart();
 }
 
-// Bytes written on the device, total is 0 when idle. err is set after a refused upload
+// bytes written, total 0 = idle. end = in, restart asked. err set after a refused upload
 void corium::WebPortal::hUpdateProgress(EGHttpRequest& req, EGHttpResponse& res, void*) {
-  char buf[80];
-  snprintf_P(buf, sizeof(buf), PSTR("{\"done\":%u,\"total\":%u,\"err\":\"%s\"}"),
-             (unsigned)s_ota.delivered, (unsigned)(s_ota.started ? s_ota.expected : 0),
+  char buf[128];
+  snprintf_P(buf, sizeof(buf), PSTR("{\"done\":%u,\"total\":%u,\"end\":%u,\"err\":\"%s\"}"),
+             (unsigned)s_ota.delivered, (unsigned)(s_ota.started ? s_ota.expected : 0), (unsigned)s_ota.end,
              s_ota.why ? s_ota.why : PSTR(""));
   res.addHeader(FPSTR(HTTP_H_CACHE), F("no-store"));
   res.send(200, FPSTR(HTTP_CT_JSON), buf);

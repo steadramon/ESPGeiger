@@ -60,9 +60,18 @@ static void local(char* out, size_t cap, uint32_t epoch) {
 
 static const char NIL[] PROGMEM = "";
 
-// asks every 2 s and reloads once the board answers, so a check, an install and its restart show by themselves
+// asks every 2 s and reloads once the board answers, so a check shows by itself
 static const char RELOAD_JS[] PROGMEM = "<script>!function p(){setTimeout(()=>fetch('/ping',{cache:'no-store',"
   "signal:AbortSignal.timeout(1500)}).then(()=>location.reload(),p),2000)}()</script>";
+
+// install watched like an upload: bar, then countdown once it is in (or gone, all written)
+// nothing written or refused: the page says how it goes
+static const char INSTALL_JS[] PROGMEM = "<script>!function(){var P=byID('fw_p'),S=byID('fw_s'),n=0,T=setTimeout,"
+  "up=()=>{P.value=P.max;S.textContent='Installed.';waitBack(%u,'Keep it powered, reloading in ',t=>byID('ct').textContent=t)},"
+  "w=()=>fetch('/update/progress',{cache:'no-store',signal:AbortSignal.timeout(1500)}).then(r=>r.json()).then(j=>{"
+  "if(j.end)return up();if(j.err||!j.total)return ++n>4?location.reload():T(w,1000);"
+  "n=0;P.max=j.total;P.value=j.done;S.textContent='Installing, '+Math.floor(j.done*100/j.total)+'%%.';T(w,1000)},"
+  "()=>P.value>=P.max?up():T(w,1000));w()}()</script>";
 
 // The newer version, when to have it
 static void offer_line(EGHttpResponse& res, const FwUpdater& f, const char* v) {
@@ -110,21 +119,29 @@ static void status_line(EGHttpResponse& res, const FwUpdater& f) {
   }
 }
 
-// The label is pre, ver, post
+// The label is pre, ver, post. Side by side
 static void button(EGHttpResponse& res, PGM_P path, PGM_P pre, const char* ver, PGM_P post, PGM_P attr = NIL) {
-  WebPortal::sendf(res, PSTR("<form method=post action=%s><button%s>%s%s%s</button></form>"), path, attr, pre, ver, post);
+  WebPortal::sendf(res, PSTR("<form class=il method=post action=%s><button%s>%s%s%s</button></form>"), path, attr, pre, ver, post);
 }
 
-// The newer version, or the way back
+// The newer version or the way back, then the check, in one row
 static void act_line(EGHttpResponse& res, const FwUpdater& f) {
   const fwu::Manifest* m = f.latest();
-  if (!m) return;
   char v[6 * fwu::VER_MAX + 1];
   char p[6 * fwu::VER_MAX + 1];
-  egesc_html(v, sizeof(v), m->ver);
-  egesc_html(p, sizeof(p), m->prev);
+  fwu::Plan plan = m ? f.plan() : fwu::PLAN_NONE;
+  if (m) {
+    egesc_html(v, sizeof(v), m->ver);
+    egesc_html(p, sizeof(p), m->prev);
+  }
+  if (plan == fwu::PLAN_PULL) {
+    WebPortal::sendf(res, PSTR("<div class='a aw'>Version %s was withdrawn.</div>"), v);
+  } else if (plan == fwu::PLAN_RECALL) {
+    WebPortal::sendf(res, PSTR("<div class='a ae'>Version %s was recalled. This board returns to %s%s.</div>"), v, p,
+                     f.recallAtOnce() ? " by itself" : " in the install hours");
+  }
   uint32_t at;
-  switch (f.plan()) {
+  switch (plan) {
     case fwu::PLAN_NEW: {
       FwUpdater::Offer o = f.offer(&at);
       if (o == FwUpdater::OFFER_NOW) button(res, W_FW_INSTALL, PSTR("Install "), v, NIL);
@@ -132,44 +149,53 @@ static void act_line(EGHttpResponse& res, const FwUpdater& f) {
       break;
     }
     case fwu::PLAN_PULL:
-      WebPortal::sendf(res, PSTR("<div class='a aw'>Version %s was withdrawn.</div>"), v);
       button(res, W_FW_BACK, PSTR("Go back to "), p, NIL);
       break;
     case fwu::PLAN_RECALL:
-      WebPortal::sendf(res, PSTR("<div class='a ae'>Version %s was recalled. This board returns to %s%s.</div>"), v, p,
-                       f.recallAtOnce() ? " by itself" : " in the install hours");
       button(res, W_FW_BACK, PSTR("Go back now to "), p, NIL);
       break;
     default:
       break;
   }
+  button(res, W_FW_CHECK, PSTR("Check now"), NIL, NIL, PSTR(" class=btn-o"));
 }
 
-// What an install is doing. False = none running
+// What an install is doing, shown as an upload is. False = none running
 static bool install_line(EGHttpResponse& res, const FwUpdater& f) {
   uint32_t done, total;
-  if (f.progress(&done, &total)) {
-    WebPortal::sendf(res, PSTR("<p>Installing, %u%%.</p><progress value=%u max=%u></progress>"
-                               "<p class=muted>Keep it powered, it restarts when done.</p>"),
-                     (unsigned)(total ? done * 100u / total : 0), (unsigned)done, (unsigned)total);   // a 2 MB image * 100 fits
+  if (f.progress(&done, &total) && total) {
+    WebPortal::sendf(res, PSTR("<p id=fw_s>Installing, %u%%.</p>"), (unsigned)(done * 100u / total));   // a 2 MB image * 100 fits
   } else if (f.installing()) {
-    res.sendChunk(F("<p>Starting the install.</p>"));
+    res.sendChunk(F("<p id=fw_s>Starting the install.</p>"));
+    done = 0;
+    total = 1;
   } else if (f.sent()) {
-    res.sendChunk(F("<p>Installed, restarting.</p>"));
-    WebPortal::sendRestartCountdown(res);   // the restart's own page, it is already asked. Lands on /, as every restart
-    return true;
+    res.sendChunk(F("<p id=fw_s>Installed.</p>"));   // the restart is asked, the script counts it down
+    done = total = 1;
   } else {
     return false;
   }
-  res.sendChunk(FPSTR(RELOAD_JS));
+  WebPortal::sendf(res, PSTR("<progress id=fw_p value=%u max=%u></progress>"
+                             "<p class=muted id=ct>Keep it powered, it restarts when done.</p>"), (unsigned)done, (unsigned)total);
+  WebPortal::sendf(res, INSTALL_JS, (unsigned)WebPortal::FLASH_SECS);
   return true;
 }
 
-// The update trial: this image on test, or the last one sent back
-static void trial_line(EGHttpResponse& res) {
+// This image on test: nothing to offer till it passes. False = not on test
+static bool trial_line(EGHttpResponse& res) {
 #if CORIUM_UPDATE_TRIAL
-  if (UpdateTrial::armed()) res.sendChunk(F("<p>On trial: it goes back to the version before if it can't prove itself.</p>"));
-  else if (UpdateTrial::rolledFrom()) res.sendChunk(F("<p>The last update couldn't prove itself, so this board went back.</p>"));
+  if (UpdateTrial::armed()) {
+    res.sendChunk(F("<p>Update recently applied, confirming stability. Please keep it powered.</p>"));
+    return true;
+  }
+#endif
+  return false;
+}
+
+// The last image was sent back
+static void rolled_line(EGHttpResponse& res) {
+#if CORIUM_UPDATE_TRIAL
+  if (UpdateTrial::rolledFrom()) res.sendChunk(F("<p>The last update didn't run properly, so this board went back.</p>"));
 #endif
 }
 
@@ -195,7 +221,7 @@ void corium::sendFwPage(EGHttpResponse& res) {
   const FwUpdater& f = fwupdater;
   WebPortal::sendf(res, PSTR("<div class=card><h2>Firmware</h2><p><b>" RELEASE_VERSION "</b> <span class=muted>%s channel</span></p>"),
                    fwu::chanName(f.chan()));
-  if (!install_line(res, f)) {
+  if (!install_line(res, f) && !trial_line(res)) {
     if (f.checking()) {
       res.sendChunk(F("<p>Checking now.</p>"));
       res.sendChunk(FPSTR(RELOAD_JS));
@@ -203,9 +229,8 @@ void corium::sendFwPage(EGHttpResponse& res) {
       status_line(res, f);
       if (f.refused() != fwu::REF_OK) WebPortal::sendf(res, PSTR("<p>Not installed: %s.</p>"), fwu::refWord(f.refused()));
       act_line(res, f);
-      button(res, W_FW_CHECK, PSTR("Check now"), NIL, NIL, PSTR(" class=btn-o"));
     }
-    trial_line(res);
+    rolled_line(res);
     auto_line(res, f);
   }
   res.sendChunk(F("</div>"));
