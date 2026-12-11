@@ -63,8 +63,7 @@ namespace BootHooks {
 #ifdef AUDIO_TICK
     // I2S isn't up yet, start it here
     audiotick.begin();
-    voice.silence(1000);
-    voice.speakWord("setup_wifi");
+    voice.setupPrompt();
 #endif
 #ifdef SSD1306_DISPLAY
     display.setup_wifi(host);

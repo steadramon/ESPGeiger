@@ -25,6 +25,7 @@ class Voice : public corium::Module {
     uint8_t priority() override { return CORIUM_PRIORITY_HARDWARE; }
     uint8_t displayOrder() override { return 18; }
     static constexpr uint16_t LOOP_MS = 1000;
+    void preWifi() override;
     void begin() override;
     void loop(unsigned long now) override;
     void registerRoutes(EGHttpServer& http) override;
@@ -45,6 +46,8 @@ class Voice : public corium::Module {
     uint8_t klaxonType()    const { return _klax_type; }
 
     void announce();
+    // The setup portal's prompt, queued for the worker. Nothing without I2S
+    void setupPrompt();
 
   private:
     bool     _klax_en   = false;

@@ -309,8 +309,22 @@ static void voice_cmd(const AudioCmd& cmd) {
   }
 }
 
-void Voice::begin() {
+// Before the setup portal can queue a word
+void Voice::preWifi() {
   audio_speech(voice_cmd);
+}
+
+void Voice::setupPrompt() {
+  AudioCmd cmd{};
+  cmd.type = AC_SILENCE;
+  cmd.i32 = 1000;
+  (void)audio_enqueue(cmd);
+  cmd.type = AC_WORD;
+  cmd.word = "setup_wifi";
+  (void)audio_enqueue(cmd);
+}
+
+void Voice::begin() {
   corium::Registry::every(this, LOOP_MS);
   // Klaxon on the alarm edge, not on the next second
   corium::Registry::on(Counter::TOPIC_ALARM, this);
