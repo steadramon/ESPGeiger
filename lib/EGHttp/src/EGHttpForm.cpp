@@ -24,16 +24,20 @@
 
 namespace {
 
-// one decoded byte, a bad %xx kept as is
-inline unsigned char next_byte(const char*& p, const char* end) {
+// one decoded byte, -1 for a bad %xx (p stays on the %)
+inline int next_byte(const char*& p, const char* end) {
   if (*p == '+') { p++; return ' '; }
-  if (*p == '%' && end - p >= 3) {
+  if (*p == '%') {
+    if (end - p < 3) return -1;
     int hi = eg_http_hex(p[1]), lo = eg_http_hex(p[2]);
-    if (hi >= 0 && lo >= 0) { p += 3; return (unsigned char)(hi << 4 | lo); }
+    if (hi < 0 || lo < 0) return -1;
+    p += 3;
+    return hi << 4 | lo;
   }
   return (unsigned char)*p++;
 }
 
+// a bad escape in a name matches nothing
 inline bool name_matches(const char* p, const char* name_end, const char* name) {
   const char* q = p;
   const char* t = name;
@@ -41,11 +45,12 @@ inline bool name_matches(const char* p, const char* name_end, const char* name) 
   return q == name_end && pgm_read_byte(t) == '\0';
 }
 
+// false on a NUL, a bad escape or too long
 inline bool decode_value(const char* q, const char* seg_end, char* out, size_t cap) {
   size_t o = 0;
   while (q < seg_end) {
-    unsigned char c = next_byte(q, seg_end);
-    if (c == 0 || o + 1 >= cap) return false;
+    int c = next_byte(q, seg_end);
+    if (c <= 0 || o + 1 >= cap) return false;
     out[o++] = (char)c;
   }
   out[o] = '\0';
@@ -82,6 +87,12 @@ bool eghttp_form_find(const char* region, size_t len, const char* name,
   return find_value(region, len, name, &v, &v_end) && decode_value(v, v_end, out, cap);
 }
 
+bool eghttp_form_has(const char* region, size_t len, const char* name) {
+  if (!region || !name) return false;
+  const char *v, *v_end;
+  return find_value(region, len, name, &v, &v_end);
+}
+
 bool eghttp_form_fits(const char* region, size_t len, size_t cap) {
   if (!region) return true;
   const char* p   = region;
@@ -93,7 +104,7 @@ bool eghttp_form_fits(const char* region, size_t len, size_t cap) {
     // counts the same way decode_value does
     size_t o = 0;
     for (const char* q = eq ? eq + 1 : seg_end; q < seg_end;) {
-      if (next_byte(q, seg_end) == 0 || ++o >= cap) return false;
+      if (next_byte(q, seg_end) <= 0 || ++o >= cap) return false;
     }
     p = amp ? amp + 1 : end;
   }

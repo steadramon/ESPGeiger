@@ -348,7 +348,7 @@ class EGHttpServer {
     inline void receiveHeaders(Slot* s, const uint8_t* data, size_t len);
     inline void beginStream(Slot* s, size_t len);
     void releaseStream();
-    void identifyRoute(Slot* s);
+    bool identifyRoute(Slot* s);
     void drainStream(Slot* s);
     bool deliverBodyEvent(Slot* s, BodyEvent ev, const char* chunk, size_t len);
     void refuseStream(Slot* s);

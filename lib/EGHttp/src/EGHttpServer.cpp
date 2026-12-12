@@ -257,11 +257,11 @@ static bool eghttp_parse_method(const char* name, EGHttpRequest::Method* method)
   return true;
 }
 
+// the CR of the first line end, nullptr if that one is a bare LF
 static char* eghttp_find_crlf(char* buf, size_t end) {
-  for (size_t i = 0; i + 1 < end; i++) {
-    if (buf[i] == '\r' && buf[i+1] == '\n') return buf + i;
-  }
-  return nullptr;
+  char* lf = (char*)memchr(buf, '\n', end);
+  if (!lf || lf == buf || lf[-1] != '\r') return nullptr;
+  return lf - 1;
 }
 
 // 0 = incomplete, from = bytes already looked at
@@ -662,7 +662,10 @@ void EGHttpServer::receiveHeaders(Slot* s, const uint8_t* data, size_t len) {
     return;
   }
 
-  identifyRoute(s);
+  if (!identifyRoute(s)) {
+    sendStatusAndClose(s, S400);
+    return;
+  }
   if (uploadFor(s->routeIdx)) {
     beginStream(s, len);
     return;
@@ -723,17 +726,17 @@ void EGHttpServer::releaseStream() {
   _streamOwner = nullptr;
 }
 
-// Writes NULs into s->buf
-void EGHttpServer::identifyRoute(Slot* s) {
+// Writes NULs into s->buf. False = bare LF ends the request line
+bool EGHttpServer::identifyRoute(Slot* s) {
   char* lineEnd = eghttp_find_crlf(s->buf, s->headerEnd);
-  if (!lineEnd) return;
+  if (!lineEnd) return false;
   *lineEnd = '\0';
 
   char* sp1 = strchr(s->buf, ' ');
-  if (!sp1) return;
+  if (!sp1) return true;
   *sp1 = '\0';
   EGHttpRequest::Method method;
-  if (!eghttp_parse_method(s->buf, &method)) return;
+  if (!eghttp_parse_method(s->buf, &method)) return true;
 
   char* path = sp1 + 1;
   char* sp2 = strchr(path, ' ');
@@ -744,6 +747,7 @@ void EGHttpServer::identifyRoute(Slot* s) {
     s->query = (uint16_t)(q + 1 - s->buf);
   }
   s->routeIdx = findRoute(path, method);
+  return true;
 }
 
 // first match wins

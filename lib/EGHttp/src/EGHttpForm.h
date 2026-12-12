@@ -21,13 +21,17 @@
 #include <stddef.h>
 
 // First value for name, form-decoded (WHATWG), blank values kept
-// false when absent, too long for cap or decodes to a NUL; name may be PROGMEM
+// false when absent, too long for cap, a NUL or a bad %xx; name may be PROGMEM
+// a name with a bad %xx matches nothing
 bool eghttp_form_find(const char* region, size_t len, const char* name,
                       char* out, size_t cap);
 
+// True when name is in region, whatever its value decodes to; name may be PROGMEM
+bool eghttp_form_has(const char* region, size_t len, const char* name);
+
 // Same, decoded in place for big values; region needs len + 1 bytes
-// nullptr when absent or on a NUL byte, else points into region
+// nullptr when absent, a NUL byte or a bad %xx, else points into region
 char* eghttp_form_take(char* region, size_t len, const char* name, size_t* out_len);
 
-// True when every value decodes within cap, so find() never reads a long or NUL one as absent
+// True when every value decodes within cap, so find() never reads a long, NUL or bad one as absent
 bool eghttp_form_fits(const char* region, size_t len, size_t cap);
