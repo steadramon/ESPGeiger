@@ -54,7 +54,7 @@ struct GroupShadow {
   const corium::PrefGroup* group;
   corium::Module*          module;
   const char**       values;    // heap copy or the default's pointer
-  uint32_t           heap_mask; // bit j = values[j] is malloc'd
+  corium::PrefsMask  heap_mask; // bit j = values[j] is malloc'd
   uint8_t            dirty;     // HELD = the write is being held back
   bool               stored;
   uint8_t            partial;   // row refused at load (row + 1, or MANY), file never written over
@@ -134,8 +134,8 @@ static bool shadow_set(GroupShadow& gs, size_t j, const char* val, size_t len) {
   }
   if (shadow_is_heap(gs, j)) free((void*)gs.values[j]);
   gs.values[j] = is_dv ? dv : copy;
-  if (copy) gs.heap_mask |=  (1u << j);
-  else      gs.heap_mask &= ~(1u << j);
+  if (copy) gs.heap_mask |=  ((corium::PrefsMask)1 << j);
+  else      gs.heap_mask &= ~((corium::PrefsMask)1 << j);
   return true;
 }
 
@@ -143,7 +143,7 @@ static void shadow_reset(GroupShadow& gs, size_t j) {
   if (shadow_is_heap(gs, j)) free((void*)gs.values[j]);
   const char* dv = gs.group->prefs.defaultVal(j);
   gs.values[j] = dv ? dv : "";
-  gs.heap_mask &= ~(1u << j);
+  gs.heap_mask &= ~((corium::PrefsMask)1 << j);
 }
 
 namespace {
@@ -640,7 +640,7 @@ void load_group(GroupShadow& gs) {
 void add_group(corium::Module* m, const corium::PrefGroup* g) {
   s_storage.dropStaged(g->moduleId);   // power cut mid commit, the old file stands
   if (g->count.get() > MAX_ROWS) {
-    corium::Log::console(PSTR("prefs: %s has %u prefs, exceeds bitmap cap of 32 - skipped"),
+    corium::Log::console(PSTR("prefs: %s has %u prefs, exceeds bitmap cap of " CORIUM_PREFS_ROWS_TXT " - skipped"),
                          g->moduleId, (unsigned)g->count.get());
     s_skipped = true;
     return;

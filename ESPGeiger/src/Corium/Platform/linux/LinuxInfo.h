@@ -27,6 +27,7 @@ class EGJson;
 // best effort: no value, no row
 uint32_t lx_cpu_mhz();                            // 0 = unknown
 uint32_t lx_resident_bytes();
+uint32_t lx_cpu_permille();                       // one core since the last call, unclamped
 bool lx_disk(uint64_t* used, uint64_t* total);    // volume of the data dir
 void lx_info_rows(EGHttpResponse& res);           // System table rows
 void lx_about_json(EGJson& j);

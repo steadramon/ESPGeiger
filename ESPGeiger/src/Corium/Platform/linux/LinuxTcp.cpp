@@ -842,8 +842,39 @@ struct LinuxTcpImpl {
     return true;
   }
 
+  // false: no memory, the listener rests
+  bool take(Listener* l, int fd) {
+    EGTcpClient* c = new (std::nothrow) EGTcpClient();
+    Sock* s = new (std::nothrow) Sock();
+    if (s) {
+      s->fd = fd;
+      s->c = c;
+      s->from = l;
+    }
+    if (!c || !s || !adopt(s)) {
+      delete c;
+      delete s;
+      ::close(fd);
+      rest(l, ENOMEM);
+      return false;
+    }
+    st.accepts++;
+    if (l->rest) say("tcp accept: going on");
+    l->rest = 0;
+    if (EGTcpSock::nodelay(l->s)) {
+      int one = 1;
+      setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+    }
+    options(fd);
+    l->live++;
+    EGTcpSock::handle(c, s);
+    cache(s);
+    EGTcpSock::accepted(c, l->s);
+    post(c, EV_ACCEPT | EV_CONNECTED);
+    return true;
+  }
+
   void accept_all(Listener* l) {
-    EGTcpServer* sv = l->s;
     uint32_t n = 0, bad = 0;
     while (n < cfg().accept_batch && can_accept(l)) {
       int fd = sys_accept(l->fd);
@@ -867,33 +898,7 @@ struct LinuxTcpImpl {
         ::close(fd);
         continue;
       }
-      EGTcpClient* c = new (std::nothrow) EGTcpClient();
-      Sock* s = new (std::nothrow) Sock();
-      if (s) {
-        s->fd = fd;
-        s->c = c;
-        s->from = l;
-      }
-      if (!c || !s || !adopt(s)) {
-        delete c;
-        delete s;
-        ::close(fd);
-        rest(l, ENOMEM);
-        return;
-      }
-      st.accepts++;
-      if (l->rest) say("tcp accept: going on");
-      l->rest = 0;
-      if (EGTcpSock::nodelay(sv)) {
-        int one = 1;
-        setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
-      }
-      options(fd);
-      l->live++;
-      EGTcpSock::handle(c, s);
-      cache(s);
-      EGTcpSock::accepted(c, sv);
-      post(c, EV_ACCEPT | EV_CONNECTED);
+      if (!take(l, fd)) return;
     }
     arm(l);
   }

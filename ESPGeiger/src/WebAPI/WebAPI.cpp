@@ -58,6 +58,9 @@
 #include <uECC.h>
 #include "Counter/CounterMeasures.h"
 #include "Counter/Tube.h"
+#ifdef CORIUM_LINUX_STATION
+#include "Corium/Platform/linux/LinuxInfo.h"
+#endif
 #include "Corium/Measure/Measure.h"
 #include "App/MeasureIds.h"
 #include "Counter/Counter.h"
@@ -631,10 +634,17 @@ static void write_readings(MsgPack::Writer& mp) {
 
 static void write_health(MsgPack::Writer& mp) {
   mp.kv(PSTR("ut"), (uint32_t)corium::DeviceInfo::uptime());
+#ifdef CORIUM_LINUX_STATION
+  mp.kv(PSTR("pm"), lx_resident_bytes() / 1024);   // KB
+  mp.kv(PSTR("cp"), lx_cpu_permille());
+#else
   mp.kv(PSTR("mh"), (uint32_t)corium::DeviceInfo::freeHeap());
   mp.kv(PSTR("l"),  (uint32_t)corium::TickProfile::lps);
+#endif
   mp.kv(PSTR("tk"), (uint32_t)corium::TickProfile::tickMaxUs);
+#ifndef CORIUM_LINUX_STATION
   mp.kv(PSTR("rs"), (int32_t)corium::Wifi::rssi);
+#endif
 #if CORIUM_HAS_CHIPTEMP
   float ct = corium::DeviceInfo::chipTempC();
   if (!isnan(ct)) mp.kv(PSTR("ct"), ct);

@@ -28,9 +28,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/utsname.h>
+#include <time.h>
 #include <unistd.h>
 
 namespace {
@@ -179,6 +181,27 @@ uint32_t lx_resident_bytes() {
     fclose(f);
   }
   return (uint32_t)(res * (unsigned long long)sysconf(_SC_PAGESIZE));
+}
+
+static uint64_t cpu_wall_us(uint64_t* cpu) {
+  rusage u = {};
+  getrusage(RUSAGE_SELF, &u);
+  *cpu = ((uint64_t)u.ru_utime.tv_sec + (uint64_t)u.ru_stime.tv_sec) * 1000000 + (uint64_t)u.ru_utime.tv_usec + (uint64_t)u.ru_stime.tv_usec;
+  timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (uint64_t)ts.tv_sec * 1000000 + (uint64_t)ts.tv_nsec / 1000;
+}
+
+static uint64_t s_cpu0;
+static uint64_t s_wall0 = cpu_wall_us(&s_cpu0);   // start
+
+uint32_t lx_cpu_permille() {
+  uint64_t cpu, wall = cpu_wall_us(&cpu);
+  const uint64_t dw = wall - s_wall0;
+  const uint32_t m = dw ? (uint32_t)((cpu - s_cpu0) * 1000 / dw) : 0;
+  s_cpu0 = cpu;
+  s_wall0 = wall;
+  return m;
 }
 
 bool lx_disk(uint64_t* used, uint64_t* total) {
