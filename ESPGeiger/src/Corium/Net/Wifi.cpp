@@ -120,6 +120,8 @@ static corium::Deadline s_join_due;
 static uint32_t s_join_ms = 0;
 static bool s_left = false;   // left the old network, the status lags begin()
 static Creds* s_back = nullptr;   // network the test left, to go back to
+static bool s_back_on = false;   // the SDK took s_back
+static const uint32_t BACK_RETRY_MS = 1000;
 static char s_test_ssid[WIFI_SSID_MAX + 1];
 static const uint32_t PAGE_OUT_MS = 1200;
 static const uint32_t TEST_STEP_MS = 200;
@@ -293,7 +295,7 @@ static void split_backup(char* raw, size_t n, char** fields) {
   fields[1] = raw + pass_at;
 }
 
-static void begin_ram(const char* ssid, const char* pass);
+CORIUM_NODISCARD static bool begin_ram(const char* ssid, const char* pass);
 CORIUM_NODISCARD static bool save_creds(const char* ssid, const char* pass);
 
 static bool restore_backup() {
@@ -314,9 +316,10 @@ static bool restore_backup() {
     return false;
   }
   corium::Log::console(PSTR("WiFi: Restoring backup creds (ssid=%s)"), ssid);
+  // ESP32 refuses a new config while still chasing the dead one
+  (void)WiFi.disconnect(false, false);
   // Join first, flash after, so a dead backup never replaces the saved creds
-  begin_ram(ssid, pass);
-  if (!wait_wifi(JOIN_WAIT_MS)) return false;
+  if (!begin_ram(ssid, pass) || !wait_wifi(JOIN_WAIT_MS)) return false;
   if (save_creds(ssid, pass)) {
     (void)corium::Fs::remove(WIFI_BACKUP_PATH);   // if this fails the 5 min stable clear tries again
   } else {
@@ -367,7 +370,8 @@ bool corium::Wifi::probeReachability() {
   const char* host = corium::Prefs::getString("ntp", corium::K_SERVER);
   // An IP skips DNS so it tests nothing, use the default server
   if (!*host || ip.fromString(host)) host = NTP_SERVER;
-  return WiFi.hostByName(host, ip);
+  // IDF5 core gives its lwIP error on a miss, not 0
+  return WiFi.hostByName(host, ip) == 1;
 }
 
 bool corium::Wifi::restoreNetBackup() {
@@ -481,15 +485,17 @@ void corium::Wifi::dropHeld() {
 
 // Join test
 
-// RAM only, flash keeps the saved network.
-static void begin_ram(const char* ssid, const char* pass) {
+// RAM only, flash keeps the saved network. False: the SDK kept its old config
+CORIUM_NODISCARD static bool begin_ram(const char* ssid, const char* pass) {
 #ifdef ESP32
   WiFi.enableSTA(true);   // set_storage needs the radio up, wifi.mode 1 never started it
   esp_wifi_set_storage(WIFI_STORAGE_RAM);   // persistent() is read once, at the first mode()
 #else
   WiFi.persistent(false);
 #endif
-  (void)WiFi.begin(ssid, pass);   // testStep() reads the status
+  (void)WiFi.begin(ssid, pass);   // its status can be the old one, the config says
+  Creds c;
+  return sdk_creds(c) && !strcmp(c.ssid, ssid) && !strcmp(c.pass, pass);
 }
 
 // Write the running config to flash
@@ -627,7 +633,9 @@ static void test_failed(uint8_t r, uint32_t now) {
     end_test();
     return;
   }
-  begin_ram(s_back->ssid, s_back->pass);
+  s_back_on = begin_ram(s_back->ssid, s_back->pass);
+  if (!s_back_on) corium::Log::console(PSTR("WiFi: Join test: going back to '%s' refused, trying again"), s_back->ssid);
+  s_rebegin.set(now + BACK_RETRY_MS);
   s_fail = r;
   s_join = EGPortal::JOIN_BACK;
   s_join_due.set(now + JOIN_WAIT_MS);
@@ -671,7 +679,13 @@ bool corium::Wifi::testJoin(uint32_t ms) {
     return true;
   }
   WiFi.setAutoReconnect(false);
-  begin_ram(s_creds->ssid, s_creds->pass);
+  if (!begin_ram(s_creds->ssid, s_creds->pass)) {
+    // still on the old one
+    corium::Log::console(PSTR("WiFi: Join test: %s"), fail_text(EGPortal::JOIN_REFUSED));
+    s_join = EGPortal::JOIN_REFUSED;
+    end_test();
+    return true;
+  }
   uint32_t now = corium::fastMillis();
   s_join_ms = ms;
   s_rebegin.set(now + ms / 2);
@@ -686,16 +700,26 @@ bool corium::Wifi::testStep(uint32_t now) {
     if (r == EGPortal::JOIN_TESTING) {
       if (s_rebegin.due(now)) {
         s_rebegin.clear();
-        begin_ram(s_creds->ssid, s_creds->pass);   // on_drop() stops its leave hiding the reason
+        (void)begin_ram(s_creds->ssid, s_creds->pass);   // same creds. on_drop() stops its leave hiding the reason
       }
       return true;
     }
     if (r == EGPortal::JOIN_OK) test_joined();
     else test_failed(r, now);
   } else if (s_join == EGPortal::JOIN_BACK) {
-    bool up = corium::Wifi::connectedRaw();
+    if (!s_back_on && s_rebegin.due(now)) {
+      s_back_on = begin_ram(s_back->ssid, s_back->pass);
+      s_rebegin.set(now + BACK_RETRY_MS);
+    }
+    bool up = s_back_on && corium::Wifi::connectedRaw();
     if (!up && !s_join_due.due(now)) return true;
-    corium::Log::console(PSTR("WiFi: Join test: back on '%s'%s"), s_back->ssid, up ? PSTR("") : PSTR(" failed"));
+    if (!s_back_on) {
+      // the SDK still holds the failed network, a boot loads the saved one
+      corium::Log::console(PSTR("WiFi: Join test: can't go back to '%s', restarting"), s_back->ssid);
+      corium::DeviceInfo::safeRestart(500);
+    } else {
+      corium::Log::console(PSTR("WiFi: Join test: back on '%s'%s"), s_back->ssid, up ? PSTR("") : PSTR(" failed"));
+    }
     s_join = s_fail;
     end_test();
   }

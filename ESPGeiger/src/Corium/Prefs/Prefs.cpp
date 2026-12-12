@@ -959,12 +959,12 @@ bool corium::Prefs::commit(bool fire_callbacks) {
     return false;
   }
   s_committing = true;
-  s_restart_pending |= s_reboot_put;   // stays set until the reboot
   s_frozen = nullptr;
   bool busy = false;
   bool all_ok = land_pass(stage_pass(busy), fire_callbacks, busy) && wipe_pass(fire_callbacks, busy);
   s_committing = false;
   if (all_ok) {
+    s_restart_pending |= s_reboot_put;   // stays set until the reboot
     s_reboot_put = false;
     s_fails = 0;
   } else {
@@ -1083,15 +1083,18 @@ void corium::Prefs::resetAll(bool keep_network) {
   drop_stale_legacy();
 }
 
+// nothing staged left, nothing wants the restart
 void corium::Prefs::revert() {
   for (size_t i = 0; i < s_group_count; i++) {
     if (s_groups[i].dirty != CLEAN) load_group(s_groups[i]);
   }
+  s_reboot_put = false;
 }
 
 void corium::Prefs::revert(const char* module) {
   GroupShadow* gs = find_group(module);
   if (gs && gs->dirty != CLEAN) load_group(*gs);
+  if (!any_dirty()) s_reboot_put = false;
 }
 
 bool corium::Prefs::groupEnabled(const corium::PrefGroup* g) {
