@@ -105,9 +105,23 @@ Item cycle(uint32_t high, uint32_t low) {
   return it;
 }
 
+// slides the stamp it read, a sound stamped meanwhile stays
+bool slide(uint32_t seen, uint32_t now) {
+  return __atomic_compare_exchange_n(&s_sent_at, &seen, now - corium::Buzzer::STALE_US / 2, false,
+                                     __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+}
+
 // Runs on the esp_timer task
 void watch(void*) {
-  if (micros() - s_sent_at < s_busy_us + 1000 || !gpio_get_level((gpio_num_t)s_pin)) {
+  uint32_t now = micros();
+  uint32_t seen = s_sent_at;
+  uint32_t gone = now - seen;
+  // idle a long while: stamp stops where it can't wrap under the budget
+  if ((int32_t)gone >= (int32_t)corium::Buzzer::STALE_US) {
+    gone = slide(seen, now) ? corium::Buzzer::STALE_US / 2 : 0;   // lost = a sound just started
+  }
+  s_run.settle(now);
+  if (gone < s_busy_us + 1000 || !gpio_get_level((gpio_num_t)s_pin)) {
     s_high_n = 0;
     return;
   }

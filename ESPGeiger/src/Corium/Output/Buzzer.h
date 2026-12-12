@@ -51,6 +51,8 @@ static constexpr uint16_t MAX_CYCLES = 1023;   // c3 loop count
 static constexpr uint8_t  MAX_BURST  = 8;
 static constexpr uint8_t  GUARD_MS   = 20;
 static constexpr uint8_t  GUARD_POLL_MS = 5;
+// a quarter of the micros() wrap, longer than any wait, run or rest
+static constexpr uint32_t STALE_US   = 1UL << 30;
 
 // Picked by the app, set once at begin
 struct Limits {
@@ -126,10 +128,17 @@ struct Run {
     }
     uint16_t n = runCycles(cycles, period_us, now - start, l.runMs * 1000UL);
     if (n < cycles) {
-      resting = true;
       restAt = now + n * period_us;
+      resting = true;
     }
     return n;
+  }
+
+  // every few ms. Stamps that old would wrap under the limits, run and rest are over
+  // signed, a stamp ahead of now is not old
+  void settle(uint32_t now) {
+    if (on && (int32_t)(now - start) >= (int32_t)STALE_US) on = false;
+    if (resting && (int32_t)(now - restAt) >= (int32_t)STALE_US) resting = false;
   }
 };
 
