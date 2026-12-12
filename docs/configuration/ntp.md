@@ -17,7 +17,7 @@ The NTP Pool is run by volunteers. If you have a server with a static IP address
 
 Only canonical time zone names are listed. If yours is missing, pick a zone it links to. See the [list of tz database time zones](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones).
 
-Not listed: `set ntp.tz` also takes a POSIX rule, e.g. `EST5EDT,M3.2.0,M11.1.0`. The form refuses a name it doesn't know; from the console an unknown name runs as UTC and the console says so.
+Not listed: pick **Custom...** at the end of the list and type a POSIX rule, e.g. `EST5EDT,M3.2.0,M11.1.0`, or `<+0530>-5:30` for a fixed 5:30 ahead of UTC (the sign is the other way round). `set ntp.tz` on the console takes one too. The form refuses a name or rule it can't use; from the console it runs as UTC and the console says so.
 
 ## Without NTP
 

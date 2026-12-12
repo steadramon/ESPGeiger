@@ -71,12 +71,17 @@ static bool ruleChar(char c) {
 }
 
 const char *rule(const char *tz) {
-  const char *p = posixFor(tz);
-  if (p || !tz) return p;
+  if (!tz) return nullptr;
   bool digit = false;
   for (const char *c = tz; *c; c++) {
-    if (!ruleChar(*c)) return nullptr;
     if (isdigit((uint8_t)*c)) digit = true;
+  }
+  // A rule can hash to a zone. It has a < or a comma, or a digit and no /
+  bool typed = strpbrk(tz, "<,") || (digit && !strchr(tz, '/'));
+  const char *p = typed ? nullptr : posixFor(tz);
+  if (p) return p;
+  for (const char *c = tz; *c; c++) {
+    if (!ruleChar(*c)) return nullptr;
   }
   return digit ? tz : nullptr;
 }

@@ -23,6 +23,7 @@
 #include "WebPortal.h"
 #include "Corium/NTP/NTP.h"
 #include "Corium/Prefs/Prefs.h"
+#include "Corium/System/Tz.h"
 #include "NTP_PAGE_JS.gz.h"
 
 // No comments in here, it ships to the browser
@@ -47,13 +48,30 @@ function P(v, l) {
   x.value = v;
   if (x.value != v) { x.insertBefore(new Option(l||v, v), x.firstChild); x.value = v; }
 }
-if (!f) P(s, s + (k ? ' (not listed)' : ' (not recognised - please reselect)'));
+x.add(new Option('Custom...', '+'));
+var i = document.createElement('input');
+i.maxLength = 64;
+i.placeholder = '<+0530>-5:30';
+function C() {
+  var c = x.value == '+';
+  i.style.display = c ? '' : 'none';
+  i.required = c;
+  i.name = c ? 't' : '';
+  x.name = c ? '' : 't';
+}
+x.onchange = () => { C(); i.focus(); };
+if (!f) {
+  if (k && !s.includes('/')) { i.value = s; x.value = '+'; }
+  else P(s, s + (k ? ' (not listed)' : ' (not recognised - please reselect)'));
+}
 var b = document.createElement("button");
 x.parentNode.insertBefore(b, x.nextSibling);
 b.type = 'button';
 b.className = 'btn-sm btn-o r';
 b.textContent = 'Detect';
-b.onclick = () => { var t = Intl.DateTimeFormat().resolvedOptions().timeZone; if (t) P(t); };
+b.onclick = () => { var t = Intl.DateTimeFormat().resolvedOptions().timeZone; if (t) { P(t); C(); } };
+x.parentNode.insertBefore(i, b.nextSibling);
+C();
 )HTML";
 #endif
 
@@ -104,7 +122,11 @@ static void hNtpSet(EGHttpRequest& req, EGHttpResponse& res, void*) {
   if (!s || !corium::Prefs::put("ntp", corium::K_SERVER, s)) ok = false;
 #endif
   const char* t = req.arg(F("t"));
-  if (!t || !EGTimeZone::rule(t) || !corium::Prefs::put("ntp", corium::K_TZ,  t)) ok = false;
+  const char* rule = t ? EGTimeZone::rule(t) : nullptr;
+  if (!rule || !corium::Tz::set(rule) || !corium::Prefs::put("ntp", corium::K_TZ,  t)) {
+    ok = false;
+    ntpclient.onPrefsLoaded();   // back to the saved one
+  }
   bool wrote = corium::Prefs::commit();
 
   corium::WebPortal::beginPage(res, ok && wrote ? F("NTP Saved") : F("NTP"));
