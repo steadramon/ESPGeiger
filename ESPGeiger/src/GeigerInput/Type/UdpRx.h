@@ -33,6 +33,10 @@ typedef NetworkUDP WiFiUDP;   // arduino 3.x
 class WiFiUDP;
 #endif
 
+// the station's model, a receiver has no tube of its own
+#ifndef UDPRX_MODEL
+#define UDPRX_MODEL "UDPRx"
+#endif
 #ifndef UDPRX_DEFAULT_GROUP
 #define UDPRX_DEFAULT_GROUP UDPBLIP_DEFAULT_GROUP
 #endif

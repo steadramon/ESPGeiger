@@ -32,7 +32,7 @@ class LinuxSerial {
     void trace(bool on) { _trace = on; }
 
     void reset();                                  // closes what is open, forgets everything
-    void path(const char* p) { _path = p; }        // a device: opened at begin(), opened again when it goes
+    void path(const char* p);                      // copied; reopened when it goes
     int fd() const { return _fd; }                 // -1 while the line is not open
     void adopt(int fd, int slave, const char* name);   // caller's pty, never reopened; slave kept open
     bool configured() const { return _path || _fixed; }
@@ -62,7 +62,8 @@ class LinuxSerial {
     Log _log = nullptr;
     Room _room = nullptr;
     Push _push = nullptr;
-    const char* _path = nullptr;
+    const char* _path = nullptr;         // _tty, or none
+    char _tty[256];
     bool _fixed = false;                 // adopted line
     int _fd = -1;                        // what is read: the tty, or the pty's master
     int _slave = -1;                     // slave end, held so the line stays up

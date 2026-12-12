@@ -195,6 +195,14 @@ bool arg_u(const char* s, uint32_t max, uint32_t* out) {
 
 const char* lx_data_dir() { return g_data.c_str(); }
 LinuxGpioCfg& lx_gpio_cfg() { return g_gpio; }
+#ifdef CORIUM_LINUX_STATION
+const char* lx_opt_tty() { return g_tty; }
+uint32_t lx_opt_baud() { return g_baud; }
+void lx_gser_set(const char* tty, uint32_t baud) {
+  g_ser.path(tty);
+  g_baud = baud;
+}
+#endif
 
 // ---- what the shims call ----
 
@@ -424,13 +432,21 @@ bool take_value(const char* o, const char* v) {
     if (!arg_u(v, 4000000, &n)) return false;
     g_baud = n;
   } else {
+#ifdef CORIUM_LINUX_STATION
+    return lx_app_opt(o, v) || take_gpio(o, v);
+#else
     return take_gpio(o, v);
+#endif
   }
   return true;
 }
 
 bool usage(const char* me) {
+#ifdef CORIUM_LINUX_STATION
+  printf("usage: %s [--data-dir DIR] [--bind ADDR] [--port N] [--geiger-input serial|udp|gpio] [--geiger-tty PATH] [--geiger-baud N] [--geiger-serial-type gc10|gc10nx|mightyohm|espgeiger|template|gmc] [--geiger-gpio LINE [--gpio-chip CHIP] [--gpio-edge fall|rise|both] [--gpio-pull up|down|none]] [--quiet]\n", me);
+#else
   printf("usage: %s --data-dir DIR [--bind ADDR] [--port N] [--geiger-tty PATH] [--geiger-baud N] [--geiger-gpio LINE [--gpio-chip CHIP] [--gpio-edge fall|rise|both] [--gpio-pull up|down|none]] [--quiet]\n", me);
+#endif
   return false;
 }
 
@@ -485,7 +501,6 @@ bool listening() {
 
 }  // namespace
 
-// usage: espgeiger_linux --data-dir DIR [--bind ADDR] [--port N] [--geiger-tty PATH] [--geiger-baud N] [--geiger-gpio LINE ...] [--quiet]
 int main(int argc, char** argv) {
   lx_hooks(g_hooks);
   if (!read_args(argc, argv)) return 2;

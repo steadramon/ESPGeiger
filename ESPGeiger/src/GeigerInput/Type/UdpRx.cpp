@@ -23,6 +23,9 @@
 #if GEIGER_IS_UDPRX(GEIGER_TYPE)
 
 #include "Counter/Counter.h"
+#ifdef CORIUM_LINUX_STATION
+#include "Counter/Tube.h"
+#endif
 #include "App/Units.h"
 #include "Corium/Logger/Logger.h"
 #include "Corium/Prefs/Prefs.h"
@@ -71,6 +74,9 @@ GeigerUdpRx::GeigerUdpRx() { s_rx = this; }
 GeigerUdpRx::~GeigerUdpRx() { s_rx = nullptr; teardownUdp(); }
 
 void GeigerUdpRx::begin() {
+#ifdef CORIUM_LINUX_STATION
+  Tube::set_model(UDPRX_MODEL);
+#endif
   _start_at = corium::fastMillis();
   _poll_at = _start_at + UDPRX_POLL_MS;
   _polls = true;

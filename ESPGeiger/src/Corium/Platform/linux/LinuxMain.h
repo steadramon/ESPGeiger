@@ -42,4 +42,13 @@ LinuxNet& lx_net();
 const char* lx_data_dir();   // --data-dir
 void lx_exit(int code);   // flush, close data dir, no destructors
 
+#ifdef CORIUM_LINUX_STATION
+// counter options, GeigerPrefs.cpp; false = unknown or bad value
+bool lx_app_opt(const char* option, const char* value);
+const char* lx_opt_tty();   // --geiger-tty, nullptr = not given
+uint32_t lx_opt_baud();     // --geiger-baud, 0 = not given
+// tty copied (nullptr = none), baud 0 = the type's own
+void lx_gser_set(const char* tty, uint32_t baud);
+#endif
+
 #endif

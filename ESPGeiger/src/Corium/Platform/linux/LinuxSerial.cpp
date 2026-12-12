@@ -272,6 +272,18 @@ void LinuxSerial::tryOpen() {
   else _backoff = BACKOFF_MIN_MS;
 }
 
+void LinuxSerial::path(const char* p) {
+  _path = nullptr;
+  if (!p) return;
+  size_t n = strlen(p);
+  if (n >= sizeof(_tty)) {
+    say("geiger tty: the path is too long");
+    return;
+  }
+  memcpy(_tty, p, n + 1);
+  _path = _tty;
+}
+
 void LinuxSerial::reset() {
   if (_fd >= 0) close(_fd);
   if (_slave >= 0) close(_slave);

@@ -57,6 +57,9 @@ extern "C" void udprx_notify_prefs_saved();
 #if GEIGER_IS_GPIO(GEIGER_TYPE)
 #include "Corium/Platform/linux/LinuxGpio.h"
 #endif
+#ifdef CORIUM_LINUX_STATION
+#include "Corium/Platform/linux/LinuxMain.h"
+#endif
 
 CORIUM_PSTR(K_LIFE_EN,        "life_en");
 CORIUM_PSTR(K_RX_PIN,         "rx_pin");
@@ -84,6 +87,11 @@ CORIUM_PSTR(K_QUIET_MIN,      "quiet_min");
 CORIUM_PSTR(K_BLIP_LED,       "blip_led");
 CORIUM_PSTR(K_BLIP_BRIGHT,    "blip_bright");
 CORIUM_PSTR(K_PWM_PIN,        "pwm_pin");
+#ifdef CORIUM_LINUX_STATION
+CORIUM_PSTR(K_INPUT,          "input");
+CORIUM_PSTR(K_TTY,            "tty");
+CORIUM_PSTR(K_BAUD,           "baud");
+#endif
 
 // Debounce only applies to interrupt counting
 #if GEIGER_IS_PULSE(GEIGER_TYPE) && (!defined(USE_PCNT) || defined(PCNT_SELECTABLE))
@@ -111,7 +119,7 @@ public:
   uint8_t priority() override { return CORIUM_PRIORITY_HARDWARE - 1; }  // counter pins claimed first
   uint8_t displayOrder() override { return 12; }
   const corium::PrefGroup* prefsGroup() override;
-#ifdef PCNT_SELECTABLE
+#if defined(PCNT_SELECTABLE) || defined(CORIUM_LINUX_STATION)
   const corium::PrefShow* prefsShow() override;
 #endif
   void onPrefsLoaded() override;
@@ -124,6 +132,16 @@ CORIUM_REGISTER_MODULE(counterprefs)
 
 // unused labels drop out of the build
 CORIUM_PSTR(IN_L_STY, "Serial type");
+#ifdef CORIUM_LINUX_STATION
+CORIUM_PSTR(IN_L_INP, "Counts from");
+CORIUM_PSTR(IN_O_INP, "Not chosen|Serial|UDP receiver|GPIO line");
+CORIUM_PSTR(IN_H_INP, "Nothing counts or is shared until one is chosen");
+CORIUM_PSTR(IN_L_TTY, "Serial port");
+CORIUM_PSTR(IN_H_TTY, "A name in /dev/serial/by-id. Blank = the --geiger-tty option");
+CORIUM_PSTR(IN_P_TTY, "/dev/serial/by-id/[A-Za-z0-9._:\\-]+");
+CORIUM_PSTR(IN_L_BAU, "Baud");
+CORIUM_PSTR(IN_H_BAU, "0 = the serial type's own");
+#endif
 CORIUM_PSTR(IN_L_CPW, "CPM window (CPM-only counters)");
 CORIUM_PSTR(IN_H_CPW, "Window (s). Lower = responsive, higher = smooth");
 #if GEIGER_IS_GPIO(GEIGER_TYPE)
@@ -218,10 +236,17 @@ static const corium::Pref COUNTER_PREF_ITEMS[] PROGMEM = {
 #if GEIGER_IS_SERIAL(GEIGER_TYPE) || GEIGER_IS_UDPRX(GEIGER_TYPE) || defined(PREF_RX_PIN)
   {K_DET_HDR,         IN_L_DET, nullptr, nullptr, nullptr, 0, 0, 0, corium::P_HEADER, 0},
 #endif
+#ifdef CORIUM_LINUX_STATION
+  {K_INPUT,           IN_L_INP, IN_H_INP, "0", IN_O_INP, 0, 3, 0, corium::P_ENUM, corium::P_REBOOT},
+#endif
   // Source selector
 #if GEIGER_IS_SERIAL(GEIGER_TYPE)
   {EG_K_SERIAL_TYPE,  IN_L_STY, nullptr, STR(GEIGER_SERIALTYPE), SerialFormat::TYPE_OPTS,
    GEIGER_STYPE_GC10, GEIGER_STYPE_MAX, 0, corium::P_ENUM, corium::P_REBOOT},
+#ifdef CORIUM_LINUX_STATION
+  {K_TTY,             IN_L_TTY, IN_H_TTY, "", IN_P_TTY, 0, 0, 128, corium::P_STRING, corium::P_REBOOT | corium::P_LOCAL},
+  {K_BAUD,            IN_L_BAU, IN_H_BAU, "0", nullptr, 0, 4000000, 0, corium::P_UINT, corium::P_ADVANCED | corium::P_REBOOT},
+#endif
 #endif
   // UDP source, no pins
 #if GEIGER_IS_UDPRX(GEIGER_TYPE)
@@ -288,7 +313,34 @@ static const corium::PrefGroup COUNTER_PREF_GROUP PROGMEM = {
 
 const corium::PrefGroup* CounterPrefs::prefsGroup() { return &COUNTER_PREF_GROUP; }
 
-#ifdef PCNT_SELECTABLE
+#ifdef CORIUM_LINUX_STATION
+// rows per input, the bit is the Input value
+CORIUM_PSTR(IN_W_INP, "counter.input");
+static const uint16_t SHOW_SER  = 1u << GEIGER_IN_SERIAL;
+static const uint16_t SHOW_UDP  = 1u << GEIGER_IN_UDPRX;
+static const uint16_t SHOW_GPIO = 1u << GEIGER_IN_GPIO;
+
+static const corium::PrefShow COUNTER_SHOW[] PROGMEM = {
+  {EG_K_SERIAL_TYPE,  IN_W_INP, SHOW_SER},
+  {K_TTY,             IN_W_INP, SHOW_SER},
+  {K_BAUD,            IN_W_INP, SHOW_SER},
+  {K_CPM_WINDOW,      IN_W_INP, SHOW_SER},
+  {EG_K_UDPRX_MODE,   IN_W_INP, SHOW_UDP},
+  {EG_K_UDPRX_CHIPID, IN_W_INP, SHOW_UDP},
+  {EG_K_UDPRX_GROUP,  IN_W_INP, SHOW_UDP},
+  {EG_K_UDPRX_PORT,   IN_W_INP, SHOW_UDP},
+  {EG_K_UDPRX_RXMODE, IN_W_INP, SHOW_UDP},
+  {K_RX_PIN,          IN_W_INP, SHOW_GPIO},
+  {K_GPIO_CHIP,       IN_W_INP, SHOW_GPIO},
+  {K_GPIO_EDGE,       IN_W_INP, SHOW_GPIO},
+  {K_GPIO_PULL,       IN_W_INP, SHOW_GPIO},
+  {K_DEBOUNCE,        IN_W_INP, SHOW_GPIO},
+  {K_DEAD_TIME_US,    IN_W_INP, SHOW_GPIO},
+  {},
+};
+
+const corium::PrefShow* CounterPrefs::prefsShow() { return COUNTER_SHOW; }
+#elif defined(PCNT_SELECTABLE)
 // rows per count mode
 CORIUM_PSTR(IN_W_CNT, "counter.count_mode");
 static const uint16_t SHOW_PCNT = 1u << 0;
@@ -339,6 +391,9 @@ static void boot_pins() {
   gpio_rows();
 #endif
 #ifdef PREF_RX_PIN
+#ifdef CORIUM_LINUX_STATION
+  if (gcounter.chosen() == GEIGER_IN_GPIO)
+#endif
   gcounter.set_rx_pin((int)corium::Prefs::getInt("counter", K_RX_PIN));
 #endif
 #ifdef PREF_TX_PIN
@@ -355,12 +410,107 @@ static void boot_pins() {
 static void boot_pins() {}   // none on this build
 #endif
 
+#ifdef CORIUM_LINUX_STATION
+// --geiger-input, --geiger-serial-type: 0 = not given
+static uint8_t s_opt_input = 0;
+static uint8_t s_opt_stype = 0;
+
+struct StypeName { const char* name; uint8_t type; };
+static const StypeName STYPES[] = {
+  {"gc10", GEIGER_STYPE_GC10}, {"gc10nx", GEIGER_STYPE_GC10NX}, {"mightyohm", GEIGER_STYPE_MIGHTYOHM},
+  {"espgeiger", GEIGER_STYPE_ESPGEIGER}, {"template", GEIGER_STYPE_TEMPLATE}, {"gmc", GEIGER_STYPE_GMC},
+};
+
+static uint8_t input_named(const char* v) {
+  if (!strcmp(v, "serial")) return GEIGER_IN_SERIAL;
+  if (!strcmp(v, "udp")) return GEIGER_IN_UDPRX;
+  if (!strcmp(v, "gpio")) return GEIGER_IN_GPIO;
+  return GEIGER_IN_NONE;
+}
+
+static uint8_t stype_named(const char* v) {
+  for (const StypeName& s : STYPES) {
+    if (!strcmp(v, s.name)) return s.type;
+  }
+  return 0;
+}
+
+// false: not a counter option, or not a value it takes
+bool lx_app_opt(const char* o, const char* v) {
+  if (!strcmp(o, "--geiger-input")) {
+    s_opt_input = input_named(v);
+    return s_opt_input != 0;
+  }
+  if (!strcmp(o, "--geiger-serial-type")) {
+    s_opt_stype = stype_named(v);
+    return s_opt_stype != 0;
+  }
+  return false;
+}
+
+// options fill empty rows only, a clash is logged. Once a run
+static bool s_filled = false;
+
+static void fill_rows() {
+  if (s_filled) return;
+  s_filled = true;
+  const char* tty = lx_opt_tty();
+  uint8_t want = s_opt_input;
+  if (!want && tty) want = GEIGER_IN_SERIAL;
+  if (!want && lx_gpio_cfg().line >= 0) want = GEIGER_IN_GPIO;
+  const uint8_t have = (uint8_t)corium::Prefs::getUInt("counter", K_INPUT);
+  bool put = false;
+  bool ok = true;
+  char n[12];
+  if (have) {
+    if (want && want != have) corium::Log::console(PSTR("Counter: the options say input %u, the Input row is %u and stays"), want, have);
+  } else if (want) {
+    snprintf(n, sizeof(n), "%u", want);
+    ok = corium::Prefs::put("counter", K_INPUT, n) && ok;
+    put = true;
+    if (want == GEIGER_IN_SERIAL && s_opt_stype) {
+      snprintf(n, sizeof(n), "%u", s_opt_stype);
+      ok = corium::Prefs::put("counter", EG_K_SERIAL_TYPE, n) && ok;
+    }
+  }
+  const uint32_t baud = lx_opt_baud();
+  const uint32_t row = corium::Prefs::getUInt("counter", K_BAUD);
+  if (baud && !row) {
+    snprintf(n, sizeof(n), "%lu", (unsigned long)baud);
+    ok = corium::Prefs::put("counter", K_BAUD, n) && ok;
+    put = true;
+  } else if (baud && baud != row) {
+    corium::Log::console(PSTR("Counter: --geiger-baud %lu is not used, the Baud row is %lu"), (unsigned long)baud, (unsigned long)row);
+  }
+  if (put && (!ok || !corium::Prefs::commit(false))) {
+    corium::Log::console(PSTR("Counter: the options were not kept (%s)"), corium::Prefs::refused() ? corium::Prefs::refused() : PSTR("write failed"));
+  }
+  const char* row_tty = corium::Prefs::getString("counter", K_TTY);
+  if (row_tty[0] && tty && strcmp(row_tty, tty)) corium::Log::console(PSTR("Counter: --geiger-tty %s is not used, the Serial port row is %s"), tty, row_tty);
+  lx_gser_set(row_tty[0] ? row_tty : tty, corium::Prefs::getUInt("counter", K_BAUD));
+}
+
+// the Input row at boot, after the options
+static uint8_t boot_input() {
+  fill_rows();
+  return (uint8_t)corium::Prefs::getUInt("counter", K_INPUT);
+}
+#endif
+
 void CounterPrefs::onPrefsLoaded() {
+#ifdef CORIUM_LINUX_STATION
+  gcounter.pick(boot_input());   // first: what follows is for the input it built
+#endif
 #if GEIGER_IS_SERIAL(GEIGER_TYPE)
-  uint8_t type = (uint8_t)corium::Prefs::getUInt("counter", EG_K_SERIAL_TYPE);
-  uint8_t window = (uint8_t)corium::Prefs::getUInt("counter", K_CPM_WINDOW);
-  if (SerialFormat::has_cps(type)) window = GEIGER_CPM_COUNT;
-  gcounter.set_cpm_window(window);
+#ifdef CORIUM_LINUX_STATION
+  if (gcounter.chosen() == GEIGER_IN_SERIAL)
+#endif
+  {
+    uint8_t type = (uint8_t)corium::Prefs::getUInt("counter", EG_K_SERIAL_TYPE);
+    uint8_t window = (uint8_t)corium::Prefs::getUInt("counter", K_CPM_WINDOW);
+    if (SerialFormat::has_cps(type)) window = GEIGER_CPM_COUNT;
+    gcounter.set_cpm_window(window);
+  }
 #endif
   boot_pins();
 #ifdef USE_PCNT
@@ -377,12 +527,18 @@ void CounterPrefs::onPrefsLoaded() {
 #ifdef PREF_MODEL
   {
     const char* m = corium::Prefs::getString("counter", EG_K_GEIGER_MODEL);
+#ifdef CORIUM_LINUX_STATION
+    if (gcounter.chosen() == GEIGER_IN_UDPRX) m = "";   // the receiver names itself
+#endif
     if (m[0] != '\0') Tube::set_model(m);
   }
 #endif
 #if GEIGER_IS_PULSE(GEIGER_TYPE)
   {
     uint32_t dead = corium::Prefs::getUInt("counter", K_DEAD_TIME_US);
+#ifdef CORIUM_LINUX_STATION
+    if (gcounter.chosen() != GEIGER_IN_GPIO) dead = 0;   // a tube's, not a counter's
+#endif
 #ifdef PREF_DEBOUNCE
     // With interrupts nothing counts inside the debounce either. 0 dead time stays off
     uint32_t dbn = corium::Prefs::getUInt("counter", K_DEBOUNCE);

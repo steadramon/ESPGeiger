@@ -29,6 +29,10 @@
 #ifndef GEIGER_TXPIN
 #define GEIGER_TXPIN -1
 #endif
+// the station's model while the row is blank
+#ifndef GEIGER_GPIO_MODEL
+#define GEIGER_GPIO_MODEL "genpulse"
+#endif
 
 #include "GeigerInput/GeigerInput.h"
 #include "Corium/Platform/linux/LinuxGpio.h"

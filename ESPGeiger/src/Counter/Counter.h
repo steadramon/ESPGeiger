@@ -173,8 +173,14 @@ class Counter : public CounterMaths {
 #if GEIGER_IS_TEST(GEIGER_TYPE)
       void set_target_cpm(float val);
 #endif
-#if GEIGER_TYPE == GEIGER_TYPE_UDPRX
+#if GEIGER_IS_UDPRX(GEIGER_TYPE)
       GeigerUdpRx* udp_rx();
+      bool udp_heard();
+#endif
+#ifdef CORIUM_LINUX_STATION
+      // The first call builds the input, later ones change nothing: it is chosen at boot
+      void pick(uint8_t in);
+      uint8_t chosen() const;
 #endif
 
       void ota_hold(bool on) { _ota = on; }

@@ -305,8 +305,11 @@ fetch('/clicks').then(r=>r.json()).then(o=>{
 static void hHistory(EGHttpRequest& req, EGHttpResponse& res, void*) {
   corium::WebPortal::beginPage(res, F("History"), corium::DeviceInfo::displayName());
   res.sendChunk(FPSTR(HISTORY_BODY_LIFETIME));
-#if !GEIGER_IS_UDPRX(GEIGER_TYPE)
+#if !GEIGER_IS_UDPRX(GEIGER_TYPE) || defined(CORIUM_LINUX_STATION)
   // Udp rx comes in batches, so there are no real intervals
+#ifdef CORIUM_LINUX_STATION
+  if (gcounter.chosen() == GEIGER_IN_GPIO)
+#endif
   res.sendChunk(FPSTR(HISTORY_BODY_INTERPULSE));
 #endif
   res.sendChunk(FPSTR(HISTORY_BODY_LAST24));

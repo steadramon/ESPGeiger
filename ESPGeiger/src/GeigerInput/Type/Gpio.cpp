@@ -19,10 +19,15 @@
 #include "Gpio.h"
 #include "Corium/System/FastMillis.h"
 
-#if GEIGER_TYPE == GEIGER_TYPE_GPIO
+#if GEIGER_IS_GPIO(GEIGER_TYPE)
 
 #include "Corium/Logger/Logger.h"
 #include "Counter/Counter.h"
+#ifdef CORIUM_LINUX_STATION
+#include "Counter/Tube.h"
+#include "Corium/Prefs/Prefs.h"
+#include "GeigerPrefs/GeigerKeys.h"
+#endif
 
 void lx_watch(int fd);   // wakes the loop, LinuxMain.cpp
 
@@ -51,6 +56,9 @@ bool GeigerGpio::open() {
 
 void GeigerGpio::begin() {
   GeigerInput::begin();
+#ifdef CORIUM_LINUX_STATION
+  if (corium::Prefs::getString("counter", EG_K_GEIGER_MODEL)[0] == '\0') Tube::set_model(GEIGER_GPIO_MODEL);
+#endif
   if (_rx_pin < 0) {
     corium::Log::console(PSTR("GeigerGpio: no line, set the GPIO line in Settings or start with --geiger-gpio LINE"));
     _told = true;

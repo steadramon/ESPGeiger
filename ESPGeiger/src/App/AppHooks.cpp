@@ -97,7 +97,11 @@ void corium::AppHooks::statusRows(EGHttpResponse& res) {
 
 #if M_HAS_COUNTER
 static const char* geiger_type_name() {
-#if GEIGER_IS_GPIO(GEIGER_TYPE)
+#ifdef CORIUM_LINUX_STATION
+  if (gcounter.chosen() == GEIGER_IN_SERIAL) return PSTR("serial");
+  if (gcounter.chosen() == GEIGER_IN_GPIO) return PSTR("gpio");
+  return PSTR("none");
+#elif GEIGER_IS_GPIO(GEIGER_TYPE)
   return PSTR("gpio");
 #else
   if (GEIGER_IS_PULSE(GEIGER_TYPE))  return PSTR("pulse");

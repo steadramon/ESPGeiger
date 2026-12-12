@@ -26,6 +26,9 @@
 #include "App/AppKeys.h"
 #include "Corium/Util/Words.h"
 #include "Corium/WebPortal/WebPortal.h"
+#ifdef CORIUM_LINUX_STATION
+#include "Counter/Counter.h"
+#endif
 
 static const corium::MenuEntry WEBAPI_MENU[] PROGMEM = {
   {"/webapi", "ESPGeiger Stations"},
@@ -105,6 +108,9 @@ static void hWebAPI(EGHttpRequest& req, EGHttpResponse& res, void*) {
 
   uint8_t mode = (uint8_t)corium::Prefs::getUInt("webapi", EG_K_MODE);
   if (mode > 0) send_station(res);
+#ifdef CORIUM_LINUX_STATION
+  if (!gcounter.chosen()) res.sendChunk(F("<p class=muted>Sharing starts when an input is chosen.</p>"));
+#endif
 
   send_sharing(res, mode);
   send_advanced(res, mode);

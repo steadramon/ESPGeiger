@@ -22,7 +22,13 @@
 #include "GeigerInput.h"
 
 // The classes are final, so the tick calls them directly
-#if GEIGER_TYPE == GEIGER_TYPE_PULSE
+#ifdef CORIUM_LINUX_STATION
+// the input is a pref, the Counter builds the one chosen
+#include "GeigerInput/Type/Serial.h"
+#include "GeigerInput/Type/UdpRx.h"
+#include "GeigerInput/Type/Gpio.h"
+using InputType = GeigerInput;
+#elif GEIGER_TYPE == GEIGER_TYPE_PULSE
 #include "GeigerInput/Type/Pulse.h"
 using InputType = GeigerPulse;
 #elif GEIGER_TYPE == GEIGER_TYPE_SERIAL

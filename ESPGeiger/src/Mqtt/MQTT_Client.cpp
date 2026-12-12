@@ -423,6 +423,9 @@ bool MQTT_Client::publishStatus()
   j.fixed(PSTR("cpu_temp"), corium::DeviceInfo::chipTempC(), 1);
 #endif
 #if GEIGER_IS_SERIAL(GEIGER_TYPE) && !GEIGER_IS_TEST(GEIGER_TYPE)
+#ifdef CORIUM_LINUX_STATION
+  if (gcounter.chosen() == GEIGER_IN_SERIAL)
+#endif
   j.uint(PSTR("ser_ok"), gcounter.is_healthy() ? 1 : 0);
 #endif
   j.map_end();
@@ -742,6 +745,10 @@ static const char H_EC_DIAG[]   PROGMEM = "diagnostic";
 #define HR_BIN    "b"   // binary_sensor
 #define HR_OPT    "o"   // only with its measure row
 #define HR_TEXT   "w"   // text value, no state_class
+#ifdef CORIUM_LINUX_STATION
+#define HR_SER    "r"   // with the serial input only
+#define HR_NOSER  "n"   // with any other
+#endif
 
 // key "" = id, icon after mdi:, prec "" = HA default
 #define HROW(id, key, name, unit, icon, prec, dev, flags) \
@@ -780,7 +787,10 @@ static const char HASS_ROWS[] PROGMEM =
 #if M_HAS_COUNTER
   HROW("warn",     "",   "Warning",      "",           "alert-outline",  "",  DC_PROB,  HR_BIN)
   HROW("alert",    "",   "Alert",        "",           "alert-octagram-outline", "", DC_SAFETY, HR_BIN)
-#if GEIGER_IS_SERIAL(GEIGER_TYPE) && !GEIGER_IS_TEST(GEIGER_TYPE)
+#ifdef CORIUM_LINUX_STATION
+  HROW("ser_ok",   "",   "Serial Connected", "",       "serial-port",    "",  DC_CONN,  HR_BIN HR_STATUS HR_SER)
+  HROW("tube",     "",   "Tube Active",  "",           "radioactive",    "",  DC_CONN,  HR_BIN HR_NOSER)
+#elif GEIGER_IS_SERIAL(GEIGER_TYPE) && !GEIGER_IS_TEST(GEIGER_TYPE)
   HROW("ser_ok",   "",   "Serial Connected", "",       "serial-port",    "",  DC_CONN,  HR_BIN HR_STATUS)
 #else
   HROW("tube",     "",   "Tube Active",  "",           "radioactive",    "",  DC_CONN,  HR_BIN)
@@ -855,6 +865,11 @@ static const char* hass_key(const char* r) {
 static const char* hass_row(uint8_t idx) {
   for (const char* r = HASS_ROWS; pgm_read_byte(r); r = hass_field(r, F_ROW)) {
     if (hass_is(r, *HR_OPT) && !has_row(hass_key(r))) continue;
+#ifdef CORIUM_LINUX_STATION
+    const bool serial = gcounter.chosen() == GEIGER_IN_SERIAL;
+    if (hass_is(r, *HR_SER) && !serial) continue;
+    if (hass_is(r, *HR_NOSER) && serial) continue;
+#endif
     if (idx-- == 0) return r;
   }
   return nullptr;

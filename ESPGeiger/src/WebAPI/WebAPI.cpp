@@ -226,6 +226,9 @@ bool WebAPI::offStep() {
     _forget_at = now + backoff();   // the reply clears it
     sendForget();
   }
+#ifdef CORIUM_LINUX_STATION
+  if (gcounter.chosen())   // nothing is read before an input is chosen
+#endif
   if ((_mode != WA_OFF && !_gone) || (_forget && !_station)) return false;
   // still waiting on the forget reply, or on the clock
   if (request.busy()) corium::Registry::dueAt(this, request.due());

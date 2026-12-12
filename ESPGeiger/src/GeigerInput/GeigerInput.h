@@ -44,6 +44,15 @@
 #define GEIGER_TYPE_TESTPULSE     (GEIGER_FLAG_TEST | GEIGER_FLAG_PULSE)
 #define GEIGER_TYPE_TESTSERIAL    (GEIGER_FLAG_TEST | GEIGER_FLAG_SERIAL)
 #define GEIGER_TYPE_TESTPULSEINT  (GEIGER_FLAG_TEST | GEIGER_FLAG_PULSE | GEIGER_FLAG_INTPWM)
+// the Linux station: all three, the input is a pref
+#define GEIGER_TYPE_LINUX         (GEIGER_FLAG_SERIAL | GEIGER_FLAG_UDPRX | GEIGER_TYPE_GPIO)
+#ifdef CORIUM_LINUX_STATION
+// counter.input, 0 = not chosen
+#define GEIGER_IN_NONE    0
+#define GEIGER_IN_SERIAL  1
+#define GEIGER_IN_UDPRX   2
+#define GEIGER_IN_GPIO    3
+#endif
 
 #define GEIGER_IS_PULSE(t)   ((t) & GEIGER_FLAG_PULSE)
 #define GEIGER_IS_SERIAL(t)  ((t) & GEIGER_FLAG_SERIAL)
@@ -99,7 +108,7 @@
 #endif
 
 // no tube, no click pin
-#if GEIGER_IS_UDPRX(GEIGER_TYPE)
+#if GEIGER_TYPE == GEIGER_TYPE_UDPRX
   #ifndef RXPIN_BLOCKED
     #define RXPIN_BLOCKED
   #endif

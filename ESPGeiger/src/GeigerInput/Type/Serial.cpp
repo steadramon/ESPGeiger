@@ -19,7 +19,7 @@
 #include "Serial.h"
 #include "Corium/System/FastMillis.h"
 
-#if GEIGER_TYPE == GEIGER_TYPE_SERIAL
+#if GEIGER_IS_SERIAL(GEIGER_TYPE) && !GEIGER_IS_TEST(GEIGER_TYPE)
 
 #include "Corium/Logger/Logger.h"
 #include "Corium/Prefs/Prefs.h"
