@@ -39,6 +39,7 @@
 #include "LinuxSerial.h"
 #include "LinuxTcp.h"
 #include <ctype.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <string.h>
@@ -338,11 +339,21 @@ uint32_t lx_chip_id() {
   static bool have = false;
   if (have) return id;
   have = true;
-  const std::string kept = g_data + "/chipid";
+  if (!LittleFS.begin()) {   // fs said why
+    printf("linux: can't use the data dir %s, exit 5\n", g_data.c_str());
+    lx_exit(5);
+  }
   char b[64] = "";
-  if (first_line(kept.c_str(), b, sizeof(b)) && name_ok(b)) {
-    id = (uint32_t)strtoul(b, nullptr, 16);
-    return id;
+  File f = LittleFS.open("/chipid", "r");
+  if (f) {
+    const size_t n = f.readBytes(b, sizeof(b) - 1);
+    b[n] = '\0';
+    b[strcspn(b, "\r\n")] = '\0';
+    f.close();
+    if (name_ok(b)) {
+      id = (uint32_t)strtoul(b, nullptr, 16);
+      return id;
+    }
   }
   const uint8_t* m = g_net.link().mac;
   if (m[0] | m[1] | m[2] | m[3] | m[4] | m[5]) {
@@ -356,11 +367,7 @@ uint32_t lx_chip_id() {
   }
   char line[16];
   snprintf(line, sizeof(line), "%06x\n", (unsigned)id);
-  mkdir(g_data.c_str(), 0700);   // the files make it later than this asks
-  unlink(kept.c_str());          // one that is not six hex digits goes
-  const int fd = open(kept.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
-  const bool saved = fd >= 0 && write(fd, line, strlen(line)) == (ssize_t)strlen(line);
-  if (fd >= 0) close(fd);
+  const bool saved = LittleFS.fs.writeFile("/chipid", line, strlen(line));
   if (!saved) printf("linux: the chip id %06x can't be kept in %s: it holds for this run only\n", (unsigned)id, g_data.c_str());
   return id;
 }

@@ -24,6 +24,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/file.h>
 #include <unistd.h>
 #include <vector>
 
@@ -75,6 +76,14 @@ ssize_t real_write(void*, int fd, const void* buf, size_t n) { return ::write(fd
 int real_fsync(void*, int fd) { return ::fsync(fd); }
 int real_renameat(void*, int od, const char* o, int nd, const char* n) { return ::renameat(od, o, nd, n); }
 int real_fstatvfs(void*, int fd, struct statvfs* out) { return ::fstatvfs(fd, out); }
+int real_flock(void*, int fd, int op) { return ::flock(fd, op); }
+
+// owner must be the running user; an old dir not group or world writable
+const char* root_why(const struct stat& st, bool made) {
+  if (st.st_uid != geteuid()) return "the data dir is not the program's";
+  if (!made && (st.st_mode & 022)) return "others can write to the data dir, use a dir of its own";
+  return nullptr;
+}
 
 }   // namespace
 
@@ -225,6 +234,7 @@ void LinuxFs::source(const Sys& s) {
   if (s.fsync) _sys.fsync = s.fsync;
   if (s.renameat) _sys.renameat = s.renameat;
   if (s.fstatvfs) _sys.fstatvfs = s.fstatvfs;
+  if (s.flock) _sys.flock = s.flock;
 }
 
 int LinuxFs::sysOpen(int dir, const char* name, int flags, mode_t mode) {
@@ -241,6 +251,10 @@ int LinuxFs::sysSync(int fd) {
 
 int LinuxFs::sysRename(int od, const char* o, int nd, const char* n) {
   return (_sys.renameat ? _sys.renameat : real_renameat)(_sys.user, od, o, nd, n);
+}
+
+int LinuxFs::sysLock(int fd) {
+  return (_sys.flock ? _sys.flock : real_flock)(_sys.user, fd, LOCK_EX | LOCK_NB);
 }
 
 // all, else temp files only; false if it stays
@@ -282,39 +296,60 @@ bool LinuxFs::wipe(int dir, bool all, int depth, int* n) {
   return ok;
 }
 
-bool LinuxFs::begin(const char* root) {
-  end();
-  if (!root || !*root) return fail(EINVAL);
-  bool made = false;
+// made if missing, -1 if it can't be
+int LinuxFs::openRoot(const char* root, bool* made) {
   int fd = ::open(root, O_RDONLY | O_DIRECTORY | O_CLOEXEC);   // root may be a link
   if (fd < 0 && errno == ENOENT) {
-    if (::mkdir(root, DIR_MODE) && errno != EEXIST) {
-      int e = errno;
-      say("fs: %s: can't make the data dir (%s)", root, strerror(e));
-      return fail(e);
+    if (::mkdir(root, DIR_MODE)) {
+      if (errno != EEXIST) {
+        int e = errno;
+        say("fs: %s: can't make the data dir (%s)", root, strerror(e));
+        fail(e);
+        return -1;
+      }
+    } else {
+      *made = true;
     }
-    made = true;
     fd = ::open(root, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
   }
   if (fd < 0) {
     int e = errno;
     say("fs: %s: can't open the data dir (%s)", root, strerror(e));
-    return fail(e);
+    fail(e);
   }
-  struct stat st;
-  if (fstat(fd, &st) || st.st_uid != geteuid()) {
-    say("fs: %s: the data dir is not ours", root);
+  return fd;
+}
+
+bool LinuxFs::begin(const char* root) {
+  end();
+  if (!root || !*root) return fail(EINVAL);
+  bool made = false;
+  int fd = openRoot(root, &made);
+  if (fd < 0) return false;
+  struct stat st = {};
+  const char* why = fstat(fd, &st) ? "can't read the data dir" : root_why(st, made);
+  if (why) {
+    say("fs: %s: %s (mode %03o)", root, why, (unsigned)(st.st_mode & 0777));
     ::close(fd);
     return fail(EPERM);
   }
-  if ((st.st_mode & 0777) != DIR_MODE) {
-    if (fchmod(fd, DIR_MODE)) {
-      int e = errno;
-      say("fs: %s: can't make the data dir private (%s)", root, strerror(e));
+  // only a dir made here gets 0700, an old one keeps its mode
+  if (made && (st.st_mode & 0777) != DIR_MODE && fchmod(fd, DIR_MODE)) {
+    int e = errno;
+    say("fs: %s: can't make the data dir private (%s)", root, strerror(e));
+    ::close(fd);
+    return fail(e);
+  }
+  // held till end(), a second copy would wipe the first's temp
+  // no lock on nfs: said, goes on
+  if (sysLock(fd)) {
+    int e = errno;
+    if (e == EWOULDBLOCK) {
+      say("fs: %s: already running on this data dir", root);
       ::close(fd);
       return fail(e);
     }
-    if (!made) say("fs: %s: the data dir was mode %03o, now 700", root, (unsigned)(st.st_mode & 0777));
+    say("fs: %s: can't lock the data dir (%s), going on unlocked", root, strerror(e));
   }
   _root = fd;
   _path = root;

@@ -71,6 +71,7 @@ class LinuxFs {
       int (*fsync)(void* user, int fd) = nullptr;
       int (*renameat)(void* user, int odir, const char* o, int ndir, const char* n) = nullptr;
       int (*fstatvfs)(void* user, int fd, struct statvfs* out) = nullptr;
+      int (*flock)(void* user, int fd, int op) = nullptr;
     };
 
     LinuxFs() {}
@@ -81,8 +82,8 @@ class LinuxFs {
     void hooks(void* user, Log log) { _user = user; _log = log; }
     void source(const Sys& s);
 
-    // root: the data dir, from the caller. A missing last part is made, mode 0700; an existing one must belong to the user running and is set to 0700.
-    // Stale temp files of a write that never finished are removed. false: nothing is mounted.
+    // made 0700 if missing; old dir must be the user's, not group or world writable
+    // second copy refused (EWOULDBLOCK) before anything is touched; stale temps removed
     [[nodiscard]] bool begin(const char* root);
     void end();                                    // files still open must be closed first
     bool mounted() const { return _root >= 0; }
@@ -105,6 +106,7 @@ class LinuxFs {
     friend struct LinuxFile::Impl;
     void say(const char* fmt, ...) __attribute__((format(printf, 2, 3)));
     bool fail(int e) { _err = e; return false; }
+    int openRoot(const char* root, bool* made);
     int parent(const char* path, char* leaf, size_t cap);
     bool wipe(int dir, bool all, int depth, int* n);
     bool wipeEntry(int dir, const char* nm, bool all, int depth, int* n);
@@ -115,6 +117,7 @@ class LinuxFs {
     ssize_t sysWrite(int fd, const void* buf, size_t n);
     int sysSync(int fd);
     int sysRename(int od, const char* o, int nd, const char* n);
+    int sysLock(int fd);
 
     void* _user = nullptr;
     Log _log = nullptr;

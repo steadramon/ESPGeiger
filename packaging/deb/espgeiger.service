@@ -8,10 +8,10 @@ User=espgeiger
 Group=espgeiger
 # ESPGEIGER_ARGS: the input the install asked for, in input.conf of espgeiger.service.d
 ExecStart=/usr/bin/espgeiger --data-dir /var/lib/espgeiger --port 8080 --quiet $ESPGEIGER_ARGS
-# exit 3 is a restart from the web page, exit 4 a web port that is taken
+# exit 3 restart from the web page, 4 port taken, 5 data dir in use or unusable
 Restart=on-failure
 RestartSec=2
-RestartPreventExitStatus=4
+RestartPreventExitStatus=4 5
 
 NoNewPrivileges=true
 ProtectSystem=strict
