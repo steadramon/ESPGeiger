@@ -35,12 +35,14 @@ CORIUM_REGISTER_MODULE(ota)
 // handle() holds the loop for the whole upload, a real one takes 10-20 s
 #define ESPOTA_MAX_MS  120000
 #define ESPOTA_IDLE_MS 5000
+#define OTA_FS_RESTART_MS 1000
 
 static uint32_t s_start_ms = 0;
 static uint32_t s_moved_ms = 0;
 static size_t s_got = 0;
 static bool s_stopped = false;
 static bool s_ours = false;   // only set by ota_start(), so a refused invite can't end a web /update
+static bool s_fs = false;     // the upload in hand is a filesystem image
 
 #if CORIUM_UPDATE_TRIAL
 // Update's end() is what stages, so a short image stops it
@@ -99,6 +101,7 @@ static void ota_start() {
   s_got = 0;
   s_stopped = false;
   s_ours = true;
+  s_fs = fs;
   corium::Registry::post(&ota);
   corium::Lifecycle::send(corium::Lifecycle::OTA_START);
   // Unmount now, else the prefs save on SHUTDOWN goes through the old mount onto the new image
@@ -138,6 +141,8 @@ static void ota_error(ota_error_t error) {
 #endif
     corium::LedSignal::lit(false);
     corium::Lifecycle::send(corium::Lifecycle::OTA_FAILED);
+    // fs is off and half written, the next boot mounts or formats it
+    if (s_fs) corium::Lifecycle::requestRestart(millis(), OTA_FS_RESTART_MS);
   }
 #ifdef ESP8266
   // Refused at Update.begin, which had already set sleep to none
