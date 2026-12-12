@@ -32,6 +32,9 @@
 #if M_HAS_COUNTER
 #include "Counter/Counter.h"
 #include "Counter/Tube.h"
+#ifdef CORIUM_LINUX_STATION
+#include "GeigerInput/GmcTrial.h"
+#endif
 #endif
 #include "GRNG/GRNG.h"
 #include "WebAPI/Features.h"
@@ -52,6 +55,9 @@ static const corium::MenuEntry APP_MENU[] PROGMEM = {
 #if M_HAS_COUNTER
   {"/status",  "Status"},
   {"/hist",    "History"},
+#ifdef CORIUM_LINUX_STATION
+  {"/param?t=1", "Input"},   // nothing runs until it is chosen
+#endif
 #endif
   {"", ""}
 };
@@ -73,6 +79,11 @@ void corium::AppHooks::infoRows(EGHttpResponse& res) {
   char model[6 * CORIUM_NAME_MAX + 1];
   egesc_html(model, sizeof(model), Tube::model());
   corium::WebPortal::infoRow(res, PSTR("Geiger"), W_FMT_S, model);
+#ifdef CORIUM_LINUX_STATION
+  char in[96];
+  lx_input_text(in, sizeof(in));
+  corium::WebPortal::infoRow(res, PSTR("Input"), W_FMT_S, in);
+#endif
 #endif
   if (const char* b = corium::DeviceInfo::boardName()) corium::WebPortal::infoRow(res, PSTR("Board"), W_FMT_S, b);
 #if BUZZER_BUILT

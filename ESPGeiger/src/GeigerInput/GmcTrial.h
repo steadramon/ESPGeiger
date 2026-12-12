@@ -71,6 +71,7 @@ class GmcTrial {
 // GeigerPrefs.cpp: the one port, nullptr = no trial this boot; the rows a found unit writes
 const char* lx_trial_port();
 const char* lx_port_note();   // why Serial has no port, "" = it has one
+void lx_input_text(char* buf, size_t cap);   // the Input row of /info
 bool lx_trial_mark();
 bool lx_trial_found(const char* path, uint32_t baud);
 

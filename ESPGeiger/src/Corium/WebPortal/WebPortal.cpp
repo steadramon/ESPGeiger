@@ -201,12 +201,18 @@ static void send_safe_banner(EGHttpResponse& res) {
 // Shown after the app's own menu
 static const corium::MenuEntry WEBPORTAL_TOP_MENU[] PROGMEM = {
   {"/param",   "Config"},
+#ifdef CORIUM_LINUX
+  {"/network", "Time"},   // the OS has the network
+#else
   {"/network", "Network Config"},
+#endif
   {"", ""}
 };
 static const corium::MenuEntry WEBPORTAL_BOTTOM_MENU[] PROGMEM = {
   {"/info",    "Info"},
-  {"/update",  "Update"},
+#ifndef CORIUM_LINUX
+  {"/update",  "Update"},   // the package manager updates a host
+#endif
   {"", ""}
 };
 
@@ -322,7 +328,9 @@ void corium::WebPortal::begin(uint16_t port) {
     {P_RESTART,  &corium::WebPortal::hRestart,        R::GET},
     {R_GUARD,    &corium::WebPortal::hGuard,          R::GET},
     {R_RESET,    &corium::WebPortal::hReset,          R::POST},
+#ifndef CORIUM_LINUX
     {R_ERASE,    &corium::WebPortal::hEraseWifi,      R::POST},
+#endif
     {R_INFO,     &corium::WebPortal::hInfo,           R::GET},
     {R_ABOUT,    &corium::WebPortal::hAbout,          R::GET},
     {R_PS,       &corium::WebPortal::hPs,             R::GET},
@@ -333,13 +341,17 @@ void corium::WebPortal::begin(uint16_t port) {
     {P_PARAM,    &corium::WebPortal::hParam,          R::GET},
     {P_PARAM,    &corium::WebPortal::hParam,          R::POST},
     {R_PARAMJS,  &corium::WebPortal::hParamJs,        R::GET},
+#ifndef CORIUM_LINUX
     {P_UPDATE,   &corium::WebPortal::hUpdateForm,     R::GET},
     {R_UPDATEJS, &corium::WebPortal::hUpdateJs,       R::GET},
     {P_UPDATE,   &corium::WebPortal::hUpdateDone,     R::POST},
     {R_PROGRESS, &corium::WebPortal::hUpdateProgress, R::GET},
+#endif
     {R_NETWORK,  &corium::WebPortal::hWifi,           R::GET},
+#ifndef CORIUM_LINUX
     {R_SCAN,     &corium::WebPortal::hWifiScan,       R::GET},
     {R_SAVE,     &corium::WebPortal::hWifiSave,       R::POST},
+#endif
     {R_EXPORT,   &corium::WebPortal::hExport,         R::GET},
     {P_IMPORT,   &corium::WebPortal::hImport,         R::POST},
     {R_CLOCK,    hClock,                      R::POST},
@@ -350,7 +362,9 @@ void corium::WebPortal::begin(uint16_t port) {
   if (safe) _http.setMaxClients(SAFE_HTTP_CLIENTS);
   else _http.on(F("/webcmd"), R::POST, &corium::WebPortal::hWebCmd, nullptr);
   _http.onUpload(FPSTR(P_PARAM), &corium::WebPortal::hParamBody, nullptr);
+#ifndef CORIUM_LINUX
   _http.onUpload(FPSTR(P_UPDATE), &corium::WebPortal::hUpdateBody, nullptr);
+#endif
   _http.onUpload(FPSTR(P_IMPORT), &corium::WebPortal::hImportBody, nullptr);
 #ifdef APP_OFFLINE_OK
   _http.onNotFound(hNotFound, nullptr);
@@ -673,7 +687,11 @@ void corium::WebPortal::hGuard(EGHttpRequest& req, EGHttpResponse& res, void*) {
 void corium::WebPortal::hReset(EGHttpRequest& req, EGHttpResponse& res, void*) {
   s_factory_reset = true;
   corium::WebPortal::beginPage(res, FPSTR(W_FACTORY_RESET));
+#ifdef CORIUM_LINUX
+  res.sendChunk(F("<p>Clearing all settings. Restarting.</p>"));
+#else
   res.sendChunk(F("<p>Clearing all settings. Device is restarting into setup.</p>"));
+#endif
   corium::WebPortal::endRestartPage(res);
 }
 
@@ -697,6 +715,7 @@ void corium::WebPortal::hEraseWifi(EGHttpRequest& req, EGHttpResponse& res, void
 
 // /wifi + /wifisave
 
+#ifndef CORIUM_LINUX
 static const char WIFI_FORM_HEAD[] PROGMEM = R"HTML(
 <form method=POST action=/wifisave>
 <div style='display:flex;align-items:center;justify-content:space-between'>
@@ -748,6 +767,7 @@ static void wifi_render_static_ip(EGHttpResponse& res) {
                 PSTR("same as gateway"));
   res.sendChunk(FPSTR(W_DETAILS_END));
 }
+#endif
 
 #ifdef APP_OFFLINE_OK
 // While the hotspot is up any host or path redirects to /network, so the phone's setup popup opens it
@@ -770,7 +790,22 @@ static const char CLOCK_SET[] PROGMEM =
   "body:new URLSearchParams({e:Math.floor(Date.now()/1e3)})}).then(()=>location.reload())\">"
   "Set from this browser</button></p>";
 
+#ifdef CORIUM_LINUX
+// a host: the time and the factory reset, the OS has the network
+static const char TIME_ADVANCED[] PROGMEM = R"HTML(
+<details style='margin-top:1.5em'><summary>Advanced</summary>
+<p class=muted style=margin-top:1em>Factory reset: erase <b>all</b> settings and calibration, then restart.</p>
+<form method=POST action=/reset onsubmit="return confirm('Erase ALL settings and restart? This cannot be undone.')">
+<button type=submit class=danger>Factory reset</button>
+</form>
+</details>
+)HTML";
+#endif
+
 void corium::WebPortal::hWifi(EGHttpRequest& req, EGHttpResponse& res, void*) {
+#ifdef CORIUM_LINUX
+  corium::WebPortal::beginPage(res, F("Time"));
+#else
   corium::WebPortal::beginPage(res, F("Network"));
 
   char buf[corium::Wifi::LAST_TRY_MAX];   // holds the ssid first, then the last try text
@@ -782,6 +817,7 @@ void corium::WebPortal::hWifi(EGHttpRequest& req, EGHttpResponse& res, void*) {
   res.sendChunk(FPSTR(WIFI_FORM_HEAD));
   wifi_render_static_ip(res);
   res.sendChunk(FPSTR(WIFI_FORM_END));
+#endif
 
   if (!corium::Clock::synced) res.sendChunk(FPSTR(CLOCK_SET));
   if (!corium::Registry::quarantined(&ntpclient)) {
@@ -797,9 +833,13 @@ void corium::WebPortal::hWifi(EGHttpRequest& req, EGHttpResponse& res, void*) {
     res.sendChunk(FPSTR(W_DETAILS_END));
   }
 
+#ifdef CORIUM_LINUX
+  res.sendChunk(FPSTR(TIME_ADVANCED));
+#else
   // A scan takes the radio off channel for seconds: online it waits until the list is opened
   if (!corium::Wifi::isConnected()) res.sendChunk(F("<script>var wsAuto=1</script>"));
   res.sendChunk(FPSTR(wifiAdvancedHTML));
+#endif
   corium::WebPortal::endPage(res);
 }
 

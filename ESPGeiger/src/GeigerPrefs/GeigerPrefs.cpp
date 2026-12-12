@@ -252,12 +252,17 @@ static const corium::Pref COUNTER_PREF_ITEMS[] PROGMEM = {
 #endif
 #endif
   // UDP source, no pins
+#ifdef CORIUM_LINUX
+#define URRM_FLAGS (corium::P_ADVANCED | corium::P_HIDDEN)   // no radio on a host
+#else
+#define URRM_FLAGS corium::P_ADVANCED
+#endif
 #if GEIGER_IS_UDPRX(GEIGER_TYPE)
   {EG_K_UDPRX_MODE,   IN_L_URMD, IN_H_URMD, "0",                  IN_O_URMD,   0, 1,     0,  corium::P_ENUM,   0},
   {EG_K_UDPRX_CHIPID, IN_L_URCH, IN_H_URCH, "",                   IN_P_URCH,   0, 0,     CHIPID_LEN,  corium::P_STRING, 0},
   {EG_K_UDPRX_GROUP,  IN_L_URGP, IN_H_URGP, UDPRX_DEFAULT_GROUP, EG_P_IP,      0, 0,     CORIUM_IPV4_MAX, corium::P_STRING, corium::P_ADVANCED},
   {EG_K_UDPRX_PORT,   EG_L_PRT,  nullptr,   STR(UDPRX_DEFAULT_PORT), nullptr,  1, 65535, 0,  corium::P_UINT,   corium::P_ADVANCED},
-  {EG_K_UDPRX_RXMODE, IN_L_URRM, nullptr,   UDPRX_RXMODE_DEFAULT, IN_O_URRM,   0, 2,     0,  corium::P_ENUM,   corium::P_ADVANCED},
+  {EG_K_UDPRX_RXMODE, IN_L_URRM, nullptr,   UDPRX_RXMODE_DEFAULT, IN_O_URRM,   0, 2,     0,  corium::P_ENUM,   URRM_FLAGS},
 #endif
   // Pins
 #ifdef PREF_RX_PIN
@@ -470,6 +475,14 @@ static const char* udev_port(uint8_t input) {
 }
 
 const char* lx_trial_port() { return s_trial; }
+
+// the Input row of /info
+void lx_input_text(char* buf, size_t cap) {
+  static const char* const NAMES[] = {"not chosen, Config &gt; Input", "Serial", "UDP receiver", "GPIO line"};
+  const uint8_t in = gcounter.chosen();
+  const char* note = in == GEIGER_IN_SERIAL ? s_udev_note : "";
+  snprintf(buf, cap, "%s%s%s", NAMES[in < sizeof(NAMES) / sizeof(NAMES[0]) ? in : 0], note[0] ? ", " : "", note);
+}
 const char* lx_port_note() { return s_udev_note; }
 
 // mark before the open, a crash must not retry
@@ -541,6 +554,7 @@ static const char* fill_port(const char* tty, uint8_t input) {
   return port ? port : udev_port(input);
 }
 
+// the options into the rows, then the port
 static void fill_rows() {
   if (s_filled) return;
   s_filled = true;
@@ -550,6 +564,7 @@ static void fill_rows() {
   if (!want && lx_gpio_cfg().line >= 0) want = GEIGER_IN_GPIO;
   Kept k;
   const uint8_t input = fill_input(want, k);
+  if (!input) corium::Log::console(PSTR("Counter: no input chosen, nothing is counted: Config > Input"));
   fill_baud(k);
   if (k.put && (!k.ok || !corium::Prefs::commit(false))) {
     corium::Log::console(PSTR("Counter: the options were not kept (%s)"), corium::Prefs::refused() ? corium::Prefs::refused() : PSTR("write failed"));
@@ -727,7 +742,11 @@ void LifePrefs::onPrefsLoaded() {
 class LedPrefs : public corium::Module {
 public:
   const char* name() override { return PSTR("led"); }
+#ifdef CORIUM_LINUX
+  uint8_t displayOrder() override { return 0; }   // no LED on a host yet
+#else
   uint8_t displayOrder() override { return 14; }
+#endif
   const corium::PrefGroup* prefsGroup() override;
   void onPrefsLoaded() override;
   void begin() override {

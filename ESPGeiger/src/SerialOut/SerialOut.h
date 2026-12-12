@@ -41,7 +41,11 @@ class SerialOut : public corium::Module {
       void loop(unsigned long now) override;
       void registerRoutes(EGHttpServer& http) override;
       const corium::PrefGroup* prefsGroup() override;
+#ifdef CORIUM_LINUX
+      uint8_t displayOrder() override { return 0; }   // it prints to stdout, a baud means nothing there
+#else
       uint8_t displayOrder() override { return 15; }
+#endif
       void onPrefsLoaded() override;
       void set_show(int secs);
       void print_cpm();
