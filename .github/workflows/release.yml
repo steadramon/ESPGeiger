@@ -68,3 +68,61 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "${GITHUB_REF#refs/tags/}" toDeploy/* --clobber --repo "$GITHUB_REPOSITORY"   # --clobber: a re-run replaces
+
+  # the Linux program as a .deb, built on bookworm so it runs on Debian 12 and newer
+  debs:
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container: debian:bookworm
+    name: Build .deb ${{ matrix.arch }}
+    steps:
+      - name: Install packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential ca-certificates git python3-pip python-is-python3
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false   # the build runs registry code
+      - name: Install platformio
+        run: pip install --break-system-packages 'platformio==6.2.0'
+      - name: Set version from git
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          TAG="${TAG#v}"
+          sed -i "s/RELEASE_VERSION \"devel\"/RELEASE_VERSION \"${TAG}\"/g" ESPGeiger/src/App/Version.h
+          grep -q "RELEASE_VERSION \"${TAG}\"" ESPGeiger/src/App/Version.h || { echo "Version.h was not stamped with ${TAG}"; exit 1; }
+      - name: Run PlatformIO
+        run: platformio run -c linux.ini -e linux
+      - name: Make the .deb
+        run: |
+          sh packaging/deb/mkdeb.sh .pio/build/linux/program "${GITHUB_REF#refs/tags/}" ${{ matrix.arch }} debs
+          dpkg-deb -I debs/*.deb
+          objdump -T .pio/build/linux/program | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: deb-${{ matrix.arch }}
+          path: debs/*.deb
+          if-no-files-found: error
+
+  upload-debs:
+    needs: debs
+    runs-on: ubuntu-24.04
+    name: Upload .debs to Release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: deb-*
+          merge-multiple: true
+          path: debs
+      - name: Upload Release Assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${GITHUB_REF#refs/tags/}" debs/*.deb --clobber --repo "$GITHUB_REPOSITORY"
