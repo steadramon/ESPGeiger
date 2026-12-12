@@ -94,11 +94,14 @@ On the **Input** tab. Some settings only appear on specific builds. Pin, Count w
 | α Alpha | `counter.tube_alpha` | Boolean | `0` off | not test builds | The tube detects alpha radiation. Informational; passed to upstream aggregators. |
 | β Beta | `counter.tube_beta` | Boolean | `0` off | not test builds | The tube detects beta radiation. Informational. |
 | γ Gamma | `counter.tube_gamma` | Boolean | `0` off | not test builds | The tube detects gamma radiation. Informational. |
+| Counts from | `counter.input` | `0` Not chosen, `1` Serial, `2` UDP receiver, `3` GPIO line | `0` Not chosen | the Linux build | Nothing counts or is shared until one is chosen |
 | Serial type | `counter.serial_type` | `1` GC10, `2` GC10Next, `3` MightyOhm, `4` ESPGeiger, `5` Template | `1` GC10 | serial builds | Serial counter protocol, see [Serial Counters](/hardware/serial). The Linux build also has `6` GMC, see [GQ GMC Counters](/hardware/serial#gq-gmc-counters). Reboot required. |
-| RX pin | `counter.rx_pin` | Int -1 to max GPIO | varies by build | boards without fixed pins | Geiger counter input pin. On the `linux_gpio` build it is shown as GPIO line: a BCM number on a Pi, -1 = off. `--geiger-gpio LINE` fills it, and chip, edge and pull, on the first start only; after that the settings rule. Reboot required. |
-| GPIO chip | `counter.gpio_chip` | String (47) | (empty) | the `linux_gpio` build | Blank = a Pi's own (the RP1 chip on a Pi 5, else the BCM one), else the first gpiochip. A number (4), gpiochip4, a /dev path, or part of its label. Needs Linux 5.10 or newer. Reboot required. |
-| GPIO edge | `counter.gpio_edge` | `0` Falling, `1` Rising, `2` Both | `0` Falling | the `linux_gpio` build | Falling is the usual. Both counts every pulse twice. Reboot required. |
-| GPIO pull | `counter.gpio_pull` | `0` As the board has it, `1` Pull-up, `2` Pull-down | `0` As the board has it | the `linux_gpio` build | Pull on the line. Reboot required. |
+| Serial port | `counter.tty` | String (128) | (empty) | serial builds, the Linux build | A name in /dev/serial/by-id. Blank = the --geiger-tty option, else the one port udev links in /dev/espgeiger |
+| Baud | `counter.baud` | Int 0-4000000 | `0` | serial builds, the Linux build | 0 = the serial type's own |
+| RX pin | `counter.rx_pin` | Int -1 to max GPIO | varies by build | boards without fixed pins | Geiger counter input pin. On the Linux build it is shown as GPIO line when the input is GPIO line: a BCM number on a Pi, -1 = off. `--geiger-gpio LINE` fills it, and chip, edge and pull, on the first start only; after that the settings rule. Reboot required. |
+| GPIO chip | `counter.gpio_chip` | String (47) | (empty) | the Linux build, GPIO line input | Blank = a Pi's own (the RP1 chip on a Pi 5, else the BCM one), else the first gpiochip. A number (4), gpiochip4, a /dev path, or part of its label. Needs Linux 5.10 or newer. Reboot required. |
+| GPIO edge | `counter.gpio_edge` | `0` Falling, `1` Rising, `2` Both | `0` Falling | the Linux build, GPIO line input | Falling like the chips. Both counts every pulse twice. Reboot required. |
+| GPIO pull | `counter.gpio_pull` | `0` As the board has it, `1` Pull-up, `2` Pull-down | `0` As the board has it | the Linux build, GPIO line input | Pull on the line. Reboot required. |
 | TX pin | `counter.tx_pin` | Int -1 to max GPIO | varies by build | builds with a TX pin | Transmit pin. Reboot required. |
 | Dose ratio | `counter.ratio` | Float 1-100000 | `151.0` | all | CPM to uSv/h conversion factor |
 | Warning CPM | `counter.warn` | Int 0-9999 | `50` | all | CPM threshold for warning state |

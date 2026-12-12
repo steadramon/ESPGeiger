@@ -66,9 +66,9 @@ Additional counters can be added in the code. If you own or can offer a device f
 
 ## GQ GMC Counters
 
-The Linux build can read a GQ GMC counter on a USB serial port: set the port with `--geiger-tty` and Serial type to `6` (GMC), see [Linux](/install/linux). The ESP builds don't have it. It only asks the unit for its counts and never changes a setting on it.
+The Linux build can read a GQ GMC counter on a USB serial port: choose Serial as the input and set the port, see [Linux](/install/linux). The type is `6` (GMC) unless you change it. The ESP builds don't have it. It only asks the unit for its counts and never changes a setting on it.
 
-The port runs at 115200; give `--geiger-baud` for a unit set to another speed. Turn off Third Party Output (Others menu) and Heartbeat on the unit: its own output spoils the replies it is asked for.
+The port runs at 115200; give the Baud row (or `--geiger-baud`) for a unit set to another speed. Turn off Third Party Output (Others menu) and Heartbeat on the unit: its own output spoils the replies it is asked for.
 
 This is untested on a real unit, it has only been run against a simulated one. If you have a GMC counter, please try it and report how it went on GitHub.
 

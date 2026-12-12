@@ -139,7 +139,7 @@ CORIUM_PSTR(IN_L_INP, "Counts from");
 CORIUM_PSTR(IN_O_INP, "Not chosen|Serial|UDP receiver|GPIO line");
 CORIUM_PSTR(IN_H_INP, "Nothing counts or is shared until one is chosen");
 CORIUM_PSTR(IN_L_TTY, "Serial port");
-CORIUM_PSTR(IN_H_TTY, "A name in /dev/serial/by-id. Blank = the --geiger-tty option");
+CORIUM_PSTR(IN_H_TTY, "A name in /dev/serial/by-id. Blank = the --geiger-tty option, else the one port udev links in /dev/espgeiger");
 CORIUM_PSTR(IN_P_TTY, "/dev/serial/by-id/[A-Za-z0-9._:\\-]+");
 CORIUM_PSTR(IN_L_BAU, "Baud");
 CORIUM_PSTR(IN_H_BAU, "0 = the serial type's own");
@@ -577,6 +577,22 @@ static uint8_t boot_input() {
   fill_rows();
   return (uint8_t)corium::Prefs::getUInt("counter", K_INPUT);
 }
+
+// rows the chosen input has no use for
+static const char* model_row(const char* m) { return gcounter.chosen() == GEIGER_IN_UDPRX ? "" : m; }   // the receiver names itself
+static uint32_t dead_row(uint32_t d) { return gcounter.chosen() == GEIGER_IN_GPIO ? d : 0; }   // a tube's, not a counter's
+#endif
+
+#if GEIGER_IS_SERIAL(GEIGER_TYPE)
+static void serial_window() {
+#ifdef CORIUM_LINUX_STATION
+  if (gcounter.chosen() != GEIGER_IN_SERIAL) return;
+#endif
+  uint8_t type = (uint8_t)corium::Prefs::getUInt("counter", EG_K_SERIAL_TYPE);
+  uint8_t window = (uint8_t)corium::Prefs::getUInt("counter", K_CPM_WINDOW);
+  if (SerialFormat::has_cps(type)) window = GEIGER_CPM_COUNT;
+  gcounter.set_cpm_window(window);
+}
 #endif
 
 void CounterPrefs::onPrefsLoaded() {
@@ -584,15 +600,7 @@ void CounterPrefs::onPrefsLoaded() {
   gcounter.pick(boot_input());   // first: what follows is for the input it built
 #endif
 #if GEIGER_IS_SERIAL(GEIGER_TYPE)
-#ifdef CORIUM_LINUX_STATION
-  if (gcounter.chosen() == GEIGER_IN_SERIAL)
-#endif
-  {
-    uint8_t type = (uint8_t)corium::Prefs::getUInt("counter", EG_K_SERIAL_TYPE);
-    uint8_t window = (uint8_t)corium::Prefs::getUInt("counter", K_CPM_WINDOW);
-    if (SerialFormat::has_cps(type)) window = GEIGER_CPM_COUNT;
-    gcounter.set_cpm_window(window);
-  }
+  serial_window();
 #endif
   boot_pins();
 #ifdef USE_PCNT
@@ -610,7 +618,7 @@ void CounterPrefs::onPrefsLoaded() {
   {
     const char* m = corium::Prefs::getString("counter", EG_K_GEIGER_MODEL);
 #ifdef CORIUM_LINUX_STATION
-    if (gcounter.chosen() == GEIGER_IN_UDPRX) m = "";   // the receiver names itself
+    m = model_row(m);
 #endif
     if (m[0] != '\0') Tube::set_model(m);
   }
@@ -619,7 +627,7 @@ void CounterPrefs::onPrefsLoaded() {
   {
     uint32_t dead = corium::Prefs::getUInt("counter", K_DEAD_TIME_US);
 #ifdef CORIUM_LINUX_STATION
-    if (gcounter.chosen() != GEIGER_IN_GPIO) dead = 0;   // a tube's, not a counter's
+    dead = dead_row(dead);
 #endif
 #ifdef PREF_DEBOUNCE
     // With interrupts nothing counts inside the debounce either. 0 dead time stays off

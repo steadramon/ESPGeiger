@@ -226,9 +226,6 @@ bool WebAPI::offStep() {
     _forget_at = now + backoff();   // the reply clears it
     sendForget();
   }
-#ifdef CORIUM_LINUX_STATION
-  if (gcounter.chosen())   // nothing is read before an input is chosen
-#endif
   if ((_mode != WA_OFF && !_gone) || (_forget && !_station)) return false;
   // still waiting on the forget reply, or on the clock
   if (request.busy()) corium::Registry::dueAt(this, request.due());
@@ -242,6 +239,12 @@ void WebAPI::loop(unsigned long now) {
   const uint8_t step = takeSign();
 #endif
   if (offStep()) return;   // A forget isn't a reading, so a pause doesn't hold it
+#ifdef CORIUM_LINUX_STATION
+  if (!gcounter.chosen()) {   // nothing is read before an input is chosen
+    corium::Registry::every(this, 0);
+    return;
+  }
+#endif
   if (ExternalPause::active()) {
     corium::Registry::dueAt(this, now + LOOP_MS);
     return;
