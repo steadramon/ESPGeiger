@@ -1,0 +1,16 @@
+#!/bin/sh
+set -e
+. /usr/share/debconf/confmodule
+
+# CH340 plugged in (a GMC's): default to GMC on USB
+db_fget espgeiger/input seen
+if [ "$RET" = false ]; then
+    for d in /sys/bus/usb/devices/*; do
+        if [ "$(cat "$d/idVendor" 2>/dev/null)" = 1a86 ] && [ "$(cat "$d/idProduct" 2>/dev/null)" = 7523 ]; then
+            db_set espgeiger/input gmc
+        fi
+    done
+fi
+
+db_input high espgeiger/input || true
+db_go || true

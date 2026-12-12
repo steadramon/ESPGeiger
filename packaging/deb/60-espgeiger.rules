@@ -1,0 +1,6 @@
+# counter port comes from /dev/espgeiger/ only
+# 1a86:7523 = CH340, the adapter of the GQ GMC units
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", SYMLINK+="espgeiger/%k"
+
+# gpio group (a Pi's own rule does the same)
+SUBSYSTEM=="gpio", KERNEL=="gpiochip*", GROUP="gpio", MODE="0660"

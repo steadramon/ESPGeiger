@@ -1,0 +1,9 @@
+Template: espgeiger/input
+Type: select
+Choices: GMC on USB, Serial, GPIO line, UDP receiver, Not now
+Choices-C: gmc, serial, gpio, udp, none
+Default: none
+Description: Input of this station:
+ Nothing is counted, and nothing is sent to the ESPGeiger Stations map,
+ until an input is chosen. Not now leaves it to the web page
+ (Config > Input).

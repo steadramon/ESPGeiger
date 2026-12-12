@@ -1,0 +1,43 @@
+[Unit]
+Description=ESPGeiger
+Documentation=https://docs.espgeiger.com/install/linux
+After=network.target
+
+[Service]
+User=espgeiger
+Group=espgeiger
+# ESPGEIGER_ARGS: the input the install asked for, in input.conf of espgeiger.service.d
+ExecStart=/usr/bin/espgeiger --data-dir /var/lib/espgeiger --port 8080 --quiet $ESPGEIGER_ARGS
+# exit 3 is a restart from the web page, exit 4 a web port that is taken
+Restart=on-failure
+RestartSec=2
+RestartPreventExitStatus=4
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/espgeiger
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectHostname=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+UMask=0077
+
+# serial and gpio only
+DevicePolicy=closed
+DeviceAllow=char-ttyUSB rw
+DeviceAllow=char-ttyACM rw
+DeviceAllow=char-gpiochip rw
+
+[Install]
+WantedBy=multi-user.target

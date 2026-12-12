@@ -1,0 +1,67 @@
+#!/bin/sh
+set -e
+. /usr/share/debconf/confmodule
+
+DROPIN=/etc/systemd/system/espgeiger.service.d
+
+if [ "$1" = configure ] || [ "$1" = reconfigure ]; then
+    getent group gpio >/dev/null || addgroup --system gpio
+    getent passwd espgeiger >/dev/null || adduser --system --group --no-create-home \
+        --home /var/lib/espgeiger --shell /usr/sbin/nologin espgeiger
+    adduser --quiet espgeiger dialout
+    adduser --quiet espgeiger gpio
+    install -d -o espgeiger -g espgeiger -m 0700 /var/lib/espgeiger
+
+    # only an answer the user gave; noninteractive leaves input unset
+    db_get espgeiger/input
+    choice=$RET
+    db_fget espgeiger/input seen
+    if [ "$RET" = true ]; then
+        case "$choice" in
+        gmc)    args="--geiger-input serial --geiger-serial-type gmc" ;;
+        serial) args="--geiger-input serial" ;;
+        gpio)   args="--geiger-input gpio" ;;
+        udp)    args="--geiger-input udp" ;;
+        *)      args= ;;
+        esac
+        if [ -n "$args" ]; then
+            install -d -m 0755 "$DROPIN"
+            printf '[Service]\nEnvironment="ESPGEIGER_ARGS=%s"\n' "$args" > "$DROPIN/input.conf"
+        else
+            rm -f "$DROPIN/input.conf"
+            rmdir "$DROPIN" 2>/dev/null || true
+        fi
+    fi
+
+    # the counter's link has to be there before the first start
+    if [ -d /run/udev ] && command -v udevadm >/dev/null; then
+        udevadm control --reload || true
+        udevadm trigger --subsystem-match=tty --subsystem-match=gpio --action=add || true
+        udevadm settle --timeout=5 || true
+    fi
+fi
+
+if [ "$1" = configure ] || [ "$1" = reconfigure ] || [ "$1" = abort-upgrade ] || [ "$1" = abort-deconfigure ] || [ "$1" = abort-remove ]; then
+    deb-systemd-helper unmask espgeiger.service >/dev/null || true
+    if deb-systemd-helper --quiet was-enabled espgeiger.service; then
+        deb-systemd-helper enable espgeiger.service >/dev/null || true
+    else
+        deb-systemd-helper update-state espgeiger.service >/dev/null || true
+    fi
+    if [ -d /run/systemd/system ]; then
+        systemctl --system daemon-reload >/dev/null || true
+        # upgrade or new answer restarts it
+        if [ -n "$2" ]; then
+            deb-systemd-invoke restart espgeiger.service >/dev/null || true
+        else
+            deb-systemd-invoke start espgeiger.service >/dev/null || true
+        fi
+    fi
+fi
+
+if [ "$1" = configure ] && [ -z "$2" ]; then
+    echo "espgeiger: open http://127.0.0.1:8080 to set it up" >&2
+fi
+
+db_stop || true
+exit 0

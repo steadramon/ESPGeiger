@@ -1,0 +1,15 @@
+Package: espgeiger
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: steadramon <866195+steadramon@users.noreply.github.com>
+Installed-Size: @SIZE@
+Depends: @DEPENDS@, adduser, debconf (>= 0.5) | debconf-2.0
+Recommends: udev
+Section: electronics
+Priority: optional
+Homepage: https://docs.espgeiger.com/install/linux
+Description: ESPGeiger Geiger counter station
+ The ESPGeiger program for Linux: web pages, MQTT, Home Assistant and the
+ uploads of the ESPGeiger chip builds. The input (a serial counter, UDP
+ receiver or GPIO line) is chosen at install or on the web page, nothing
+ is counted or sent until it is.

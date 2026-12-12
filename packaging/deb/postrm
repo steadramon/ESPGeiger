@@ -1,0 +1,24 @@
+#!/bin/sh
+set -e
+
+if [ -d /run/systemd/system ]; then
+    systemctl --system daemon-reload >/dev/null || true
+fi
+
+if [ "$1" = remove ]; then
+    deb-systemd-helper mask espgeiger.service >/dev/null || true
+fi
+
+if [ "$1" = purge ]; then
+    deb-systemd-helper purge espgeiger.service >/dev/null || true
+    deb-systemd-helper unmask espgeiger.service >/dev/null || true
+    rm -rf /var/lib/espgeiger
+    rm -f /etc/systemd/system/espgeiger.service.d/input.conf
+    rmdir /etc/systemd/system/espgeiger.service.d 2>/dev/null || true
+    if [ -e /usr/share/debconf/confmodule ]; then
+        . /usr/share/debconf/confmodule
+        db_purge || true
+    fi
+fi
+
+exit 0
