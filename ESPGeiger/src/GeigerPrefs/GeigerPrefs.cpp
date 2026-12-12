@@ -59,6 +59,7 @@ extern "C" void udprx_notify_prefs_saved();
 #endif
 #ifdef CORIUM_LINUX_STATION
 #include "Corium/Platform/linux/LinuxMain.h"
+#include "GeigerInput/GmcTrial.h"
 #endif
 
 CORIUM_PSTR(K_LIFE_EN,        "life_en");
@@ -91,6 +92,7 @@ CORIUM_PSTR(K_PWM_PIN,        "pwm_pin");
 CORIUM_PSTR(K_INPUT,          "input");
 CORIUM_PSTR(K_TTY,            "tty");
 CORIUM_PSTR(K_BAUD,           "baud");
+CORIUM_PSTR(K_PROBED,         "probed");
 #endif
 
 // Debounce only applies to interrupt counting
@@ -246,6 +248,7 @@ static const corium::Pref COUNTER_PREF_ITEMS[] PROGMEM = {
 #ifdef CORIUM_LINUX_STATION
   {K_TTY,             IN_L_TTY, IN_H_TTY, "", IN_P_TTY, 0, 0, 128, corium::P_STRING, corium::P_REBOOT | corium::P_LOCAL},
   {K_BAUD,            IN_L_BAU, IN_H_BAU, "0", nullptr, 0, 4000000, 0, corium::P_UINT, corium::P_ADVANCED | corium::P_REBOOT},
+  {K_PROBED,          nullptr, nullptr, "0", nullptr, 0, 1, 0, corium::P_BOOL, corium::P_HIDDEN | corium::P_LOCAL},
 #endif
 #endif
   // UDP source, no pins
@@ -448,8 +451,95 @@ bool lx_app_opt(const char* o, const char* v) {
   return false;
 }
 
+// udev's one counter port, when no row or option names one
+static char s_udev[64];
+static const char* s_udev_note = "";   // what /info says when Serial has no port
+static const char* s_trial = nullptr;
+
+static const char* udev_port(uint8_t input) {
+  s_udev_note = "";
+  const size_t n = lx_ports(LX_PORT_DIR, s_udev, sizeof(s_udev));
+  if (input == GEIGER_IN_SERIAL) {
+    if (n == 1 && s_udev[0]) return s_udev;
+    s_udev_note = n > 1 ? "several counter ports found, set the Serial port" : "no counter port found, set the Serial port";
+    return nullptr;
+  }
+  // nothing chosen, never tried: the trial asks the one port once
+  if (!input && n == 1 && s_udev[0] && !corium::Prefs::getBool("counter", K_PROBED)) s_trial = s_udev;
+  return nullptr;
+}
+
+const char* lx_trial_port() { return s_trial; }
+const char* lx_port_note() { return s_udev_note; }
+
+// mark before the open, a crash must not retry
+bool lx_trial_mark() {
+  return corium::Prefs::put("counter", K_PROBED, "1") && corium::Prefs::commit(false);
+}
+
+// a GMC answered: Serial, GMC, its port by name, its baud when it is not the type's own
+bool lx_trial_found(const char* path, uint32_t baud) {
+  char n[12];
+  char by[96];
+  bool ok = corium::Prefs::put("counter", K_INPUT, "1");
+  snprintf(n, sizeof(n), "%u", GEIGER_STYPE_GMC);
+  ok = corium::Prefs::put("counter", EG_K_SERIAL_TYPE, n) && ok;
+  if (baud != LX_TRIAL_BAUDS[0]) {
+    snprintf(n, sizeof(n), "%lu", (unsigned long)baud);
+    ok = corium::Prefs::put("counter", K_BAUD, n) && ok;
+  }
+  // no by-id name: the row stays blank and the udev port is used
+  if (lx_byid(LX_BYID_DIR, path, by, sizeof(by)) && !corium::Prefs::put("counter", K_TTY, by))
+    corium::Log::console(PSTR("Counter: the port name %s was not kept, the udev port is used"), by);
+  ok = ok && corium::Prefs::commit(false);
+  if (!ok) corium::Log::console(PSTR("Counter: the GMC on %s was found, the settings were not kept"), path);
+  else corium::Log::console(PSTR("Counter: a GMC on %s, the input is Serial, restarting"), path);
+  return ok;
+}
+
 // options fill empty rows only, a clash is logged. Once a run
 static bool s_filled = false;
+
+// rows the options wrote: one commit for all
+struct Kept {
+  bool put = false;
+  bool ok = true;
+};
+
+static void put_row(const char* key, uint32_t v, Kept& k) {
+  char n[12];
+  snprintf(n, sizeof(n), "%lu", (unsigned long)v);
+  k.ok = corium::Prefs::put("counter", key, n) && k.ok;
+  k.put = true;
+}
+
+// the input in force: the row, else the options'
+static uint8_t fill_input(uint8_t want, Kept& k) {
+  const uint8_t have = (uint8_t)corium::Prefs::getUInt("counter", K_INPUT);
+  if (have) {
+    if (want && want != have) corium::Log::console(PSTR("Counter: the options say input %u, the Input row is %u and stays"), want, have);
+    return have;
+  }
+  if (!want) return 0;
+  put_row(K_INPUT, want, k);
+  if (want == GEIGER_IN_SERIAL && s_opt_stype) put_row(EG_K_SERIAL_TYPE, s_opt_stype, k);
+  return want;
+}
+
+static void fill_baud(Kept& k) {
+  const uint32_t baud = lx_opt_baud();
+  const uint32_t row = corium::Prefs::getUInt("counter", K_BAUD);
+  if (baud && !row) put_row(K_BAUD, baud, k);
+  else if (baud && baud != row) corium::Log::console(PSTR("Counter: --geiger-baud %lu is not used, the Baud row is %lu"), (unsigned long)baud, (unsigned long)row);
+}
+
+// the row's port, else the option's, else the one udev tagged
+static const char* fill_port(const char* tty, uint8_t input) {
+  const char* row_tty = corium::Prefs::getString("counter", K_TTY);
+  if (row_tty[0] && tty && strcmp(row_tty, tty)) corium::Log::console(PSTR("Counter: --geiger-tty %s is not used, the Serial port row is %s"), tty, row_tty);
+  const char* port = row_tty[0] ? row_tty : tty;
+  return port ? port : udev_port(input);
+}
 
 static void fill_rows() {
   if (s_filled) return;
@@ -458,36 +548,13 @@ static void fill_rows() {
   uint8_t want = s_opt_input;
   if (!want && tty) want = GEIGER_IN_SERIAL;
   if (!want && lx_gpio_cfg().line >= 0) want = GEIGER_IN_GPIO;
-  const uint8_t have = (uint8_t)corium::Prefs::getUInt("counter", K_INPUT);
-  bool put = false;
-  bool ok = true;
-  char n[12];
-  if (have) {
-    if (want && want != have) corium::Log::console(PSTR("Counter: the options say input %u, the Input row is %u and stays"), want, have);
-  } else if (want) {
-    snprintf(n, sizeof(n), "%u", want);
-    ok = corium::Prefs::put("counter", K_INPUT, n) && ok;
-    put = true;
-    if (want == GEIGER_IN_SERIAL && s_opt_stype) {
-      snprintf(n, sizeof(n), "%u", s_opt_stype);
-      ok = corium::Prefs::put("counter", EG_K_SERIAL_TYPE, n) && ok;
-    }
-  }
-  const uint32_t baud = lx_opt_baud();
-  const uint32_t row = corium::Prefs::getUInt("counter", K_BAUD);
-  if (baud && !row) {
-    snprintf(n, sizeof(n), "%lu", (unsigned long)baud);
-    ok = corium::Prefs::put("counter", K_BAUD, n) && ok;
-    put = true;
-  } else if (baud && baud != row) {
-    corium::Log::console(PSTR("Counter: --geiger-baud %lu is not used, the Baud row is %lu"), (unsigned long)baud, (unsigned long)row);
-  }
-  if (put && (!ok || !corium::Prefs::commit(false))) {
+  Kept k;
+  const uint8_t input = fill_input(want, k);
+  fill_baud(k);
+  if (k.put && (!k.ok || !corium::Prefs::commit(false))) {
     corium::Log::console(PSTR("Counter: the options were not kept (%s)"), corium::Prefs::refused() ? corium::Prefs::refused() : PSTR("write failed"));
   }
-  const char* row_tty = corium::Prefs::getString("counter", K_TTY);
-  if (row_tty[0] && tty && strcmp(row_tty, tty)) corium::Log::console(PSTR("Counter: --geiger-tty %s is not used, the Serial port row is %s"), tty, row_tty);
-  lx_gser_set(row_tty[0] ? row_tty : tty, corium::Prefs::getUInt("counter", K_BAUD));
+  lx_gser_set(fill_port(tty, input), corium::Prefs::getUInt("counter", K_BAUD));
 }
 
 // the Input row at boot, after the options

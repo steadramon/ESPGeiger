@@ -21,6 +21,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <sys/types.h>
+#include <termios.h>
 
 class LinuxSerial {
   public:
@@ -35,6 +36,7 @@ class LinuxSerial {
     void path(const char* p);                      // copied; reopened when it goes
     int fd() const { return _fd; }                 // -1 while the line is not open
     void adopt(int fd, int slave, const char* name);   // caller's pty, never reopened; slave kept open
+    bool held() const { return _held; }            // EBUSY, another program has the port
     bool configured() const { return _path || _fixed; }
     const char* name() const { return _path ? _path : _fixed ? _name : ""; }
 
@@ -68,6 +70,8 @@ class LinuxSerial {
     int _fd = -1;                        // what is read: the tty, or the pty's master
     int _slave = -1;                     // slave end, held so the line stays up
     bool _begun = false, _on = true, _trace = false;
+    bool _held = false, _excl = false, _have = false;   // _orig is the line as opened
+    termios _orig;
     uint32_t _baud = 0;
     int _cfg = 0;
     bool _outage = false;                // lost or never opened, said once

@@ -59,6 +59,10 @@ class GmcLink {
   public:
     void begin(uint32_t baud, int rx, int tx, uint32_t now);
     void loop(GeigerPort<64>& port, uint32_t now);
+    // a GMC answered, until the next fault
+    bool found() const { return _width != 0; }
+    // bad reads since begin()
+    uint8_t fails() const { return _fails; }
     // a read came since the last call
     bool fresh_read() { bool r = _new; _new = false; return r; }
     // the last good value was a cps (counts in a second), else a cpm
@@ -89,6 +93,7 @@ class GmcLink {
     bool     _new = false;
     bool     _per_sec = true;     // the last good value is a cps
     bool     _cpm_mode = false;   // GETCPM instead of GETCPS, until the next connect
+    uint8_t  _fails = 0;          // bad reads since begin(), saturates
     uint8_t  _bad = 0;            // bad GETCPS tries in a row
     uint8_t  _stray = 0;          // polls this connect that found bytes nobody asked for
     bool     _said = false;       // streaming said

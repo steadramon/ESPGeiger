@@ -23,6 +23,7 @@
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
@@ -31,6 +32,10 @@ namespace {
 
 const uint32_t BACKOFF_MIN_MS = 1000, BACKOFF_MAX_MS = 30000;
 const uint32_t BACK_AFTER_MS = 3000;   // open this long without an error counts as back
+#ifndef LXSER_EXCL_PTY
+#define LXSER_EXCL_PTY 0               // 1: a pty too (rig fake keeps its pty across restarts)
+#endif
+const bool EXCL_PTY = LXSER_EXCL_PTY;
 
 struct Speed { uint32_t baud; speed_t b; };
 const Speed SPEEDS[] = {
@@ -117,6 +122,11 @@ bool is_pty(int fd) {
   return ttyname_r(fd, n, sizeof(n)) == 0 && (!strncmp(n, "/dev/pts/", 9) || !strncmp(n, "/dev/ttys", 9));
 }
 
+// held for one program (EBUSY for the next); a pty only if EXCL_PTY
+bool wants_excl(int fd) {
+  return EXCL_PTY || !is_pty(fd);
+}
+
 // speed and framing into t; false if it can't be set
 [[nodiscard]] bool set_framing(termios& t, uint32_t baud, int cfg, speed_t* sp, tcflag_t* want) {
   int bits, stop;
@@ -187,8 +197,13 @@ bool LinuxSerial::setLine(int fd, uint32_t baud, int cfg, const char* who, bool 
 }
 
 void LinuxSerial::fdClose() {
-  if (_path && _fd >= 0) close(_fd);
+  if (_path && _fd >= 0) {
+    if (_have) (void)tcsetattr(_fd, TCSANOW, &_orig);   // fails if the line is gone
+    if (_excl) (void)ioctl(_fd, TIOCNXCL);
+    close(_fd);
+  }
   if (_path) _fd = -1;
+  _have = _excl = false;
 }
 
 bool LinuxSerial::lineForBegin() {
@@ -245,20 +260,22 @@ void LinuxSerial::tryOpen() {
   uint64_t now = now_ms();
   if (_trace) say("geiger tty trace: open %s at %llu", _path, (unsigned long long)now);
   int fd = open(_path, O_RDWR | O_NOCTTY | O_NONBLOCK);
+  _held = fd < 0 && errno == EBUSY;
   if (fd < 0) {
     int e = errno;
     if (!_outage) {
       _outage = true;
-      say("geiger tty %s: cannot open (%s), trying again", _path, strerror(e));
+      say("geiger tty %s: cannot open (%s), trying again", _path, _held ? "in use by another program" : strerror(e));
     }
     schedule(now);
     return;
   }
   _fd = fd;
+  _have = tcgetattr(fd, &_orig) == 0;
+  _excl = wants_excl(fd) && ioctl(fd, TIOCEXCL) == 0;
   if (!applyOpen(!_outage)) {
     // not a tty, or a speed it won't take
-    close(fd);
-    _fd = -1;
+    fdClose();
     if (!_outage) {
       _outage = true;
       say("geiger tty %s: cannot use it, trying again", _path);
@@ -285,11 +302,12 @@ void LinuxSerial::path(const char* p) {
 }
 
 void LinuxSerial::reset() {
+  fdClose();
   if (_fd >= 0) close(_fd);
   if (_slave >= 0) close(_slave);
   _fd = _slave = -1;
   _path = nullptr;
-  _fixed = _begun = _outage = _pendingBack = false;
+  _fixed = _begun = _outage = _pendingBack = _held = false;
   _on = true;
   _backoff = BACKOFF_MIN_MS;
   snprintf(_name, sizeof(_name), "pty");

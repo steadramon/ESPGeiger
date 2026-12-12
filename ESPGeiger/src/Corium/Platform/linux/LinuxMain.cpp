@@ -202,6 +202,7 @@ void lx_gser_set(const char* tty, uint32_t baud) {
   g_ser.path(tty);
   g_baud = baud;
 }
+bool lx_gser_held() { return g_ser.held(); }
 #endif
 
 // ---- what the shims call ----
