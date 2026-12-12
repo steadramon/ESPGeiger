@@ -207,13 +207,17 @@ void FwUpdater::onPrefsLoaded() {
 }
 
 // trial image lived, nothing more to tell. Not while an install runs
-static void tried_clear() {
+// kept = confirmed, so it is the running one
+static void tried_clear(bool kept) {
   if (fwupdater.installing() || fwupdater.sent()) return;
   Kept k;
   if (keptLoad(&k) != LOAD_OK) return;
+  if (kept && (k.has & Kept::HAS_TRIED) && !haveSave(k.tried, DeviceInfo::fwFingerprint())) Log::console(PSTR("fw: have not saved"));
   clearTried(k);
   if (!keptSave(k)) Log::console(PSTR("fw: tried not cleared"));
 }
+
+static void confirmed() { tried_clear(true); }
 
 // The image is right and goes in next: it is on trial from here
 static bool tried_set(const uint8_t* sha) {
@@ -234,7 +238,7 @@ static void tried_failed() {
 void FwUpdater::begin() {
   if (_began) return;
   _began = true;
-  UpdateTrial::onConfirmed(tried_clear);
+  UpdateTrial::onConfirmed(confirmed);
   if (!UpdateTrial::armed()) tried_failed();
   _first = fastMillis() + spread(PSTR("fw"), (BootGuard::safeMode() ? FWU_FIRST_SAFE_MIN : FWU_FIRST_MIN) * 60) * 1000UL;
   Registry::every(this, FWU_CHECK_H * 3600000UL);
@@ -546,7 +550,8 @@ Refuse FwUpdater::judge(const Manifest& m, const Kept& k, How how, Target* t) co
   flashToRam(OWN_VER, own, sizeof(own));
   Plan p = planFor(m, own);
   *t = target(m, p);
-  Ctx c = {BootGuard::safeMode(), isFailed(k, t->sha), cmpOwn(m.ver, own) != UNKNOWN, Clock::synced ? Clock::epoch() : 0};
+  Ctx c = {BootGuard::safeMode(), isFailed(k, t->sha), cmpOwn(m.ver, own) != UNKNOWN, Clock::synced ? Clock::epoch() : 0,
+           isHave(t->sha, DeviceInfo::fwFingerprint())};
   return may(m, p, how, c);
 }
 
@@ -665,7 +670,7 @@ void FwUpdater::loadFail(Refuse r) {
   delete _dl;
   _dl = nullptr;
   _ref = r;
-  tried_clear();
+  tried_clear(false);
 }
 
 // recall goes in the window, else at once: safe mode, no clock, no hours
@@ -708,6 +713,8 @@ void FwUpdater::autoStep() {
     (void)install(how, recall);
   } else if (r == REF_LATER || r == REF_CLOCK || r == REF_TRIAL || r == REF_COPY || r == REF_OTA) {
     Registry::dueIn(this, FWU_AUTO_TICK_S * 1000UL);
+  } else if (r == REF_FAILED || r == REF_HAVE) {
+    _ref = r;   // held back for good: the page says why
   }
 }
 

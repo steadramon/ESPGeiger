@@ -32,6 +32,8 @@ using namespace corium::fwu;
 
 const char KEPT_PATH[] PROGMEM = "/fwkeep";   // not a pref, not in an export
 const char KEPT_NEW[] PROGMEM = "/fwkeep.new";   // old record stands till this is whole
+const char HAVE_PATH[] PROGMEM = "/fwhave";   // apart from /fwkeep, older builds read that
+const uint8_t HAVE_LEN = HASH_LEN + 4;
 const uint32_t KEPT_MAGIC1 = 0x314B5746;      // "FWK1", no alpha slot, read only
 const uint32_t KEPT_MAGIC2 = 0x324B5746;      // "FWK2", no failed seq, read only
 const uint32_t KEPT_MAGIC = 0x334B5746;       // "FWK3"
@@ -148,6 +150,23 @@ bool corium::fwu::keptSave(const Kept& k) {
   // stage, then rename: a failed write can't lose key and seq
   if (!corium::Fs::writeWhole(FPSTR(KEPT_NEW), b, KEPT_LEN)) return false;
   return corium::Fs::rename(FPSTR(KEPT_NEW), FPSTR(KEPT_PATH));
+}
+
+// Lost or torn is no harm: one more install
+bool corium::fwu::haveSave(const uint8_t* sha, uint32_t fp) {
+  uint8_t b[HAVE_LEN];
+  memcpy(b, sha, HASH_LEN);
+  wrLe32(b + HASH_LEN, fp);
+  return corium::Fs::writeWhole(FPSTR(HAVE_PATH), b, HAVE_LEN);
+}
+
+bool corium::fwu::isHave(const uint8_t* sha, uint32_t fp) {
+  File f = corium::Fs::openR(FPSTR(HAVE_PATH));
+  if (!f) return false;
+  uint8_t b[HAVE_LEN + 1];
+  size_t n = f.read(b, sizeof(b));
+  f.close();
+  return n == HAVE_LEN && rdLe32(b + HASH_LEN) == fp && memcmp(b, sha, HASH_LEN) == 0;
 }
 
 #endif

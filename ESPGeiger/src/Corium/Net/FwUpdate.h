@@ -271,7 +271,8 @@ enum How : uint8_t { HOW_CLICK, HOW_ANYWAY, HOW_AUTO, HOW_RECALL };   // ANYWAY 
 enum Refuse : uint8_t {
   REF_OK, REF_NOTHING, REF_SAFE, REF_CLOCK, REF_LATER, REF_FAILED, REF_UNKNOWN,
   REF_BUSY, REF_CHECK, REF_TRIAL, REF_COPY, REF_OTA,   // install or check runs, trial, last-good copy, other update
-  REF_RECHECK, REF_CHANGED, REF_SAVE, REF_MEM, REF_NET, REF_DL, REF_LEN, REF_SHA, REF_WRITE
+  REF_RECHECK, REF_CHANGED, REF_SAVE, REF_MEM, REF_NET, REF_DL, REF_LEN, REF_SHA, REF_WRITE,
+  REF_HAVE   // auto and recall: the image this board runs
 };
 struct Target {
   const uint8_t* sha;
@@ -281,12 +282,13 @@ struct Target {
 Plan planFor(const Manifest& m, const char* own);
 Target target(const Manifest& m, Plan p);   // the image: the new one, or prev
 // may() input: now = epoch, 0 = no clock. failed = target sha failed its trial here
-// known = this build's version is a number
+// known = own version is a number, have = target is the image running
 struct Ctx {
   bool safe;
   bool failed;
   bool known;
   uint32_t now;
+  bool have;
 };
 Refuse may(const Manifest& m, Plan p, How how, const Ctx& c);
 PGM_P refWord(Refuse r);
@@ -300,6 +302,9 @@ uint32_t winWait(uint32_t local, uint8_t start, uint8_t end, uint32_t at, bool d
 
 Load keptLoad(Kept* k);
 CORIUM_NODISCARD bool keptSave(const Kept& k);   // writes only when it differs from the file
+// The image confirmed here and the build it is, fp = DeviceInfo::fwFingerprint()
+CORIUM_NODISCARD bool haveSave(const uint8_t* sha, uint32_t fp);
+bool isHave(const uint8_t* sha, uint32_t fp);
 
 }  // namespace fwu
 }  // namespace corium
