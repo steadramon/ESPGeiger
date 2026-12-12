@@ -130,14 +130,14 @@ private:
   void unlatch();
   bool acceptChipid(const char* src_chipid, bool click);
   void processDatagram(uint8_t* buf, size_t len);
-  void processClick(const uint8_t* buf, size_t len, ProducerRecord* p, uint32_t now_ms);
+  void processClick(const uint8_t* buf, ProducerRecord* p, uint32_t now_ms);
   uint32_t creditForwardGap(const ProducerRecord* p, uint32_t count, uint32_t ts_ms);
   bool producerRestarted(const ProducerRecord* p, uint32_t count, uint32_t ts_ms);
   bool logOk();
   void creditClicks(uint32_t credit, uint32_t gap_credit, const ProducerRecord* p,
                     uint32_t ts_ms, uint32_t now_ms);
   void scheduleGapfill(uint32_t gap_credit, uint32_t window_ms, uint32_t now_ms);
-  void processEnv(const uint8_t* buf, size_t len);
+  void processEnv(const uint8_t* buf);
   ProducerRecord* producer(const char* chipid, uint32_t now_ms);
 
   WiFiUDP*  _udp = nullptr;

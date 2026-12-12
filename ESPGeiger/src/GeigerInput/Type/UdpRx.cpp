@@ -291,12 +291,18 @@ void GeigerUdpRx::creditClicks(uint32_t credit, uint32_t gap_credit, const Produ
   }
 }
 
-void GeigerUdpRx::processClick(const uint8_t* buf, size_t len, ProducerRecord* p, uint32_t now_ms) {
-  // ",ii\0" + 2 x int32
-  if (len < BLIP_CLICK_LEN) return;
-  if (buf[BLIP_SUFFIX_AT + 5] != '\0') return;
-  if (memcmp(buf + BLIP_ARGS_AT, TAG_II, 4) != 0) return;
+// ",ii\0" + 2 x int32, the suffix ends
+static bool click_whole(const uint8_t* buf, size_t len) {
+  return len >= BLIP_CLICK_LEN && buf[BLIP_SUFFIX_AT + 5] == '\0'
+      && memcmp(buf + BLIP_ARGS_AT, TAG_II, 4) == 0;
+}
 
+// ",fff" padded to 8 + 3 x f32
+static bool env_whole(const uint8_t* buf, size_t len) {
+  return len >= BLIP_ENV_LEN && memcmp(buf + BLIP_ARGS_AT, TAG_FFF, 4) == 0;
+}
+
+void GeigerUdpRx::processClick(const uint8_t* buf, ProducerRecord* p, uint32_t now_ms) {
   uint32_t count = rdBe32(buf + BLIP_CLICK_COUNT_AT);
   uint32_t ts_ms      = rdBe32(buf + BLIP_CLICK_MS_AT);
 
@@ -336,6 +342,9 @@ void GeigerUdpRx::processDatagram(uint8_t* buf, size_t len) {
   if (memcmp(src, corium::DeviceInfo::chipId(), BLIP_ID_LEN) == 0) return;
   const uint8_t* suffix = buf + BLIP_SUFFIX_AT;
   bool click = memcmp(suffix, SUFFIX_CLICK, 5) == 0;
+  // known names only, whole message first, nothing latches or counts on any other
+  if (!click && memcmp(suffix, SUFFIX_ENV, 4) != 0) return;
+  if (click ? !click_whole(buf, len) : !env_whole(buf, len)) return;
   if (!acceptChipid(src, click)) return;
 
   uint32_t now_ms = corium::fastMillis();
@@ -345,18 +354,14 @@ void GeigerUdpRx::processDatagram(uint8_t* buf, size_t len) {
   _any_packet = true;
   _heard.mark(now_ms);
 
-  // Other paths only keep the producer alive
   if (click) {
-    processClick(buf, len, p, now_ms);
-  } else if (memcmp(suffix, SUFFIX_ENV, 4) == 0) {
-    processEnv(buf, len);
+    processClick(buf, p, now_ms);
+  } else {
+    processEnv(buf);
   }
 }
 
-void GeigerUdpRx::processEnv(const uint8_t* buf, size_t len) {
-  // ",fff" padded to 8 + 3 x f32
-  if (len < BLIP_ENV_LEN) return;
-  if (memcmp(buf + BLIP_ARGS_AT, TAG_FFF, 4) != 0) return;
+void GeigerUdpRx::processEnv(const uint8_t* buf) {
   // Only the first env producer is used
   const char* src = (const char*)(buf + BLIP_ID_AT);
   if (_env_chipid[0] == '\0') {
