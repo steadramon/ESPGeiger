@@ -30,6 +30,7 @@
 #include "KeyStore.h"
 #include "DeviceInfoChip.h"
 #include "CrashDump.h"
+#include "BootGuard.h"
 
 static char s_hostname[sizeof(THING_NAME "-") + CHIPID_LEN] = "";
 static char s_chipid[CHIPID_LEN + 1] = "";
@@ -181,7 +182,9 @@ uint8_t corium::DeviceInfo::resetKind() {
 }
 
 const char* corium::DeviceInfo::resetText() {
-  return corium::CrashDump::kindText(corium::CrashDump::reset().kind);
+  uint8_t kind = corium::CrashDump::reset().kind;
+  if (kind == corium::CrashDump::K_RESTART && corium::BootGuard::newImage()) return PSTR("Update");
+  return corium::CrashDump::kindText(kind);
 }
 
 uint32_t corium::DeviceInfo::fwFingerprint() {

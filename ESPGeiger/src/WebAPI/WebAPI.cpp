@@ -42,6 +42,7 @@
 #include "App/AppMath.h"
 #include "App/Health.h"
 #include "Corium/System/DeviceInfo.h"
+#include "Corium/System/BootGuard.h"
 #include "Corium/Net/Wifi.h"
 #include "Corium/System/Clock.h"
 #include "Corium/Util/Sha256.h"
@@ -397,7 +398,9 @@ static void write_handshake(MsgPack::Writer& mp, const char* pub64, uint8_t mode
   mp.kv(PSTR("td"), (uint32_t)Tube::detection());
   if (uint8_t tb = Tube::id()) mp.kv(PSTR("tb"), (uint32_t)tb);
   mp.kv(PSTR("fl"), (uint32_t)Features::flags());
-  mp.kv(PSTR("rr"), (uint32_t)corium::DeviceInfo::resetReason());
+  uint8_t rr = corium::DeviceInfo::resetReason();
+  if (rr == corium::DeviceInfo::RR_RESTART && corium::BootGuard::newImage()) rr = corium::DeviceInfo::RR_UPDATE;
+  mp.kv(PSTR("rr"), (uint32_t)rr);
   mp.kv(PSTR("m"),  (uint32_t)mode);
   if (coords) {
     mp.kv(PSTR("la"), round_2dp(lat));

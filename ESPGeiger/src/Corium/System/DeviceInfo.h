@@ -107,6 +107,7 @@ namespace DeviceInfo {
     RR_WDT        = 5,
     RR_BROWNOUT   = 6,
     RR_DEEP_SLEEP = 7,
+    RR_UPDATE     = 8,   // a restart into other firmware: WebAPI's word, resetReason() never gives it
   };
   uint8_t resetReason();
   uint8_t resetKind();   // From the chip, CrashDump::reset() knows more

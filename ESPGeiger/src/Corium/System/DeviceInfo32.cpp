@@ -110,6 +110,10 @@ static const corium::DeviceInfo::Chip::ResetRow RESETS[] = {
   {ESP_RST_WDT,       corium::DeviceInfo::RR_WDT,        CD::K_WDT},
   {ESP_RST_BROWNOUT,  corium::DeviceInfo::RR_BROWNOUT,   CD::K_BROWNOUT},
   {ESP_RST_DEEPSLEEP, corium::DeviceInfo::RR_DEEP_SLEEP, CD::K_DEEP_SLEEP},
+  {ESP_RST_USB,        corium::DeviceInfo::RR_PIN,       CD::K_PIN},
+  {ESP_RST_JTAG,       corium::DeviceInfo::RR_PIN,       CD::K_PIN},
+  {ESP_RST_PWR_GLITCH, corium::DeviceInfo::RR_BROWNOUT,  CD::K_BROWNOUT},
+  {ESP_RST_CPU_LOCKUP, corium::DeviceInfo::RR_EXCEPTION, CD::K_EXCEPTION},   // a double exception
 };
 
 const corium::DeviceInfo::Chip::ResetRow* corium::DeviceInfo::Chip::resets(size_t* n) {

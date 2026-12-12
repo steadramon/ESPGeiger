@@ -54,9 +54,11 @@ static void save() {}
 static uint32_t s_retry_ms = 0;
 static bool     s_entered = false;
 static bool     s_portal = false;
+static bool     s_new = false;
 
 void onBoot() {
   load();
+  s_new = s_state.magic == MAGIC && s_state.fw != DeviceInfo::fwFingerprint();
   bool was_safe = s_state.safe;
   Ending end = ending(DeviceInfo::resetReason());
   // An esp8266 abort() looks like a restart, so go by the dump. A brownout that left a dump stays a brownout
@@ -98,6 +100,7 @@ bool     entered()      { return s_entered; }
 uint32_t retryAfterMs()  { return s_retry_ms; }
 uint8_t  crashStreak() { return s_state.crashStreak; }
 bool     portalAsked() { return s_portal; }
+bool     newImage()    { return s_new; }
 
 }
 }  // namespace corium

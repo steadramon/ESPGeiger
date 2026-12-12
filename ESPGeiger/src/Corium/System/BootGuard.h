@@ -47,6 +47,7 @@ bool     entered();       // true on the first safe boot
 uint32_t retryAfterMs();
 uint8_t  crashStreak();
 bool     portalAsked();
+bool     newImage();      // this boot runs other firmware than the last, a restart kept the state
 
 }
 }  // namespace corium
