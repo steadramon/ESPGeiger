@@ -19,6 +19,7 @@
 #ifdef CORIUM_LINUX
 
 #include "LinuxTcp.h"
+#include "LinuxLan.h"
 #include "EGTcpPort.h"
 
 #include <arpa/inet.h>
@@ -341,6 +342,8 @@ struct LinuxTcpImpl {
   uint32_t ack_ms = 1;
   uint32_t last_coarse = 0;
   LinuxTcp::Stats st;
+  uint64_t said_ms = 0;
+  uint32_t unsaid = 0;
 
   const LinuxTcp::Cfg& cfg() const { return t._cfg; }
   uint32_t snd_cap() const { return cfg().snd_buf; }   // cfg() keeps it in 1..65535
@@ -807,6 +810,38 @@ struct LinuxTcpImpl {
     arm(l);
   }
 
+  bool sys_peer(int fd, uint8_t* a) {
+    if (t._sys.peer) return t._sys.peer(t._sys.user, fd, a);
+    sockaddr_in sa = {};
+    socklen_t l = sizeof(sa);
+    if (getpeername(fd, (sockaddr*)&sa, &l) != 0 || sa.sin_family != AF_INET) return false;
+    memset(a, 0, 10);
+    a[10] = a[11] = 0xff;
+    memcpy(a + 12, &sa.sin_addr, 4);
+    return true;
+  }
+
+  // off-LAN peer, no web password: one log line a second
+  bool lan_refuse(int fd) {
+    if (!cfg().lan_only || !cfg().lan_only()) return false;
+    uint8_t a[16];
+    const bool known = sys_peer(fd, a);
+    if (known && lx_lan_src(a)) return false;
+    st.refused++;
+    const uint64_t now = mono_ms();
+    if (said_ms && now - said_ms < 1000) {
+      unsaid++;
+      return true;
+    }
+    said_ms = now;
+    if (unsaid) say("tcp accept: %u more refused", (unsigned)unsaid);
+    unsaid = 0;
+    char ip[INET6_ADDRSTRLEN] = "?";
+    if (known) inet_ntop(AF_INET6, a, ip, sizeof(ip));
+    say("tcp accept: %s refused, set a web password to serve it", ip);
+    return true;
+  }
+
   void accept_all(Listener* l) {
     EGTcpServer* sv = l->s;
     uint32_t n = 0, bad = 0;
@@ -828,6 +863,10 @@ struct LinuxTcpImpl {
         return;
       }
       n++;
+      if (lan_refuse(fd)) {
+        ::close(fd);
+        continue;
+      }
       EGTcpClient* c = new (std::nothrow) EGTcpClient();
       Sock* s = new (std::nothrow) Sock();
       if (s) {
@@ -1085,6 +1124,8 @@ struct LinuxTcpImpl {
     ackq.clear();
     ack_ms = 1;
     st = LinuxTcp::Stats();
+    said_ms = 0;
+    unsaid = 0;
   }
 };
 

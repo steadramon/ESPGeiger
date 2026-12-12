@@ -23,11 +23,11 @@ The program is left in `.pio/build/linux/`.
 ## Run
 
 ```
-<program> --data-dir /var/lib/espgeiger --bind 0.0.0.0 --port 8080
+<program> --data-dir /var/lib/espgeiger --port 8080
 ```
 
 * `--data-dir` is where the settings, the station key and the station's id are kept. The default is `/var/lib/espgeiger`, and only root can normally write there.
-* The web pages answer on `127.0.0.1`, port `8080`, until `--bind` and `--port` say otherwise. Anyone who can reach the address can open the pages, so set a web password first.
+* The web pages answer on every address, port `8080`, until `--bind` and `--port` say otherwise. While there is no web password only this host and its LAN are served (10.x, 172.16-31.x, 192.168.x, 169.254.x and 127.x); anyone else is refused. Set a web password to serve other addresses, and before putting a reverse proxy on this host in front: its visitors arrive as 127.0.0.1.
 * `--quiet` stops the status line the program prints every minute.
 * A restart from the web page ends the program with exit code 3, and a web port that is already taken with exit code 4. Run it from systemd with `Restart=always` or similar to have it come back.
 * There is no WiFi setup, no setup portal and no NTP: the network and the clock are the host's. The Time page sets the timezone. Updates are a new build; there is no Update page.

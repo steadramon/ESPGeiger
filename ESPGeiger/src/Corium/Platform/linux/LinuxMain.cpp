@@ -24,6 +24,9 @@
 #include <SoftwareSerial.h>
 #include <WiFi.h>
 #include "Corium/Module/Registry.h"
+#ifdef CORIUM_LINUX_STATION
+#include "Corium/Prefs/SystemPrefs.h"
+#endif
 #include "Corium/Net/Wifi.h"
 #include "Corium/System/Clock.h"
 #include "Corium/System/FastMillis.h"
@@ -73,7 +76,11 @@ LinuxClock g_clock;
 LinuxNet g_net;
 
 std::string g_data = "/var/lib/espgeiger";
+#ifdef CORIUM_LINUX_STATION
+std::string g_bind = "0.0.0.0";   // LAN only until a web password is set
+#else
 std::string g_bind = "127.0.0.1";
+#endif
 uint16_t g_port = 8080;
 const char* g_tty = nullptr;
 LinuxGpioCfg g_gpio;            // --geiger-gpio and options
@@ -460,12 +467,22 @@ bool read_args(int argc, char** argv) {
   return true;
 }
 
+#ifdef CORIUM_LINUX_STATION
+bool no_web_pass() {
+  char kept[WEB_PASS_MAX + 1];
+  return !*corium::SystemPrefs::webPass(kept);
+}
+#endif
+
 // backends: paths, bind, log
 void set_backends() {
   LinuxTcp::get().hooks(nullptr, log_cb);
   LinuxTcp::Cfg tc;
   tc.bind = g_bind.c_str();
   tc.web_port = g_port;   // app's port 80
+#ifdef CORIUM_LINUX_STATION
+  tc.lan_only = no_web_pass;
+#endif
   // server wants the headers in its first read: 8266 segment size
   tc.rx_seg = 536;
   LinuxTcp::get().cfg(tc);

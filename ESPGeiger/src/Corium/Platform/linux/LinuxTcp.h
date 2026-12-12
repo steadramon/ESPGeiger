@@ -46,6 +46,7 @@ class LinuxTcp {
       uint32_t pause_min_ms = 10;       // accept out of fds or memory: rest, doubling to pause_max_ms
       uint32_t pause_max_ms = 1000;
       uint32_t ack_max_ms = 50;         // outq polled every 1 ms, doubling to this while idle
+      bool (*lan_only)() = nullptr;     // asked at each accept: true = LAN peers only, null = anyone
     };
 
     // test only: each null member stays the real call
@@ -57,6 +58,8 @@ class LinuxTcp {
       int (*outq)(void* user, int fd) = nullptr;          // bytes not yet acked by the peer, -1 = can't say
       // addr in network order, 0 = ok, -1 = errno
       int (*bind)(void* user, int fd, uint32_t addr, uint16_t port) = nullptr;
+      // the peer of an accepted fd as 16 bytes (an IPv4 as ::ffff:a.b.c.d), false = unknown
+      bool (*peer)(void* user, int fd, uint8_t* a) = nullptr;
     };
 
     struct Stats {
@@ -64,6 +67,7 @@ class LinuxTcp {
       uint64_t accepts = 0;
       uint64_t accept_errs = 0;
       uint64_t accept_pauses = 0;  // a listener put to rest
+      uint64_t refused = 0;        // a peer lan_only turned away
       uint64_t eagain_w = 0;       // a send the kernel would not take
       uint64_t short_w = 0;        // a send the kernel took part of
       uint64_t eintr = 0;
