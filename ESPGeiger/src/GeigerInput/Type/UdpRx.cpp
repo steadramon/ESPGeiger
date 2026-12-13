@@ -38,6 +38,10 @@
 #include "Corium/Util/MathUtil.h"
 #include <WiFiUdp.h>
 #include <new>
+#ifdef CORIUM_LINUX
+#include "Corium/Platform/linux/LinuxLan.h"
+static bool s_off_said = false;   // a sender off the LAN, once a begin
+#endif
 #include <string.h>
 #include <ctype.h>
 
@@ -48,9 +52,11 @@ CORIUM_PSTR(ID_PAT, UDPRX_CHIPID_PAT);
 static constexpr const char PATH_PREFIX[]  = "/espg/";
 static constexpr const char TAG_II[]        = ",ii";
 static constexpr const char TAG_FFF[]       = ",fff";
-// the 4 byte "env" compare includes its NUL
+// the 4 byte compares include the NUL
 static constexpr const char SUFFIX_CLICK[]  = "click";
 static constexpr const char SUFFIX_ENV[]    = "env";
+static constexpr const char SUFFIX_RAD[]    = "rad";
+static constexpr const char SUFFIX_SYS[]    = "sys";
 // Quiet means over QUIET_MS, hence the + 1
 static constexpr uint32_t HEARD_MS = UDPRX_QUIET_MS + 1;
 
@@ -76,6 +82,9 @@ GeigerUdpRx::~GeigerUdpRx() { s_rx = nullptr; teardownUdp(); }
 void GeigerUdpRx::begin() {
 #ifdef CORIUM_LINUX_STATION
   Tube::set_model(UDPRX_MODEL);
+#endif
+#ifdef CORIUM_LINUX
+  s_off_said = false;
 #endif
   _start_at = corium::fastMillis();
   _poll_at = _start_at + UDPRX_POLL_MS;
@@ -329,6 +338,23 @@ void GeigerUdpRx::processClick(const uint8_t* buf, ProducerRecord* p, uint32_t n
   }
 }
 
+static bool beat(const uint8_t* suffix) {
+  return memcmp(suffix, SUFFIX_RAD, 4) == 0 || memcmp(suffix, SUFFIX_SYS, 4) == 0;
+}
+
+// known names only, whole message first, nothing latches or counts on any other
+// a heartbeat only keeps a sender already here, never takes a slot or latches
+bool GeigerUdpRx::accepted(const uint8_t* buf, size_t len, const char* src, bool click, bool env) {
+  if (click) return click_whole(buf, len) && acceptChipid(src, true);
+  if (env) return env_whole(buf, len) && acceptChipid(src, false);
+  if (!beat(buf + BLIP_SUFFIX_AT)) return false;
+  if (!summing()) return acceptChipid(src, false);
+  for (uint8_t i = 0; i < _producers_seen; i++) {
+    if (memcmp(_producers[i].chipid, src, BLIP_ID_LEN) == 0) return true;
+  }
+  return false;
+}
+
 void GeigerUdpRx::processDatagram(uint8_t* buf, size_t len) {
   if (len < BLIP_ARGS_AT + 4) return;
   if (buf[BLIP_ID_AT + BLIP_ID_LEN] != '/') return;
@@ -342,10 +368,8 @@ void GeigerUdpRx::processDatagram(uint8_t* buf, size_t len) {
   if (memcmp(src, corium::DeviceInfo::chipId(), BLIP_ID_LEN) == 0) return;
   const uint8_t* suffix = buf + BLIP_SUFFIX_AT;
   bool click = memcmp(suffix, SUFFIX_CLICK, 5) == 0;
-  // known names only, whole message first, nothing latches or counts on any other
-  if (!click && memcmp(suffix, SUFFIX_ENV, 4) != 0) return;
-  if (click ? !click_whole(buf, len) : !env_whole(buf, len)) return;
-  if (!acceptChipid(src, click)) return;
+  bool env = !click && memcmp(suffix, SUFFIX_ENV, 4) == 0;
+  if (!accepted(buf, len, src, click, env)) return;
 
   uint32_t now_ms = corium::fastMillis();
   ProducerRecord* p = producer(src, now_ms);
@@ -356,7 +380,7 @@ void GeigerUdpRx::processDatagram(uint8_t* buf, size_t len) {
 
   if (click) {
     processClick(buf, p, now_ms);
-  } else {
+  } else if (env) {
     processEnv(buf);
   }
 }
@@ -433,12 +457,28 @@ void GeigerUdpRx::recover(uint32_t now) {
   _recovery_steps++;
 }
 
+// linux: a host can have a public address, counts come from the LAN only
+static bool from_lan(WiFiUDP& u) {
+#ifdef CORIUM_LINUX
+  IPAddress ip = u.remoteIP();
+  const uint8_t a[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, ip[0], ip[1], ip[2], ip[3]};
+  if (lx_lan_src(a)) return true;
+  if (!s_off_said) corium::Log::console(PSTR("UdpRx: %u.%u.%u.%u is not on the LAN, not counted"), ip[0], ip[1], ip[2], ip[3]);
+  s_off_said = true;
+  return false;
+#else
+  (void)u;
+  return true;
+#endif
+}
+
 void GeigerUdpRx::readDatagrams() {
   uint8_t buf[128];
   int sz;
   // capped so a flood can't hold loop()
   uint8_t budget = 32;
   while (budget-- && (sz = corium::IgmpRefresh::take(*_udp)) > 0) {
+    if (!from_lan(*_udp)) continue;   // the next take drops it
     if ((size_t)sz > sizeof(buf)) {
       while (_udp->available()) _udp->read();
       continue;

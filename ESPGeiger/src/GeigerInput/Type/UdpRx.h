@@ -129,6 +129,7 @@ private:
   void fireDueGapfills();
   void unlatch();
   bool acceptChipid(const char* src_chipid, bool click);
+  bool accepted(const uint8_t* buf, size_t len, const char* src, bool click, bool env);
   void processDatagram(uint8_t* buf, size_t len);
   void processClick(const uint8_t* buf, ProducerRecord* p, uint32_t now_ms);
   uint32_t creditForwardGap(const ProducerRecord* p, uint32_t count, uint32_t ts_ms);
