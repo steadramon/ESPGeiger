@@ -284,7 +284,7 @@ void Max7219Display::read_prefs() {
   _count = (uint8_t)corium::Prefs::getUInt("max7219",
                                      _layout == DISP_MAX7219_MATRIX ? K_PANELS : K_COUNT);
   _decimals = (uint8_t)corium::Prefs::getUInt("max7219", K_DECIMALS);
-  if (_decimals >= _count) _decimals = _count - 1;
+  if (_layout != DISP_MAX7219_MATRIX && _decimals >= _count) _decimals = _count - 1;   // digits, a matrix scrolls
   _bar = corium::Prefs::getBool("max7219", K_BAR);
   _bar_gain = (uint8_t)corium::Prefs::getUInt("max7219", K_BAR_GAIN);
   _bar_win = (uint8_t)corium::Prefs::getUInt("max7219", K_BAR_WIN);
