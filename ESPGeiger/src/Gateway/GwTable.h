@@ -52,7 +52,8 @@ static_assert(radio::R_COUNT - 1 == C_LABEL + 1, "the decoder's reasons come fir
 // What a user action says
 enum Op : uint8_t {
   OP_OK, OP_HAVE, OP_NONE, OP_PREV, OP_SAME, OP_CONFIRM, OP_STATE, OP_WRITE, OP_SAVE, OP_FULL, OP_NOROW,
-  OP_PINS, OP_RAND, OP_NOROOM, OP_QUEUE
+  OP_PINS, OP_RAND, OP_NOROOM, OP_QUEUE,
+  OP_MWRITE, OP_MFULL   // the master is saved, the ids were not: a file, no room
 };
 
 // known list not trusted: set aside, other master's, or no memory to read
@@ -102,6 +103,11 @@ struct Row {
   radio::Click click;
   radio::Stats stats;
 };
+
+// known, and its last frame carried a good tag: what /metrics and the nodes row may show
+static inline bool vouched(const Row& r) {
+  return (r.flags & (RF_KNOWN | RF_L1)) == (RF_KNOWN | RF_L1);
+}
 
 // A frame the gateway refused for a reason a user can act on. RAM, never saved or sent
 struct Bad {
@@ -223,8 +229,11 @@ private:
   Op key_op(KeyErr e) const;
   void drop_known();
   Op apply_keys(KeyErr e, const Masters& before, bool had, bool keep_known);
+  bool persist_keys(const Masters& before);
+  Op run_keys(bool had, bool keep_known);
+  Op new_master(KeyErr e, const Masters& before, bool had, const uint32_t* blocked, size_t n);
   Op blocks_op(BlockErr e) const;
-  Op set_lists(const uint32_t* blocked, size_t n);
+  Op add_blocked(const uint32_t* blocked, size_t n);
   Op lists_op() const;
   static void unseen(Row& r);
   void note_save(bool ok);

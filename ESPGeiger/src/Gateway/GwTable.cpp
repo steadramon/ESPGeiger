@@ -575,19 +575,40 @@ Op Table::key_op(KeyErr e) const {
 // A key change that worked is saved, then runs. One that did not save is taken back
 Op Table::apply_keys(KeyErr e, const Masters& before, bool had, bool keep_known) {
   if (e != KE_OK) return key_op(e);
+  if (!persist_keys(before)) return OP_SAVE;
+  return run_keys(had, keep_known);
+}
+
+bool Table::persist_keys(const Masters& before) {
   Masters now = keys.save();
   bool saved = !persist || persist(now);
   wipe(&now, sizeof(now));
-  if (!saved) {
-    keys.load(before);
-    return OP_SAVE;
-  }
+  if (!saved) keys.load(before);
+  return saved;
+}
+
+Op Table::run_keys(bool had, bool keep_known) {
   if (!keep_known && had) drop_known();
   uint16_t lost = keep_known ? 0 : load_known(false);
   keys_changed();
   if (!keep_known && known_count()) (void)save_known();   // pins from before the master are kept now
   if (keep_known) (void)save_known();   // a cut before this is covered, list reads with previous master too
   return lost ? OP_PINS : OP_OK;
+}
+
+// A new master: a list first, the master saved, then the ids blocked. Ids that fail leave the master in place
+Op Table::new_master(KeyErr e, const Masters& before, bool had, const uint32_t* blocked, size_t n) {
+  if (e != KE_OK) return key_op(e);
+  if (!blocks.ensure()) {
+    keys.load(before);
+    return lists_op();
+  }
+  if (!persist_keys(before)) return OP_SAVE;
+  Op op = add_blocked(blocked, n);
+  Op ran = run_keys(had, false);
+  if (op == OP_WRITE) return OP_MWRITE;
+  if (op == OP_FULL) return OP_MFULL;
+  return op != OP_OK ? op : ran;
 }
 
 // Why a list could not be had
@@ -599,9 +620,8 @@ Op Table::lists_op() const {
   }
 }
 
-// A list of blocked ids goes with a master: there is one, an empty one if there was none, and the backup's ids are in it
-Op Table::set_lists(const uint32_t* blocked, size_t n) {
-  if (!blocks.ensure()) return lists_op();
+// The ids go in the list, and their rows are gone
+Op Table::add_blocked(const uint32_t* blocked, size_t n) {
   BlockErr be = blocks.merge(blocked, n);
   if (be != BE_OK) return blocks_op(be);
   bool known = false;
@@ -618,10 +638,7 @@ Op Table::set_lists(const uint32_t* blocked, size_t n) {
 Op Table::make_master(Keys::Rand rnd) {
   Act act(_user);
   Masters before = keys.save();
-  KeyErr e = keys.make(rnd);
-  Op op = e == KE_OK ? set_lists(nullptr, 0) : OP_OK;
-  if (e == KE_OK && op != OP_OK) keys.load(before);   // the lists said no
-  else op = apply_keys(e, before, false, false);
+  Op op = new_master(keys.make(rnd), before, false, nullptr, 0);
   wipe(&before, sizeof(before));
   return op;
 }
@@ -632,10 +649,7 @@ Op Table::set_master(const radio::MasterStr& cur, const radio::MasterStr* prev, 
   Act act(_user);
   bool had = keys.has();
   Masters before = keys.save();
-  KeyErr e = keys.set(cur, prev, confirm);
-  Op op = e == KE_OK ? set_lists(blocked, n_blocked) : OP_OK;
-  if (e == KE_OK && op != OP_OK) keys.load(before);
-  else op = apply_keys(e, before, had, false);
+  Op op = new_master(keys.set(cur, prev, confirm), before, had, blocked, n_blocked);
   wipe(&before, sizeof(before));
   return op;
 }
@@ -737,11 +751,13 @@ Op Table::set_alias(uint32_t id, const char* text) {
   Act act(_user);
   Row* r = find_row(id);
   if (!r || !(r->flags & RF_KNOWN)) return OP_NOROW;
-  memset(r->alias, 0, ALIAS_LEN);
+  char a[ALIAS_LEN] = {};
   size_t n = 0;
   for (const char* c = text; *c && n < ALIAS_LEN - 1; c++) {
-    if (*c >= 0x20 && *c <= 0x7E) r->alias[n++] = *c;
+    if (*c >= 0x20 && *c <= 0x7E) a[n++] = *c;
   }
+  if (!_unsaved && memcmp(a, r->alias, ALIAS_LEN) == 0) return OP_OK;
+  memcpy(r->alias, a, ALIAS_LEN);
   return save_known() ? OP_OK : OP_WRITE;
 }
 
@@ -749,7 +765,9 @@ Op Table::set_uplink(uint32_t id, bool on) {
   Act act(_user);
   Row* r = find_row(id);
   if (!r || !(r->flags & RF_KNOWN)) return OP_NOROW;
-  r->flags = (r->flags & ~RF_UPLINK) | (on ? RF_UPLINK : 0);
+  uint16_t f = (r->flags & ~RF_UPLINK) | (on ? RF_UPLINK : 0);
+  if (!_unsaved && f == r->flags) return OP_OK;
+  r->flags = f;
   return save_known() ? OP_OK : OP_WRITE;
 }
 

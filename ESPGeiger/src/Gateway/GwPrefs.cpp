@@ -36,7 +36,11 @@ CORIUM_PSTR(K_MASTER_PREV, "master_prev");
 CORIUM_PSTR(K_MGEN, "mgen");
 CORIUM_PSTR(K_MGEN_PREV, "mgen_prev");
 CORIUM_PSTR(GW_L_NOKEY, "Also show nodes without a key");
+#if GW_UPLINK
 CORIUM_PSTR(GW_H_NOKEY, "Their frames are unchecked: anyone on the radio channel or the UDP feed can forge one. Shown here and in /json only, never on MQTT or the uplink.");
+#else
+CORIUM_PSTR(GW_H_NOKEY, "Their frames are unchecked: anyone on the radio channel or the UDP feed can forge one. Shown here and in /json only, never on MQTT.");
+#endif
 CORIUM_PSTR(GW_P_HEX, "[0-9a-f]{32}");
 CORIUM_PSTR(GW_L_UDP, "Take frames over UDP");
 CORIUM_PSTR(GW_H_UDP, "One frame per datagram, sent to the UdpBlip multicast group or to this gateway's address.");

@@ -94,6 +94,11 @@
 #define GW_BADKNOWN_END 0
 #endif
 
+// 1 = Uplink on/off button and route, 0 = hidden till something sends. Flag and file bit stay
+#ifndef GW_UPLINK
+#define GW_UPLINK 0
+#endif
+
 // the UDP frame feed (Gateway/Feed.cpp). Its own port, not UdpBlip's 57340
 #ifndef GW_UDP_PORT
 #define GW_UDP_PORT 57341

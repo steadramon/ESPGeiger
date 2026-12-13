@@ -41,25 +41,35 @@ static Table& tab(void* user) {
   return *static_cast<Table*>(user);
 }
 
+// one line for each, none echoes anything
+static const char OT_OK[] PROGMEM = "Done.";
+static const char OT_HAVE[] PROGMEM = "There is a master already. Rotate it, or tick the box on Set master.";
+static const char OT_NONE[] PROGMEM = "There is no master, or no previous one to clear.";
+static const char OT_PREV[] PROGMEM = "Clear previous first.";
+static const char OT_SAME[] PROGMEM = "Both strings say the same generation, nothing changed.";
+static const char OT_CONFIRM[] PROGMEM = "Tick the box: this orphans every node on the current master.";
+static const char OT_STATE[] PROGMEM = "Not now: the block list is missing or unreadable and needs Start a new block list, or it is good and a new one would throw it away.";
+static const char OT_WRITE[] PROGMEM = "A file could not be written.";
+static const char OT_SAVE[] PROGMEM = "The master could not be saved, nothing changed.";
+static const char OT_FULL[] PROGMEM = "No room: the list is full. Remove one, or rotate the master.";
+static const char OT_NOROW[] PROGMEM = "No such node.";
+static const char OT_PINS[] PROGMEM = "Done, but some pins did not fit the known list and are gone.";
+static const char OT_RAND[] PROGMEM = "The random source gave nothing usable. No master was made.";
+static const char OT_NOROOM[] PROGMEM = "Not now: there was no memory to read a list. Nothing was changed. Restart the gateway.";
+static const char OT_QUEUE[] PROGMEM = "Too many at once, try again.";
+static const char OT_MWRITE[] PROGMEM = "Master saved, but the block list could not be written.";
+static const char OT_MFULL[] PROGMEM = "Master saved, but there is no room for the ids.";
+
+static const char* const OP_TEXT[] PROGMEM = {
+  OT_OK, OT_HAVE, OT_NONE, OT_PREV, OT_SAME, OT_CONFIRM,
+  OT_STATE, OT_WRITE, OT_SAVE, OT_FULL, OT_NOROW, OT_PINS,
+  OT_RAND, OT_NOROOM, OT_QUEUE, OT_MWRITE, OT_MFULL,
+};
+static_assert(sizeof(OP_TEXT) / sizeof(OP_TEXT[0]) == OP_MFULL + 1, "a text per op");
+
 static const char* op_text(Op op) {
-  // one line for each, none echoes anything
-  switch (op) {
-    case OP_OK: return PSTR("Done.");
-    case OP_HAVE: return PSTR("There is a master already. Rotate it, or tick the box on Set master.");
-    case OP_NONE: return PSTR("There is no master, or no previous one to clear.");
-    case OP_PREV: return PSTR("Clear previous first.");
-    case OP_SAME: return PSTR("Both strings say the same generation, nothing changed.");
-    case OP_CONFIRM: return PSTR("Tick the box: this orphans every node on the current master.");
-    case OP_STATE: return PSTR("Not now: the block list is missing or unreadable and needs Start a new block list, or it is good and a new one would throw it away.");
-    case OP_WRITE: return PSTR("A file could not be written.");
-    case OP_SAVE: return PSTR("The master could not be saved, nothing changed.");
-    case OP_FULL: return PSTR("No room: the list is full. Remove one, or rotate the master.");
-    case OP_PINS: return PSTR("Done, but some pins did not fit the known list and are gone.");
-    case OP_RAND: return PSTR("The random source gave nothing usable. No master was made.");
-    case OP_NOROOM: return PSTR("Not now: there was no memory to read a list. Nothing was changed. Restart the gateway.");
-    case OP_QUEUE: return PSTR("Too many at once, try again.");
-    default: return PSTR("No such node.");
-  }
+  if (op > OP_MFULL) op = OP_NOROW;
+  return (const char*)pgm_read_ptr(&OP_TEXT[op]);
 }
 
 // exactly 6 hex digits, a node's id: no sign, no 0x, no space
@@ -259,7 +269,9 @@ static void node_forms(EGHttpResponse& res, const Row& r) {
   char id[7];
   snprintf(id, sizeof(id), "%06X", (unsigned)r.id);
   if (!(r.flags & RF_KNOWN)) post_button(res, "/node/pin", id, F("Pin"));
+#if GW_UPLINK
   if (r.flags & RF_KNOWN) post_button(res, "/node/uplink", id, (r.flags & RF_UPLINK) ? F("Uplink off") : F("Uplink on"), (r.flags & RF_UPLINK) ? "0" : "1");
+#endif
   post_button(res, "/node/forget", id, F("Forget"));
   post_button(res, "/keys/block", id, F("Block"));
   post_button(res, "/keys/show", id, F("Show key"));
@@ -320,6 +332,7 @@ static void hForget(EGHttpRequest& req, EGHttpResponse& res, void* user) {
   else say(res, F("Node"), op);
 }
 
+#if GW_UPLINK
 // on=1 or on=0, never a toggle: pressing it twice is the same as once
 static void hUplink(EGHttpRequest& req, EGHttpResponse& res, void* user) {
   const char* on = req.arg(F("on"));
@@ -336,6 +349,7 @@ static void hUplink(EGHttpRequest& req, EGHttpResponse& res, void* user) {
   }
   say(res, F("Node"), tab(user).set_uplink(id, want));
 }
+#endif
 
 static void hAlias(EGHttpRequest& req, EGHttpResponse& res, void* user) {
   uint32_t id;
@@ -653,7 +667,9 @@ void routes(EGHttpServer& http, Table& t) {
   http.on(F("/keys"), EGHttpRequest::GET, hKeys, &t);
   http.onSameSite(F("/node/pin"), EGHttpRequest::POST, hPin, &t);
   http.onSameSite(F("/node/forget"), EGHttpRequest::POST, hForget, &t);
+#if GW_UPLINK
   http.onSameSite(F("/node/uplink"), EGHttpRequest::POST, hUplink, &t);
+#endif
   http.onSameSite(F("/node/alias"), EGHttpRequest::POST, hAlias, &t);
   http.onSameSite(F("/keys/make"), EGHttpRequest::POST, hMake, &t);
   http.onSameSite(F("/keys/set"), EGHttpRequest::POST, hSet, &t);

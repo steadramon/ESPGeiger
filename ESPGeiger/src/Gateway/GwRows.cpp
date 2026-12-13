@@ -210,7 +210,7 @@ static void send_series(EGHttpResponse& res, const Table& t, const Now& now) {
     for (size_t k = 0; k < Table::rows(); k++) {
       const Row& r = t.row(k);
       corium::MValue v;
-      if (!r.id || !(r.flags & RF_KNOWN) || !t.live(r, now.s) || !NODE_READ[i](r, &v)) continue;
+      if (!r.id || !vouched(r) || !t.live(r, now.s) || !NODE_READ[i](r, &v)) continue;
       char id[7];
       hex_id(r.id, id);
       size_t n = corium::m_prom_format(m, v, id, head, buf, sizeof(buf));
@@ -238,7 +238,7 @@ void metrics(const Table& t, EGHttpResponse& res, const char* cid, const Now& no
   bool head = true;
   for (size_t k = 0; k < Table::rows(); k++) {
     const Row& r = t.row(k);
-    if (!r.id || !(r.flags & RF_KNOWN) || !(r.flags & RF_HEARD)) continue;
+    if (!r.id || !vouched(r) || !(r.flags & RF_HEARD)) continue;
     if (head) res.sendChunk(F("# HELP gateway_node_age_seconds Seconds since the node was heard\n# TYPE gateway_node_age_seconds gauge\n"));
     head = false;
     char id[7];
@@ -252,7 +252,7 @@ uint32_t nodes_live(const Table& t, const Now& now) {
   uint32_t n = 0;
   for (size_t i = 0; i < Table::rows(); i++) {
     const Row& r = t.row(i);
-    n += (r.id && (r.flags & RF_KNOWN) && t.live(r, now.s)) ? 1 : 0;
+    n += (r.id && vouched(r) && t.live(r, now.s)) ? 1 : 0;
   }
   return n;
 }
