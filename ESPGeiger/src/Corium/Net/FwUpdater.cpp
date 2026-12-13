@@ -228,18 +228,23 @@ static bool tried_set(const uint8_t* sha) {
 }
 
 // An install that is kept and not on trial now failed, whatever undid it
+// rolled back only when the chip says so
 static void tried_failed() {
   Kept k;
   if (keptLoad(&k) != LOAD_OK || !failTried(k)) return;
-  Log::console(PSTR("fw: the install was rolled back"));
+  Log::console(UpdateTrial::rolledFrom() ? PSTR("fw: the install was rolled back") : PSTR("fw: the last install did not stick"));
   if (!keptSave(k)) Log::console(PSTR("fw: failed not saved"));
+}
+
+// with or without WiFi. Failed mark first, then confirm clears tried
+void FwUpdater::preWifi() {
+  if (!UpdateTrial::armed()) tried_failed();
+  UpdateTrial::onConfirmed(confirmed);
 }
 
 void FwUpdater::begin() {
   if (_began) return;
   _began = true;
-  UpdateTrial::onConfirmed(confirmed);
-  if (!UpdateTrial::armed()) tried_failed();
   _first = fastMillis() + spread(PSTR("fw"), (BootGuard::safeMode() ? FWU_FIRST_SAFE_MIN : FWU_FIRST_MIN) * 60) * 1000UL;
   Registry::every(this, FWU_CHECK_H * 3600000UL);
   Registry::dueAt(this, _first);
@@ -689,6 +694,11 @@ uint32_t FwUpdater::autoWait(How how, uint32_t sha4, uint32_t* id) const {
   return winWait(local, winStart(), winEnd(), autoAt(), *id == _autoWin && again);
 }
 
+// Not now, the next tick asks again
+static bool ref_later(Refuse r) {
+  return r == REF_LATER || r == REF_CLOCK || r == REF_TRIAL || r == REF_COPY || r == REF_OTA;
+}
+
 // Once a window an image gets one go. A recall runs with no auto install set
 void FwUpdater::autoStep() {
   Plan p = plan();
@@ -711,7 +721,7 @@ void FwUpdater::autoStep() {
     _autoWin = id;
     _autoSha = sha4;
     (void)install(how, recall);
-  } else if (r == REF_LATER || r == REF_CLOCK || r == REF_TRIAL || r == REF_COPY || r == REF_OTA) {
+  } else if (ref_later(r)) {
     Registry::dueIn(this, FWU_AUTO_TICK_S * 1000UL);
   } else if (r == REF_FAILED || r == REF_HAVE) {
     _ref = r;   // held back for good: the page says why

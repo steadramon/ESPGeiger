@@ -66,7 +66,7 @@ struct LittleFSConfig {
   bool autoformat;
 };
 
-// the data dir comes from the main (--data-dir); a failed begin() stays failed, one try is all there is
+// root from --data-dir; begin() retries on every call
 class LittleFSClass {
  public:
   bool setConfig(const LittleFSConfig&) { return true; }

@@ -41,6 +41,7 @@ class FwUpdater : public Module {
     bool coreModule() override { return true; }   // safe mode still goes back
     bool runsDuringOta() override { return true; }   // its own download
     uint16_t stallMs() override { return FWU_STALL_MS; }
+    void preWifi() override;
     void begin() override;
     void loop(unsigned long now) override;
     void onPrefsLoaded() override;
