@@ -288,6 +288,20 @@ static int rssi_pct(int r) {
 }
 #endif
 
+// only with a sender on
+static void info_sent(EGHttpResponse& res) {
+  if (!corium::Registry::anySending()) return;
+  uint32_t n = corium::Sender::lastGood();
+  PGM_P fmt = PSTR("none yet");
+  if (n) {
+    n = (uint32_t)corium::Uptime::seconds() - n;
+    fmt = PSTR("%u s ago");
+    if (n >= 7200) { fmt = PSTR("%u h ago"); n /= 3600; }
+    else if (n >= 60) { fmt = PSTR("%u min ago"); n /= 60; }
+  }
+  INFO_ROW("Last good send", fmt, (unsigned)n);
+}
+
 static void info_render_wifi(EGHttpResponse& res, const InfoNet& net) {
 #ifdef CORIUM_LINUX   // the OS's link: an interface, no radio
   res.sendChunk(F("<details open><summary>Network</summary><table>"));
@@ -303,6 +317,7 @@ static void info_render_wifi(EGHttpResponse& res, const InfoNet& net) {
     if (lost >= 0) INFO_ROW("Send loss", PSTR("%d%%"), lost);
   }
 #endif
+  info_sent(res);
   INFO_ROW("IP",             W_FMT_S,     net.ip);
   INFO_ROW("Hostname",       W_FMT_S,     corium::DeviceInfo::hostname());
   INFO_ROW("MAC",            W_FMT_S,     net.mac);

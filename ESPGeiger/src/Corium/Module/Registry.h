@@ -76,6 +76,7 @@ class Registry {
     static void logLoopProfileAndReset();
 #endif
     static void logActivityAndReset();
+    static bool anySending();   // a sender that's on, as /outputs lists it
     // A module schedules itself, from the loop task
     static bool every(Module* m, uint32_t ms);   // 0 = off
     static bool dueAt(Module* m, uint32_t t);   // one-off, every() still stands

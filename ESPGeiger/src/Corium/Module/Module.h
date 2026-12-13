@@ -107,6 +107,9 @@ class Sender : public Module {
     uint8_t takePublishErr();
     bool pending() const { return _publish_pending; }   // Sent, no reply yet
 
+    // One stamp for all senders, uptime s
+    static uint32_t lastGood() { return _good; }    // 0 = none since boot
+
     // Share a byte, the first two only set via noteAttempt() / noteResult()
     uint8_t lastOk           : 1;
     uint8_t _publish_pending : 1;
@@ -114,6 +117,7 @@ class Sender : public Module {
   private:
     uint8_t _pub_ok  = 0;   // packs into the tail of the base class
     uint8_t _pub_err = 0;
+    static uint32_t _good;
   public:
     unsigned long lastAttempt = 0;   // uptime s, 0 = none yet
 

@@ -315,6 +315,16 @@ void corium::Registry::logActivityAndReset() {
   if (any) corium::Log::console(PSTR("Activity: %s"), buf);
 }
 
+// statusJson says 0 when it's off
+bool corium::Registry::anySending() {
+  char b[1];
+  for (uint8_t i = 0; i < _count; i++) {
+    corium::Module* m = _slots[i].module;
+    if (m->sender() && !quarantined(m) && m->statusJson(b, sizeof(b))) return true;
+  }
+  return false;
+}
+
 corium::Registry::Slot* corium::Registry::slot_of(corium::Module* m) {
   uint8_t i = m->_slot;
   if (i >= _count || (_slots[i].flags & FLAG_OFF)) return nullptr;
