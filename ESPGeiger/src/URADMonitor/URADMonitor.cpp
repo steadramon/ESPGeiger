@@ -130,14 +130,25 @@ uint8_t URADMonitor::headers(const corium::HttpHeader** h) {
   return 3;
 }
 
+// none yet = ESPGeiger's class, the reply has the rest
+static void device_id(char* out) {
+  const char* id = corium::Prefs::getString("uradmon", K_DEVICE_ID);
+  if (strlen(id) != URADMON_ID_LEN) id = "13000000";
+  for (uint8_t i = 0; i <= URADMON_ID_LEN; i++) out[i] = (char)toupper((unsigned char)id[i]);
+}
+
 // {"success":"ok"} or {"setid":".."}, both keep the reading. Else logged as sent
 bool URADMonitor::interpret(const char* r) {
   char id[URADMON_ID_LEN + 1];
   if (uradmon_setid(r, id)) {
     if (strcmp(id, _id) == 0) return true;
+    char now[URADMON_ID_LEN + 1];
+    device_id(now);
+    if (strcmp(now, _id) != 0) return true;   // saved since the request went out, the user's id stays
     if (corium::Prefs::put("uradmon", K_DEVICE_ID, id) && corium::Prefs::commit(false)) {
       corium::Log::console(PSTR("uRADMonitor: Device ID %s"), id);
     } else {
+      corium::Prefs::revert("uradmon");   // stays dirty, a later commit would write it
       corium::Log::console(PSTR("uRADMonitor: Device ID %s not saved"), id);
     }
     return true;
@@ -146,11 +157,15 @@ bool URADMonitor::interpret(const char* r) {
     corium::Log::debug(PSTR("uRADMonitor: Upload OK"));
     return true;
   }
+  // The reply can quote the key header back, so its text only goes to debug
+  corium::Log::console(PSTR("uRADMonitor: Refused"));
+#if LOG_LEVEL >= 3
   char t[URADMON_REPLY_MAX];
   size_t n = 0;
   for (; r[n] && n < sizeof(t) - 1; n++) t[n] = (r[n] < ' ' || r[n] > '~') ? '?' : r[n];
   t[n] = '\0';
-  corium::Log::console(PSTR("uRADMonitor: Refused: %s"), t);
+  corium::Log::debug(PSTR("uRADMonitor: Refused: %s"), t);
+#endif
   return false;
 }
 
@@ -194,10 +209,7 @@ bool URADMonitor::prepare(char* url, size_t cap, const char** body) {
   if (!corium::Clock::synced) return false;   // 01 is the time
   if (!upload_ready(logTag())) return false;
 
-  // none yet = ESPGeiger's class, the reply has the rest
-  const char* id = corium::Prefs::getString("uradmon", K_DEVICE_ID);
-  if (strlen(id) != URADMON_ID_LEN) id = "13000000";
-  for (uint8_t i = 0; i <= URADMON_ID_LEN; i++) _id[i] = (char)toupper((unsigned char)id[i]);
+  device_id(_id);
 
   float c = _interval_s <= 90 ? gcounter.get_cpmf_stable()
           : _interval_s <= 450 ? gcounter.get_cpm5f() : gcounter.get_cpm15f();
