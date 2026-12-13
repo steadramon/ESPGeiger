@@ -19,13 +19,13 @@ Set a [web password](/install/setup) first: without one, anyone on your network 
 
 ## Update from the Update page
 
-The **Update** page opens with a **Firmware** box: the build you run and its channel (stable, or preview on a release candidate), the latest version the update server has for this build, and when the last check was. **Check now** asks again. The device also checks by itself, the first time within 30 minutes of starting and then every 12 hours. It asks `fw.espgeiger.com` over plain HTTP for a short list for its own build. The list and the image are signed, and the device installs only an image that matches both.
+The **Update** page opens with a **Firmware** box: the version you run and its channel (stable, or preview on a release candidate), the latest version the update server has for this build, and when the last check was. **Check now** asks again. The device also checks by itself, the first time within 30 minutes of starting and then every 12 hours. It asks `fw.espgeiger.com` over plain HTTP for a short list for its own build. The list and the image are signed, and the device installs only an image that matches both.
 
 When a newer version is open for this board, an **Install** button appears. New versions open for boards in stages over a number of days, each board at its own time. Until then the box says when it opens for this board, and **Install ... now anyway** goes sooner. With no clock set it can't say when, and offers the same button. Nothing new is offered in [safe mode](/configuration/safemode).
 
-Install downloads the image, writes it as an upload does and restarts the device by itself. A progress bar shows the download. A new firmware, from here or from an upload, gets three boots to run for 10 minutes. If it can't, the device goes back to the firmware it had before, and the log says `Update: rolled back from ...`. Automatic install skips a version that failed this way.
+Install downloads the image, writes it as an upload does and restarts the device by itself. A progress bar shows the download. A new firmware, from here or from an upload, gets three boots to run for 10 minutes (on an ESP8266, not the update from 0.14 to 0.15: 0.15 brings the boot code that does it). If it can't, the device goes back to the firmware it had before, and the log says `Update: rolled back from ...`. Automatic install skips a version that failed this way.
 
-A version can be withdrawn or recalled by the server. A withdrawn version shows a **Go back** button. A device that runs a recalled one goes back to the previous firmware by itself, in the install hours below, whatever the automatic setting.
+A version can be withdrawn or recalled by the server. A withdrawn version shows a **Go back** button. A device that runs a recalled one goes back to the previous firmware by itself, in the install hours below, whatever the automatic setting. It goes at once in safe mode, with no clock set, or when the two install hours are the same.
 
 ### Automatic install
 

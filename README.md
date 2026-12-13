@@ -13,7 +13,7 @@ The web installer flashes a board from Chrome or Edge over USB, with no compiler
 
 [Getting started](https://docs.espgeiger.com/install) walks through it in five steps, from choosing a board to picking outputs.
 
-The Linux program has no download yet, see [Linux](https://docs.espgeiger.com/install/linux).
+The Linux program is a `.deb` for Debian 12 and newer (amd64 and arm64) on the [releases page](https://github.com/steadramon/ESPGeiger/releases), see [Linux](https://docs.espgeiger.com/install/linux).
 
 ESPGeiger is made for a local network. Do not port-forward it to the internet. See [Network and security](https://docs.espgeiger.com/install/setup#network-and-security).
 
