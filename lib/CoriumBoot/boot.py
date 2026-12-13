@@ -27,12 +27,9 @@ def splice(target, source, env):
     out = os.path.join(proj.subst("$BUILD_DIR"), "eboot")
     elf = mkeboot.build(out, tc, os.path.join(fw, "tools", "sdk", "include"))
     abimage.splice(elf, bin_, bin_ + ".ab", tc)
-    with open(bin_ + ".ab", "rb") as f:
-        want = f.read(4096)
     os.replace(bin_ + ".ab", bin_)
-    with open(bin_, "rb") as f:
-        if f.read(4096) != want:
-            raise RuntimeError("%s: sector 0 is not the A/B eboot" % bin_)
+    if not abimage.is_ab(bin_):
+        raise RuntimeError("%s: sector 0 is not the A/B eboot" % bin_)
 
 
 # Part of the bin's own builder, not a post action on it: PlatformIO attaches a post action at once

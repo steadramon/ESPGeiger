@@ -4,6 +4,7 @@
   abimage.py splice EBOOT.elf IN.bin OUT.bin   IN with its sector 0 swapped for EBOOT, crc redone
   abimage.py cfg GOOD.bin OUT.bin              8 KB for 0x200000: GOOD as last-good, nothing on trial
   abimage.py show CFG.bin                      the two config sectors read back
+  abimage.py check BIN...                      exit 1 naming each BIN whose sector 0 is not the A/B eboot
 """
 import argparse, os, struct, sys
 
@@ -29,6 +30,12 @@ def splice(eboot, src, out, tc=TC):
     assert len(boot) == 4096 and boot[2:4] == raw[2:4], "header differs"
     open(out, "wb").write(boot + raw[4096:])
     add_crc(out)
+
+
+def is_ab(path):
+    """sector 0 holds the A/B eboot: its config magic is a literal in the code"""
+    with open(path, "rb") as f:
+        return struct.pack("<I", MAGIC) in f.read(4096)
 
 
 def add_crc(path):
@@ -80,5 +87,10 @@ if __name__ == "__main__":
         cfg(*sys.argv[2:])
     elif cmd == "show" and len(sys.argv) == 3:
         show(sys.argv[2])
+    elif cmd == "check" and len(sys.argv) > 2:
+        bad = [b for b in sys.argv[2:] if not is_ab(b)]
+        for b in bad:
+            print("%s: sector 0 is not the A/B eboot" % b, file=sys.stderr)
+        sys.exit(1 if bad else 0)
     else:
         sys.exit(__doc__)

@@ -52,20 +52,27 @@ int ab_image_crc(uint32_t addr, uint32_t* crc) {
   return v != *crc && w != *crc;
 }
 
+static int copy_sector(uint32_t src, uint32_t dst) {
+  if (SPIRead(src, buf, FLASH_SECTOR_SIZE)) return 3;
+  // sector 0 is the bootloader, rewritten only when it differs
+  if (dst == 0) {
+    if (SPIRead(0, buf2, FLASH_SECTOR_SIZE)) return 4;
+    if (!ets_memcmp(buf, buf2, FLASH_SECTOR_SIZE)) return 0;
+  }
+  if (SPIEraseSector(dst / FLASH_SECTOR_SIZE)) return 2;
+  if (SPIWrite(dst, buf, FLASH_SECTOR_SIZE)) return 4;
+  return 0;
+}
+
 int ab_copy(uint32_t src, uint32_t dst, uint32_t len) {
   if ((src | dst) & (FLASH_SECTOR_SIZE - 1)) return 1;
   work();
-  for (uint32_t off = 0; off < len; off += FLASH_SECTOR_SIZE) {
-    if (SPIRead(src + off, buf, FLASH_SECTOR_SIZE)) return 3;
-    // sector 0 is the bootloader, rewritten only when it differs
-    if (dst + off == 0) {
-      if (SPIRead(0, buf2, FLASH_SECTOR_SIZE)) return 4;
-      if (!ets_memcmp(buf, buf2, FLASH_SECTOR_SIZE)) continue;
-    }
-    if (SPIEraseSector((dst + off) / FLASH_SECTOR_SIZE)) return 2;
-    if (SPIWrite(dst + off, buf, FLASH_SECTOR_SIZE)) return 4;
+  // the bootloader goes last: a cut before it leaves this eboot to finish the copy
+  for (uint32_t off = dst ? 0 : FLASH_SECTOR_SIZE; off < len; off += FLASH_SECTOR_SIZE) {
+    int r = copy_sector(src + off, dst + off);
+    if (r) return r;
   }
-  return 0;
+  return dst || !len ? 0 : copy_sector(src, 0);
 }
 
 static void run_copy(struct ab_cfg* c, uint32_t at) {

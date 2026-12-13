@@ -15,6 +15,7 @@ static uint8_t fl[FLASH_SIZE];
 static long budget = -1;   // writes/erases left before the cut, -1 = no cut
 static long ops;
 static long erased0;   // erases of sector 0, the bootloader
+static int cut0;   // the cut landed on sector 0
 static jmp_buf cut;
 
 static void tick(void) {
@@ -31,6 +32,7 @@ int SPIWrite(uint32_t a, void* s, size_t n) {
   if (a + n > FLASH_SIZE || (a & 3) || (n & 3)) return 1;
   const uint8_t* p = s;
   size_t done = (budget == 1) ? n / 2 : n;   // a cut lands halfway
+  if (budget == 1 && a < FLASH_SECTOR_SIZE) cut0 = 1;
   for (size_t i = 0; i < done; i++) fl[a + i] = FAKE_PUYA ? p[i] : (fl[a + i] & p[i]);
   tick();
   return 0;
@@ -38,6 +40,7 @@ int SPIWrite(uint32_t a, void* s, size_t n) {
 int SPIEraseSector(uint32_t s) {
   if ((s + 1) * FLASH_SECTOR_SIZE > FLASH_SIZE) return 1;
   if (s == 0) erased0++;
+  if (budget == 1 && s == 0) cut0 = 1;
   memset(fl + s * FLASH_SECTOR_SIZE, 0xff, budget == 1 ? FLASH_SECTOR_SIZE / 2 : FLASH_SECTOR_SIZE);
   tick();
   return 0;
@@ -590,6 +593,39 @@ static void test_cut_rollback(void) {
   }
 }
 
+// power-on runs sector 0's eboot; 0.14's has no copy to finish, boots what is there
+static void power_on(void) {
+  if (memcmp(fl, img[0], FLASH_SECTOR_SIZE)) rtc_ok = 0;
+  else boot();
+}
+
+// back to an image with another eboot: no cut leaves it over half an image
+static void test_cut_other_eboot(void) {
+  img[2][0x10] ^= 0xff;
+  seal(2);
+  settled();
+  stage(2);
+  long base = ops;
+  boot();
+  long n = ops - base;
+  CHECK(running() == 2);
+  int on0 = 0;
+  for (long k = 1; k <= n; k++) {
+    settled();
+    stage(2);
+    cut0 = 0;
+    budget = k;
+    boot();
+    if (cut0) { on0++; continue; }   // a cut in the bootloader's own sector: USB, as for any eboot
+    for (int i = 0; i < 3; i++) power_on();
+    int r = running();
+    if (r != 0 && r != 2) { printf("FAIL other eboot, cut at write %ld of %ld: running %d\n", k, n, r); fails++; break; }
+  }
+  img[2][0x10] ^= 0xff;
+  mk(2);
+  CHECK(on0 == 2);
+}
+
 int main(void) {
   for (int k = 0; k < 3; k++) mk(k);
   test_update();
@@ -621,6 +657,7 @@ int main(void) {
   test_good_stale();
   test_cut_update();
   test_cut_rollback();
+  test_cut_other_eboot();
   printf("%s, %d failed\n", fails ? "FAIL" : "ok", fails);
   return fails != 0;
 }

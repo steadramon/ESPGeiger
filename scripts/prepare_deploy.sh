@@ -7,6 +7,16 @@ VERSION="$1"
 # name is ESPGeiger_webinstall.0.12.0.zip).
 VERSION_CLEAN="${VERSION#v}"
 
+# an 8266 bin is a firmware.bin with no bootloader.bin beside it (the webinstall script tells them the same way): all carry the A/B eboot
+echo "checking the 8266 bins for the A/B eboot"
+bins=()
+for bin in .pio/build/*/firmware.bin; do
+  [ -f "$bin" ] || continue
+  [ -f "$(dirname "$bin")/bootloader.bin" ] && continue
+  bins+=("$bin")
+done
+[ ${#bins[@]} -eq 0 ] || python3 lib/CoriumBoot/eboot/abimage.py check "${bins[@]}"
+
 # esp32 parts split so an upgrade leaves NVS (wifi) at 0x9000, offsets.json per env
 echo "building ESP32 webinstall payload"
 python3 scripts/build_webinstall_payload.py "$VERSION_CLEAN"
