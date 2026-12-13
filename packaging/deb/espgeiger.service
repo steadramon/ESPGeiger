@@ -1,7 +1,8 @@
 [Unit]
 Description=ESPGeiger
 Documentation=https://docs.espgeiger.com/install/linux
-After=network.target
+Wants=network-online.target
+After=network-online.target
 
 [Service]
 User=espgeiger
@@ -37,6 +38,9 @@ UMask=0077
 DevicePolicy=closed
 DeviceAllow=char-ttyUSB rw
 DeviceAllow=char-ttyACM rw
+# a Pi's own header UART (serial0 is ttyAMA0 or ttyS0)
+DeviceAllow=char-ttyAMA rw
+DeviceAllow=char-ttyS rw
 DeviceAllow=char-gpiochip rw
 
 [Install]

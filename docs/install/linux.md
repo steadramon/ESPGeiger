@@ -31,7 +31,7 @@ The package:
 * keeps the settings, the station key and the station's id in `/var/lib/espgeiger`
 * adds a udev rule that links a CH340 adapter (a GQ GMC's) in `/dev/espgeiger/`, see [Serial port](#serial-port)
 
-The service starts at once and again at every boot. Open `http://<host>:8080` in a browser on the same network, or `http://127.0.0.1:8080` on the host itself, and set a web password. The web pages are served to this host and its LAN until a password is set, see [Run](#run). The service can open USB serial ports (`ttyUSB`, `ttyACM`) and gpiochips, and nothing else in `/dev`.
+The service starts at once and again at every boot. Open `http://<host>:8080` in a browser on the same network, or `http://127.0.0.1:8080` on the host itself, and set a web password. The web pages are served to this host and its LAN until a password is set, see [Run](#run). The service can open USB serial ports (`ttyUSB`, `ttyACM`), a Pi's own header UART (`/dev/serial0`) and gpiochips, and nothing else in `/dev`. For the header UART, turn the serial console off and the serial port on in `raspi-config`.
 
 ```
 systemctl status espgeiger
