@@ -78,7 +78,7 @@ void GeigerInput::setLastBlip()  {
 // Forced inline so the ISR stays one IRAM function
 static inline __attribute__((always_inline)) void count_at(unsigned long us) {
   s_isr_entries++;
-  if (us - _last_blip < _debounce) {
+  if ((uint32_t)(us - _last_blip) < _debounce) {   // linux: 32-bit micros in a 64-bit long
     return;
   }
   corium::IsrLock::enterIsr(timerMux);

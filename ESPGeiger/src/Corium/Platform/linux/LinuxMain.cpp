@@ -116,7 +116,7 @@ void log_cb(void*, const char* m) {
 uint64_t g_t0 = 0, g_clk0 = 1000000ULL, g_ms_done = 0, g_s_done = 0;
 volatile sig_atomic_t g_stop = 0;
 
-void on_signal(int) { g_stop = 1; }
+void on_signal(int sig) { g_stop = sig; }
 
 
 void clock_tick() {
@@ -545,6 +545,7 @@ int main(int argc, char** argv) {
   sa.sa_handler = on_signal;
   sigaction(SIGTERM, &sa, nullptr);
   sigaction(SIGINT, &sa, nullptr);
+  sigaction(SIGHUP, &sa, nullptr);   // restart
 
   read_link();
   setup();
@@ -559,6 +560,7 @@ int main(int argc, char** argv) {
     if (!listened) listened = listening();
   }
   corium::Lifecycle::send(corium::Lifecycle::SHUTDOWN);   // files finish
+  if (g_stop == SIGHUP) lx_restart();
   printf("linux: stopping\n");
   lx_exit(0);
 }
