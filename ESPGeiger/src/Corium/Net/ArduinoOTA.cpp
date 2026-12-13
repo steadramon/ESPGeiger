@@ -28,6 +28,15 @@
 #include "Corium/System/Lifecycle.h"
 #include "Corium/System/UpdateTrial.h"
 #include "Corium/Output/LedSignal.h"
+#ifdef ESP32
+#include <esp_netif.h>
+#include <mdns.h>
+#endif
+
+// unasked mDNS announce, 0 = off. Under the 120 s host record
+#ifndef MDNS_ANNOUNCE_S
+#define MDNS_ANNOUNCE_S 90
+#endif
 
 corium::ArduinoOTAModule ota;
 CORIUM_REGISTER_MODULE(ota)
@@ -156,6 +165,35 @@ static void ota_error(ota_error_t error) {
 
 static bool s_espota = false;   // sys.espota at boot
 
+#ifdef ESP8266
+// name claimed by another host ends the probe and the lib stays quiet, so probe again after a wait
+#define MDNS_RETRY_MIN_MS 10000UL
+#define MDNS_RETRY_MAX_MS 300000UL
+static bool s_lost = false;      // set in the lib's parse, read in loop
+static bool s_armed = false;     // waiting out s_wait
+static uint32_t s_since = 0;
+static uint32_t s_wait = MDNS_RETRY_MIN_MS;
+
+static void probe_result(bool ok) {
+  if (ok) { s_lost = s_armed = false; s_wait = MDNS_RETRY_MIN_MS; }
+  else s_lost = true;
+}
+
+static void probe_retry(unsigned long now) {
+  if (!s_armed) {
+    s_armed = true;
+    s_since = now;
+    corium::Log::console(PSTR("mDNS: name in use, probing again in %us"), (unsigned)(s_wait / 1000));
+  }
+  else if ((uint32_t)(now - s_since) >= s_wait) {
+    s_lost = s_armed = false;
+    if (s_wait < MDNS_RETRY_MAX_MS / 2) s_wait *= 2;
+    else s_wait = MDNS_RETRY_MAX_MS;
+    (void)MDNS.setHostname(corium::DeviceInfo::hostname());   // same name, probes again
+  }
+}
+#endif
+
 static void espota_begin() {
   // Lambdas come out smaller than plain functions here
   ArduinoOTA.onStart([]() { ota_start(); });
@@ -174,6 +212,9 @@ void corium::ArduinoOTAModule::begin() {
   s_espota = corium::Prefs::getBool("sys", corium::K_ESPOTA);
   if (s_espota) espota_begin();
   else (void)MDNS.begin(corium::DeviceInfo::hostname());   // ArduinoOTA.begin() starts it when espota is on
+#ifdef ESP8266
+  (void)MDNS.setHostProbeResultCallback([](const char*, bool ok) { probe_result(ok); });
+#endif
   // Without mdns the IP still works, so the results are ignored
 #if defined(ESP8266) && MDNS_RX_IN_LOOP
   MDNS.onRx([]() { corium::Registry::post(&ota); });   // the packet is read in the loop
@@ -196,6 +237,7 @@ void corium::ArduinoOTAModule::loop(unsigned long now) {
   }
 #ifdef ESP8266
   else MDNS.update();   // handle() does this when espota is on
+  if (s_lost) probe_retry(now);
 #endif
   // Multicast groups get re-reported every 5 min
   static unsigned long s_igmp_ms = 0;
@@ -211,4 +253,13 @@ void corium::ArduinoOTAModule::loop(unsigned long now) {
     s_dropped = d;
 #endif
   }
+#if defined(ESP32) && MDNS_ANNOUNCE_S
+  // napping radio misses queries, announce keeps the name cached
+  static unsigned long s_ann_ms = 0;
+  if ((unsigned long)(now - s_ann_ms) > MDNS_ANNOUNCE_S * 1000UL) {
+    s_ann_ms = now;
+    esp_netif_t* n = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    if (n) (void)mdns_netif_action(n, MDNS_EVENT_ANNOUNCE_IP4);
+  }
+#endif
 }
