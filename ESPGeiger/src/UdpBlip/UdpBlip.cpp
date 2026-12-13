@@ -182,6 +182,10 @@ void UdpBlipModule::onPrefsSaved() {
   _stats_at = 0;   // time spent off isn't counted as skipped
   // Don't send a burst of stale clicks
   _last_clicks = (uint32_t)gcounter.total_clicks;
+  if (old_mode == UB_OFF) {   // the loop doesn't refill while off
+    _tokens = UDPBLIP_CLICK_BURST_TOKENS;
+    _last_token_ms = corium::fastMillis();
+  }
   corium::Log::console(PSTR("UdpBlip: Prefs saved, mode=%u port=%u"), _mode, _port);
 }
 
@@ -274,7 +278,9 @@ bool UdpBlipModule::tryEmitClick(unsigned long now_ms) {
   if (_fail_count >= UDPBLIP_FAIL_BACKOFF) return false;
   if (!_udp) return false;
   if (!corium::Wifi::connected) return false;
-  uint32_t true_count = (uint32_t)gcounter.total_clicks + s_event_counter;
+  uint32_t live = s_event_counter;
+  if (live > UDPBLIP_LIVE_MAX) live = UDPBLIP_LIVE_MAX;   // a storm second is dropped at its end
+  uint32_t true_count = (uint32_t)gcounter.total_clicks + live;
   if (true_count == _last_clicks) return false;
   if (!corium::otaInProgress && takeToken(now_ms, _last_token_ms, _tokens,
                                      UDPBLIP_CLICK_MIN_INTERVAL_MS, UDPBLIP_CLICK_BURST_TOKENS)) {
@@ -353,6 +359,7 @@ void UdpBlipModule::loop(unsigned long now) {
     if (!_mdns_port) corium::Registry::every(this, 0);
     return;
   }
+  refillToken(now, _last_token_ms, _tokens, UDPBLIP_CLICK_MIN_INTERVAL_MS, UDPBLIP_CLICK_BURST_TOKENS);   // idle across the ms wrap
   uint16_t ev = corium::Registry::events(this);
   if ((ev & (1u << corium::Wifi::TOPIC_CHANGED)) && _udp && corium::Wifi::connectedAtMs != _bound_at_ms) {
     corium::Log::console(PSTR("UdpBlip: WiFi reconnect, rebinding"));

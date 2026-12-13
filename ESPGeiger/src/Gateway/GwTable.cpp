@@ -537,6 +537,7 @@ void Table::begin(const Now& now) {
 
 void Table::tick(const Now& now) {
   _now_s = now.s;
+  refillToken(now.ms, _derive_last, _derive_tokens, GW_DERIVE_EVERY_MS, GW_DERIVE_BURST);   // idle across the ms wrap
   run_forgets();
   if ((_dirty || _unsaved) && keys.has() && now.s - _saved_s >= GW_ANCHOR_FLUSH_S) (void)save_known();
 }

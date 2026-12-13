@@ -22,16 +22,22 @@
 
 #include <stdint.h>
 
-// Adds whole intervals only, so the slack is kept. With restart, a full bucket starts the clock again
+// adds whole intervals only, slack kept. every must be set. A caller idle for the wrap (2^32 units)
+// must call from a tick, or the idle reads short
+static inline void refillToken(uint32_t now, uint32_t& last, uint8_t& tokens,
+                               uint32_t every, uint8_t max) {
+  uint32_t elapsed = now - last;
+  if (elapsed < every) return;
+  uint32_t gained = elapsed < 2u * every ? 1u : elapsed / every;
+  tokens = gained >= (uint32_t)(max - tokens) ? max : (uint8_t)(tokens + gained);
+  last += gained * every;
+}
+
+// With restart, a full bucket starts the clock again
 static inline bool takeToken(uint32_t now, uint32_t& last, uint8_t& tokens,
                               uint32_t every, uint8_t max, bool restart = false) {
   if (!every) return true;   // 0 = no cap
-  uint32_t elapsed = now - last;
-  if (elapsed >= every) {
-    uint32_t gained = elapsed < 2u * every ? 1u : elapsed / every;
-    tokens = gained >= (uint32_t)(max - tokens) ? max : (uint8_t)(tokens + gained);
-    last += gained * every;
-  }
+  refillToken(now, last, tokens, every, max);
   if (restart && tokens >= max) last = now;   // full, so no credit is banked
   if (tokens == 0) return false;
   tokens--;
