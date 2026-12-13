@@ -326,6 +326,5 @@ void corium::NTP_Client::loop(unsigned long now) {
   if (corium::Clock::synced) {
     const int32_t ms = drift.tick(millis());
     if (ms) corium::Clock::nudge(ms);
-    corium::Clock::refreshTzOffsetMin();
   }
 }

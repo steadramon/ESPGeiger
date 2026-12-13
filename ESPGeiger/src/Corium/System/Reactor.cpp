@@ -115,6 +115,8 @@ void corium::Reactor::house() {
     hour_s = 0;
     corium::Registry::agePeaks();
   }
+  // the zone's changeover, whatever runs the clock
+  if (hour_s % 60 == 0 && corium::Clock::synced) corium::Clock::refreshTzOffsetMin();
 #ifdef ESP32
   corium::DeviceInfo::chipTempSample();
   corium::Clock::stamp();
