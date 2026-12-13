@@ -850,7 +850,7 @@ static size_t frozen_text(const GroupShadow& gs, char* out, size_t cap) {
 }
 
 size_t corium::Prefs::frozen(char* out, size_t cap) {
-  return s_frozen ? frozen_text(*s_frozen, out, cap) : 0;
+  return s_frozen && s_frozen->partial ? frozen_text(*s_frozen, out, cap) : 0;
 }
 
 // A group of only P_LOCAL rows isn't touched by an export or import
