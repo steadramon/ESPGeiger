@@ -1,0 +1,303 @@
+name: OTA sign
+
+# Signs the firmware-update manifests onto the orphan `ota` branch (design v2, section 5).
+# By hand only: never on a tag or a push. The job waits in the `ota-sign` environment for approval,
+# and only there is the server key (secret FW_SERVER_KEY). No third-party actions: plain shell, git, curl,
+# python3, and one OpenSSL >= 3.5 (SLH-DSA) container built in the job (the runner's OpenSSL is older).
+#
+# The real gate is the environment's settings: deployment branches main only, required reviewer, admin
+# bypass off. The `if` on the job below is only a second check. The run name shows what is being approved.
+#
+# The `ota` branch is made once by hand (orphan, holding m/key and m/key.sig from the offline root, see
+# scripts/ota_sign.py). This job never writes m/key. After a new m/key, run action resign: it reads the
+# old certificate from the branch history and checks every manifest against it before signing again.
+run-name: ota ${{ inputs.action }} ${{ inputs.version }} ${{ inputs.channel }} ${{ inputs.envs }} days=${{ inputs.days }} ${{ inputs.paused && 'PAUSED' || '' }} ${{ inputs.this_channel_only && 'THIS-CHANNEL-ONLY' || '' }} ${{ inputs.leave && format('leave={0}', inputs.leave) || '' }} ${{ inputs.skip_live_check && 'SKIP-LIVE-CHECK' || '' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "publish: new version | days: change the phase window | pause, pull, recall, live: change the state | resign: after a new m/key"
+        type: choice
+        required: true
+        options: [publish, days, pause, pull, recall, live, resign]
+      version:
+        description: "X.Y.Z or X.Y.Z-rcN (an RC goes to preview). The release v<version> must exist. Not used by resign"
+        type: string
+        required: false
+      channel:
+        description: "stable or preview (stable publish also moves preview up to it)"
+        type: choice
+        options: [stable, preview]
+        default: stable
+      envs:
+        description: "env names, space separated, or all (all = the envs at that version, for a state action)"
+        type: string
+        default: all
+      days:
+        description: "phase window in days 0-60: publish, days, and live (live with days restarts the window)"
+        type: string
+        required: false
+      paused:
+        description: "publish writes state=pause, not live"
+        type: boolean
+        default: false
+      this_channel_only:
+        description: "pause, pull, recall, live: leave the same image on the other channel as it is"
+        type: boolean
+        default: false
+      leave:
+        description: "publish with envs all: envs on the tree that get no new bin this time, space separated"
+        type: string
+        required: false
+      skip_live_check:
+        description: "do not compare with what fw.espgeiger.com serves (only when it is down, and say why)"
+        type: boolean
+        default: false
+      old_cert_commit:
+        description: "resign: the ota commit whose m/key is the OLD certificate (7-40 hex). Empty = the one before the last change of m/key"
+        type: string
+        required: false
+
+permissions: {}
+
+# one signing run at a time. A queued run waits for its turn; GitHub keeps one waiting run per group, so a
+# third dispatch cancels the second while the first is still running
+concurrency:
+  group: ota-sign
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # The base image is pinned by digest (Debian 13 trixie, multi-arch index, 12-13). The openssl package in it
+  # (3.5, has SLH-DSA) is not pinned: it comes from trixie's signed apt on the day of the run, and the
+  # "Check OpenSSL" step checks the version and an SLH-DSA sign and verify round trip before the key is used.
+  # The local image is built with network (apt only); every run of it has none.
+  OPENSSL_BASE: "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
+  OPENSSL_IMAGE: "ota-openssl:local"
+  # what the boards fetch from, plain http. The signing job reads it to see nothing is rolled back
+  LIVE_HOST: "fw.espgeiger.com"
+
+jobs:
+  sign:
+    name: Sign
+    # a second check only, the environment's own branch rule is the gate
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: ota-sign
+    permissions:
+      contents: write   # the push to the ota branch
+    steps:
+      - name: Check the inputs
+        env:
+          ACTION: ${{ inputs.action }}
+          VERSION: ${{ inputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+          ENVS: ${{ inputs.envs }}
+          DAYS: ${{ inputs.days }}
+          PAUSED: ${{ inputs.paused }}
+          THIS_ONLY: ${{ inputs.this_channel_only }}
+          LEAVE: ${{ inputs.leave }}
+          SKIP_LIVE: ${{ inputs.skip_live_check }}
+          OLD_COMMIT: ${{ inputs.old_cert_commit }}
+        run: |
+          set -euo pipefail
+          ver='^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(-rc[0-9]{1,4})?$'
+          names='^[a-z0-9_ ,]*$'
+          if [[ $ACTION != resign ]]; then
+            [[ $VERSION =~ $ver ]] || { echo "bad version"; exit 1; }
+          fi
+          [[ $ENVS =~ $names ]] || { echo "bad envs"; exit 1; }
+          [[ $LEAVE =~ $names ]] || { echo "bad leave"; exit 1; }
+          [[ $DAYS =~ ^([0-9]{1,2})?$ ]] || { echo "bad days"; exit 1; }
+          [[ $OLD_COMMIT =~ ^([0-9a-f]{7,40})?$ ]] || { echo "bad old_cert_commit"; exit 1; }
+          [[ $OPENSSL_BASE =~ ^[a-zA-Z0-9./_-]+(:[a-zA-Z0-9._-]+)?@sha256:[0-9a-f]{64}$ ]] || { echo "OPENSSL_BASE is not pinned by digest"; exit 1; }
+          printf 'action=%s version=%s channel=%s envs=%s days=%s paused=%s this_channel_only=%s leave=%s skip_live_check=%s old_cert_commit=%s\n' \
+            "$ACTION" "$VERSION" "$CHANNEL" "$ENVS" "$DAYS" "$PAUSED" "$THIS_ONLY" "$LEAVE" "$SKIP_LIVE" "$OLD_COMMIT"
+
+      - name: Fetch the code
+        run: |
+          set -euo pipefail
+          # the dir the job works in, the container sees only this
+          OTA_WORK="$RUNNER_TEMP/ota"
+          echo "OTA_WORK=$OTA_WORK" >> "$GITHUB_ENV"
+          mkdir -p "$OTA_WORK"
+          git init -q "$OTA_WORK/code"
+          git -C "$OTA_WORK/code" fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git -C "$OTA_WORK/code" checkout -q --detach FETCH_HEAD
+
+      - name: Check OpenSSL
+        run: |
+          set -euo pipefail
+          mkdir -p "$OTA_WORK/tmp"
+          docker build -q -t "$OPENSSL_IMAGE" - >/dev/null <<EOF
+          FROM $OPENSSL_BASE
+          RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
+          EOF
+          cat > "$OTA_WORK/openssl" <<EOF
+          #!/bin/sh
+          exec docker run --rm -i --pull never --network none --cap-drop ALL --read-only --user "\$(id -u):\$(id -g)" -v "$OTA_WORK:$OTA_WORK" -w "$OTA_WORK" --entrypoint openssl "$OPENSSL_IMAGE" "\$@"
+          EOF
+          chmod 755 "$OTA_WORK/openssl"
+          echo "OTA_OPENSSL=$OTA_WORK/openssl" >> "$GITHUB_ENV"
+          OTA_OPENSSL="$OTA_WORK/openssl" python3 -I "$OTA_WORK/code/scripts/ota_sign.py" selftest --tmp "$OTA_WORK/tmp"
+
+      - name: Fetch the ota branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTION: ${{ inputs.action }}
+          OLD_COMMIT: ${{ inputs.old_cert_commit }}
+        run: |
+          set -euo pipefail
+          B64=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$B64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader "GIT_CONFIG_VALUE_0=AUTHORIZATION: basic $B64"
+          # resign needs the history: the certificate from before the last change of m/key
+          depth=(--depth 1)
+          [[ $ACTION != resign ]] || depth=()
+          git clone -q --branch ota --single-branch "${depth[@]}" "https://github.com/$GITHUB_REPOSITORY.git" "$OTA_WORK/ota" \
+            || { echo "no ota branch: make it by hand first (orphan, m/key and m/key.sig from the offline root)"; exit 1; }
+          if [[ $ACTION == resign ]]; then
+            if [ -n "$OLD_COMMIT" ]; then
+              c="$OLD_COMMIT"   # the commit whose m/key is the old certificate
+            else
+              c="$(git -C "$OTA_WORK/ota" log -1 --format=%H -- m/key m/key.sig)^"   # the one before the last change
+            fi
+            mkdir -p "$OTA_WORK/oldcert"
+            git -C "$OTA_WORK/ota" show "$c:m/key" > "$OTA_WORK/oldcert/key" \
+              || { echo "no old m/key at $c: give old_cert_commit"; exit 1; }
+            git -C "$OTA_WORK/ota" show "$c:m/key.sig" > "$OTA_WORK/oldcert/key.sig"
+          fi
+
+      - name: Fetch the release bins
+        if: inputs.action == 'publish'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          ENVS: ${{ inputs.envs }}
+        run: |
+          set -euo pipefail
+          cd "$OTA_WORK"
+          mkdir -p assets
+          api() {
+            curl -fsS --proto '=https' --proto-redir '=https' --tlsv1.2 -H "Authorization: Bearer $GH_TOKEN" \
+              -H 'Accept: application/vnd.github+json' "$1" -o "$2"
+          }
+          api "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION" release.json
+          id=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' release.json)
+          [[ $id =~ ^[0-9]+$ ]] || { echo "bad release id"; exit 1; }
+          # a release has about 70 assets and the API pages them: read every page
+          pages=()
+          for p in 1 2 3 4 5 6 7 8 9 10; do
+            api "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/$id/assets?per_page=100&page=$p" "page$p.json"
+            pages+=("page$p.json")
+            n=$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "page$p.json")
+            [ "$n" -ge 100 ] || break
+          done
+          python3 -I code/scripts/ota_sign.py assets --version "$VERSION" --envs "$ENVS" --release release.json --pages "${pages[@]}" > assets.lst
+          while IFS="$(printf '\t')" read -r name size; do
+            curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "assets/$name" "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/$name"
+            [ "$(wc -c < "assets/$name" | tr -d ' ')" = "$size" ] || { echo "$name: size is not $size"; exit 1; }
+            echo "$name $size $(sha256sum "assets/$name" | cut -d' ' -f1)"
+          done < assets.lst
+
+      - name: Fetch what the server serves
+        if: inputs.skip_live_check != true
+        timeout-minutes: 10
+        env:
+          VERSION: ${{ inputs.version }}
+          ENVS: ${{ inputs.envs }}
+        run: |
+          set -euo pipefail
+          cd "$OTA_WORK"
+          mkdir -p served
+          : > served/STATUS
+          args=(--tree ota --envs "$ENVS")
+          [ ! -d assets ] || args+=(--assets assets --version "$VERSION")
+          # one fetch. Any failure (timeout, cut body, too big) is 000, never a kept body.
+          # False = the server is not answering well, stop asking
+          fetch() {
+            local path=$1 code
+            mkdir -p "served/$(dirname "$path")"
+            code=$(curl -sS --max-time 20 --connect-timeout 10 --max-filesize 262144 --proto '=http' --proto-redir '=http' \
+              -o "served/$path" -w '%{http_code}' "http://$LIVE_HOST/$path") || code=000
+            [[ $code =~ ^[0-9]{3}$ ]] || code=000
+            [ "$code" = 200 ] || rm -f "served/$path"
+            echo "$path $code" >> served/STATUS
+            [ "$code" = 200 ] || [ "$code" = 404 ]
+          }
+          # the server's Date: the signer's seq is the runner's clock, it checks it against this
+          curl -sS --max-time 20 --connect-timeout 10 --max-filesize 4096 --proto '=http' --proto-redir '=http' \
+            -o /dev/null -D served/HEAD "http://$LIVE_HOST/m/key" || true
+          ok=1
+          # the signed index first: it names envs the tree may have lost
+          while read -r path; do
+            fetch "$path" || { ok=0; break; }
+          done < <(python3 -I code/scripts/ota_sign.py served-list --phase index "${args[@]}")
+          if [ "$ok" = 1 ]; then
+            python3 -I code/scripts/ota_sign.py served-list --served served "${args[@]}" > served.lst
+            while read -r path; do
+              fetch "$path" || break   # a down server is not asked 250 times
+            done < served.lst
+          fi
+          echo "answers: $(cut -d' ' -f2 served/STATUS | sort | uniq -c | tr -s ' ' | tr '\n' ';')"
+
+      - name: Write the key
+        env:
+          FW_SERVER_KEY: ${{ secrets.FW_SERVER_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "$FW_SERVER_KEY" ] || { echo "no FW_SERVER_KEY in this environment"; exit 1; }
+          umask 077
+          printf '%s\n' "$FW_SERVER_KEY" > "$OTA_WORK/key.pem"
+
+      - name: Sign
+        env:
+          ACTION: ${{ inputs.action }}
+          VERSION: ${{ inputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+          ENVS: ${{ inputs.envs }}
+          DAYS: ${{ inputs.days }}
+          PAUSED: ${{ inputs.paused }}
+          THIS_ONLY: ${{ inputs.this_channel_only }}
+          LEAVE: ${{ inputs.leave }}
+          SKIP_LIVE: ${{ inputs.skip_live_check }}
+        run: |
+          set -euo pipefail
+          cd "$OTA_WORK"
+          set -- "$ACTION" --tree ota --key key.pem --root-header code/ESPGeiger/src/Corium/Net/FwUpdate.h \
+            --tmp tmp --channel "$CHANNEL" --envs "$ENVS" --msg-file msg.txt
+          [ -z "$VERSION" ] || set -- "$@" --version "$VERSION"
+          [ -z "$DAYS" ] || set -- "$@" --days "$DAYS"
+          [ "$PAUSED" != true ] || set -- "$@" --paused
+          [ "$THIS_ONLY" != true ] || set -- "$@" --this-channel-only
+          [ -z "$LEAVE" ] || set -- "$@" --leave "$LEAVE"
+          [ "$ACTION" != publish ] || set -- "$@" --assets assets
+          [ "$ACTION" != resign ] || set -- "$@" --old-cert oldcert
+          if [ "$SKIP_LIVE" = true ]; then set -- "$@" --skip-live-check; else set -- "$@" --served served; fi
+          python3 -I code/scripts/ota_sign.py "$@" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit and push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          B64=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$B64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader "GIT_CONFIG_VALUE_0=AUTHORIZATION: basic $B64"
+          cd "$OTA_WORK/ota"
+          git add -- m
+          git diff --cached --quiet && { echo "nothing to commit"; exit 1; }
+          git -c "user.name=github-actions[bot]" -c "user.email=41898282+github-actions[bot]@users.noreply.github.com" commit -q -F ../msg.txt
+          git push -q origin HEAD:refs/heads/ota
+          git log -1 --stat --format='%h %s'
+
+      - name: Remove the key
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -f "$OTA_WORK/key.pem"
