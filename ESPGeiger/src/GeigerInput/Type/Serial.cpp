@@ -48,9 +48,15 @@ void GeigerSerial::begin() {
   if (name && corium::Prefs::getString("counter", EG_K_GEIGER_MODEL)[0] == '\0') {
     Tube::set_model(name);
   }
+#ifdef CORIUM_LINUX
+  // the tty and its real baud are said when it opens
+  corium::Log::console(PSTR("GeigerSerial: %s (type %d) hasCPS=%d"),
+                       name ? name : PSTR("?"), _serial_type, SerialFormat::has_cps(_serial_type) ? 1 : 0);
+#else
   corium::Log::console(PSTR("GeigerSerial: %s (type %d) BAUD: %lu RXPIN: %d hasCPS=%d"),
                        name ? name : PSTR("?"), _serial_type, baud, _rx_pin,
                        SerialFormat::has_cps(_serial_type) ? 1 : 0);
+#endif
 #ifdef CORIUM_LINUX
   if (_gmc_on) {   // it opens the port itself, again after a bad read
     _gmc.begin(baud, _rx_pin, _tx_pin, corium::fastMillis());

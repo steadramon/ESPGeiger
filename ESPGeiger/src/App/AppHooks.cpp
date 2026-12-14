@@ -55,9 +55,6 @@ static const corium::MenuEntry APP_MENU[] PROGMEM = {
 #if M_HAS_COUNTER
   {"/status",  "Status"},
   {"/hist",    "History"},
-#ifdef CORIUM_LINUX_STATION
-  {"/param?t=1", "Input"},   // nothing runs until it is chosen
-#endif
 #endif
   {"", ""}
 };

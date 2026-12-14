@@ -49,6 +49,8 @@ const char* lx_opt_tty();   // --geiger-tty, nullptr = not given
 uint32_t lx_opt_baud();     // --geiger-baud, 0 = not given
 // tty copied (nullptr = none), baud 0 = the type's own
 void lx_gser_set(const char* tty, uint32_t baud);
+// no port named: find() asked before every open
+void lx_gser_find(bool (*find)(char* path, size_t cap), const char* where);
 bool lx_gser_held();   // last open refused, another program has it
 #endif
 

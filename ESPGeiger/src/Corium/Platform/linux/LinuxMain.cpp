@@ -210,6 +210,7 @@ void lx_gser_set(const char* tty, uint32_t baud) {
   g_ser.path(tty);
   g_baud = baud;
 }
+void lx_gser_find(bool (*find)(char* path, size_t cap), const char* where) { g_ser.find(find, where); }
 bool lx_gser_held() { return g_ser.held(); }
 #endif
 

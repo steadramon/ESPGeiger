@@ -458,32 +458,36 @@ bool lx_app_opt(const char* o, const char* v) {
 
 // udev's one counter port, when no row or option names one
 static char s_udev[64];
-static const char* s_udev_note = "";   // what /info says when Serial has no port
+static bool s_udev_serial = false;   // Serial takes its port from LX_PORT_DIR
 static const char* s_trial = nullptr;
 
-static const char* udev_port(uint8_t input) {
-  s_udev_note = "";
-  const size_t n = lx_ports(LX_PORT_DIR, s_udev, sizeof(s_udev));
-  if (input == GEIGER_IN_SERIAL) {
-    if (n == 1 && s_udev[0]) return s_udev;
-    s_udev_note = n > 1 ? "several counter ports found, set the Serial port" : "no counter port found, set the Serial port";
-    return nullptr;
-  }
-  // nothing chosen, never tried: the trial asks the one port once
-  if (!input && n == 1 && s_udev[0] && !corium::Prefs::getBool("counter", K_PROBED)) s_trial = s_udev;
-  return nullptr;
+// before every open, so a late plug-in is found
+static bool udev_find(char* path, size_t cap) {
+  return lx_ports(LX_PORT_DIR, path, cap) == 1 && path[0];
+}
+
+// nothing chosen, never tried: the trial asks the one port once
+static void trial_port() {
+  if (lx_ports(LX_PORT_DIR, s_udev, sizeof(s_udev)) == 1 && s_udev[0] && !corium::Prefs::getBool("counter", K_PROBED)) s_trial = s_udev;
 }
 
 const char* lx_trial_port() { return s_trial; }
+
+// why Serial has no port, as it is now
+const char* lx_port_note() {
+  if (!s_udev_serial) return "";
+  char p[8];
+  const size_t n = lx_ports(LX_PORT_DIR, p, sizeof(p));   // only the count
+  return n > 1 ? "several counter ports found, set the Serial port" : n ? "" : "no counter port found yet, plug it in or set the Serial port";
+}
 
 // the Input row of /info
 void lx_input_text(char* buf, size_t cap) {
   static const char* const NAMES[] = {"not chosen, Config &gt; Input", "Serial", "UDP receiver", "GPIO line"};
   const uint8_t in = gcounter.chosen();
-  const char* note = in == GEIGER_IN_SERIAL ? s_udev_note : "";
+  const char* note = in == GEIGER_IN_SERIAL ? lx_port_note() : "";
   snprintf(buf, cap, "%s%s%s", NAMES[in < sizeof(NAMES) / sizeof(NAMES[0]) ? in : 0], note[0] ? ", " : "", note);
 }
-const char* lx_port_note() { return s_udev_note; }
 
 // mark before the open, a crash must not retry
 bool lx_trial_mark() {
@@ -547,11 +551,18 @@ static void fill_baud(Kept& k) {
 }
 
 // the row's port, else the option's, else the one udev tagged
-static const char* fill_port(const char* tty, uint8_t input) {
+static void fill_port(const char* tty, uint8_t input) {
   const char* row_tty = corium::Prefs::getString("counter", K_TTY);
   if (row_tty[0] && tty && strcmp(row_tty, tty)) corium::Log::console(PSTR("Counter: --geiger-tty %s is not used, the Serial port row is %s"), tty, row_tty);
   const char* port = row_tty[0] ? row_tty : tty;
-  return port ? port : udev_port(input);
+  lx_gser_set(port, corium::Prefs::getUInt("counter", K_BAUD));
+  if (port) return;
+  if (input == GEIGER_IN_SERIAL) {
+    s_udev_serial = true;
+    lx_gser_find(udev_find, LX_PORT_DIR);
+  } else if (!input) {
+    trial_port();
+  }
 }
 
 // the options into the rows, then the port
@@ -569,7 +580,7 @@ static void fill_rows() {
   if (k.put && (!k.ok || !corium::Prefs::commit(false))) {
     corium::Log::console(PSTR("Counter: the options were not kept (%s)"), corium::Prefs::refused() ? corium::Prefs::refused() : PSTR("write failed"));
   }
-  lx_gser_set(fill_port(tty, input), corium::Prefs::getUInt("counter", K_BAUD));
+  fill_port(tty, input);
 }
 
 // the Input row at boot, after the options

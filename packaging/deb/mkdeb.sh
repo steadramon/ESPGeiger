@@ -21,10 +21,11 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 pkg=$tmp/pkg
 
-install -d "$pkg/DEBIAN" "$pkg/usr/bin" "$pkg/usr/lib/systemd/system" "$pkg/usr/lib/udev/rules.d" "$pkg/usr/share/doc/espgeiger"
+install -d "$pkg/DEBIAN" "$pkg/usr/bin" "$pkg/usr/lib/systemd/system" "$pkg/usr/lib/udev/rules.d" "$pkg/usr/lib/modules-load.d" "$pkg/usr/share/doc/espgeiger"
 install -s -m 0755 "$bin" "$pkg/usr/bin/espgeiger"
 install -m 0644 "$here/espgeiger.service" "$pkg/usr/lib/systemd/system/espgeiger.service"
 install -m 0644 "$here/60-espgeiger.rules" "$pkg/usr/lib/udev/rules.d/60-espgeiger.rules"
+install -m 0644 "$here/modules-load.conf" "$pkg/usr/lib/modules-load.d/espgeiger.conf"
 install -m 0644 "$here/copyright" "$pkg/usr/share/doc/espgeiger/copyright"
 install -m 0755 "$here/config" "$here/postinst" "$here/prerm" "$here/postrm" "$pkg/DEBIAN/"
 install -m 0644 "$here/templates" "$pkg/DEBIAN/"

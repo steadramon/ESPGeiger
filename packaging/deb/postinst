@@ -33,6 +33,11 @@ if [ "$1" = configure ] || [ "$1" = reconfigure ]; then
         fi
     fi
 
+    # also at boot (modules-load.d); the unit's device list needs them
+    if command -v modprobe >/dev/null; then
+        modprobe -q -a usbserial cdc_acm || true
+    fi
+
     # the counter's link has to be there before the first start
     if [ -d /run/udev ] && command -v udevadm >/dev/null; then
         udevadm control --reload || true

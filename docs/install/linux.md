@@ -30,6 +30,7 @@ The package:
 * adds a system user `espgeiger`, in the groups `dialout` and `gpio`, which the service runs as
 * keeps the settings, the station key and the station's id in `/var/lib/espgeiger`
 * adds a udev rule that links a CH340 adapter (a GQ GMC's) in `/dev/espgeiger/`, see [Serial port](#serial-port)
+* loads the USB serial drivers (`usbserial`, `cdc_acm`) at boot, so a counter plugged in after the service started can be opened
 
 The service starts at once and again at every boot. Open `http://<host>:8080` in a browser on the same network, or `http://127.0.0.1:8080` on the host itself, and set a web password. The web pages are served to this host and its LAN until a password is set, see [Run](#run). The service can open USB serial ports (`ttyUSB`, `ttyACM`), a Pi's own header UART (`/dev/serial0`) and gpiochips, and nothing else in `/dev`. For the header UART, turn the serial console off and the serial port on in `raspi-config`.
 
@@ -65,13 +66,27 @@ The program is left in `.pio/build/linux/`.
 * `--data-dir` is where the settings, the station key and the station's id are kept. The default is `/var/lib/espgeiger`, and only root can normally write there. The package's service uses it as the `espgeiger` user.
 * The web pages answer on every address, port `8080`, until `--bind` and `--port` say otherwise. While there is no web password only this host and its LAN are served (10.x, 172.16-31.x, 192.168.x, 169.254.x and 127.x); anyone else is refused. Set a web password to serve other addresses, and before putting a reverse proxy on this host in front: its visitors arrive as 127.0.0.1. A proxy that passes on its own host name gets 403 from the [origin check](/configuration/configuration#system-settings): turn it off with `set sys.origin 0` in the web console.
 * `--quiet` stops the status line the program prints every minute.
-* A restart from the web page ends the program with exit code 3, a web port that is already taken with exit code 4, and a data dir it can't use (another copy has it, or other users can write to it) with exit code 5. The package's service brings it back after 3 and leaves it stopped after 4 and 5. If you start it from systemd yourself, use the same: `Restart=on-failure` and `RestartPreventExitStatus=4 5`.
+* A restart from the web page ends the program with exit code 3, a web port it can't listen on (already taken, or under 1024, see [Port 80](#port-80)) with exit code 4, and a data dir it can't use (another copy has it, or other users can write to it) with exit code 5. The package's service brings it back after 3 and leaves it stopped after 4 and 5. If you start it from systemd yourself, use the same: `Restart=on-failure` and `RestartPreventExitStatus=4 5`.
 * There is no WiFi setup, no setup portal and no NTP: the network and the clock are the host's. The Time page sets the timezone. Updates are a new build; there is no Update page.
 * There is no LED, no Serial out and no Arduino OTA.
 
+### Port 80
+
+The service runs as the `espgeiger` user, which can't listen on a port under 1024: `--port 80` alone stops it with exit code 4, and the log says `Permission denied`. Give it that one right with `sudo systemctl edit espgeiger`:
+
+```
+[Service]
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+ExecStart=
+ExecStart=/usr/bin/espgeiger --data-dir /var/lib/espgeiger --port 80 --quiet $ESPGEIGER_ARGS
+```
+
+The pages are then at `http://<host>/`. The rest of the service's limits stay as they are.
+
 ## Choose the input
 
-A new data dir has no input chosen. Nothing is counted and nothing is sent to the ESPGeiger Stations map until one is. Open **Input** in the menu (Config, Input tab) and pick one, then restart. The Info page shows what runs.
+A new data dir has no input chosen. Nothing is counted and nothing is sent to the ESPGeiger Stations map until one is. Open **Config**, the **Input** tab, and pick one, then restart. The Info page shows what runs.
 
 | Input | What it counts |
 |---|---|
@@ -106,13 +121,13 @@ This takes the place of the answer the install saved, and stays when the package
 
 The program opens a real port for itself alone while it has it. Another program that opens it the same way gets "busy"; one that does not is not noticed.
 
-Left blank, the Serial port row uses the port udev has linked in `/dev/espgeiger/`, if there is exactly one. A rule that links a CH340 adapter (USB id `1a86:7523`, the one GQ GMC units use):
+Left blank, the Serial port row uses the port udev has linked in `/dev/espgeiger/`, if there is exactly one. It looks again every second while there is none, so the counter can be plugged in after the start, and a counter pulled out and plugged back in is opened again. A rule that links a CH340 adapter (USB id `1a86:7523`, the one GQ GMC units use):
 
 ```
 SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", SYMLINK+="espgeiger/%k"
 ```
 
-The package has this rule. Without it, put it in `/etc/udev/rules.d/`, plug the counter in again and the link is there. With no link, or more than one, the Info page says so and you set the port by hand.
+The package has this rule. Without it, put it in `/etc/udev/rules.d/`, plug the counter in again and the link is there. The Info page says when there is no link yet. With more than one, nothing is opened until you set the port by hand.
 
 With nothing chosen, one port in `/dev/espgeiger/` and a data dir that has never tried, the program asks that port once for its version (`<GETVER>>`, at 115200 and then 57600) and sends nothing else. A GQ GMC answers, so Serial, the GMC type and the port are saved and the program restarts. Anything else, or silence, changes nothing and it does not try again. Plug the counter in before the first start. If the host has other CH340 boards, such as an Arduino, choose the input by hand first: any choice skips the question. On Ubuntu, `brltty` can take CH340 adapters; remove it if the port never appears.
 

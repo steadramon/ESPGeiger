@@ -258,6 +258,18 @@ void LinuxSerial::lost(const char* why) {
 
 void LinuxSerial::tryOpen() {
   uint64_t now = now_ms();
+  if (_find) {
+    _path = _find(_tty, sizeof(_tty)) ? _tty : nullptr;
+    if (!_path) {
+      _held = false;
+      if (!_outage) {
+        _outage = true;
+        say("geiger tty %s: no port yet, looking every second", _name);
+      }
+      _nextMs = now + BACKOFF_MIN_MS;   // backoff is for opens only
+      return;
+    }
+  }
   if (_trace) say("geiger tty trace: open %s at %llu", _path, (unsigned long long)now);
   int fd = open(_path, O_RDWR | O_NOCTTY | O_NONBLOCK);
   _held = fd < 0 && errno == EBUSY;
@@ -291,6 +303,7 @@ void LinuxSerial::tryOpen() {
 
 void LinuxSerial::path(const char* p) {
   _path = nullptr;
+  _find = nullptr;
   if (!p) return;
   size_t n = strlen(p);
   if (n >= sizeof(_tty)) {
@@ -301,12 +314,19 @@ void LinuxSerial::path(const char* p) {
   _path = _tty;
 }
 
+void LinuxSerial::find(Find f, const char* where) {
+  path(nullptr);
+  _find = f;
+  snprintf(_name, sizeof(_name), "%s", where);
+}
+
 void LinuxSerial::reset() {
   fdClose();
   if (_fd >= 0) close(_fd);
   if (_slave >= 0) close(_slave);
   _fd = _slave = -1;
   _path = nullptr;
+  _find = nullptr;
   _fixed = _begun = _outage = _pendingBack = _held = false;
   _on = true;
   _backoff = BACKOFF_MIN_MS;
@@ -389,7 +409,7 @@ void LinuxSerial::service() {
   if (!_begun) return;
   uint64_t now = now_ms();
   if (_fd < 0) {
-    if (!_path || now < _nextMs) return;
+    if (!configured() || now < _nextMs) return;
     tryOpen();
     if (_fd < 0) return;
   }

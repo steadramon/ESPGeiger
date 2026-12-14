@@ -28,16 +28,18 @@ class LinuxSerial {
     using Log = void (*)(void* user, const char* msg);                    // one line, no newline
     using Room = size_t (*)(void* user);                                  // bytes the receiver takes now
     using Push = void (*)(void* user, const uint8_t* b, size_t n);
+    using Find = bool (*)(char* path, size_t cap);                        // the port to open now; false = none yet
 
     void hooks(void* user, Log log, Room room, Push push) { _user = user; _log = log; _room = room; _push = push; }
     void trace(bool on) { _trace = on; }
 
     void reset();                                  // closes what is open, forgets everything
     void path(const char* p);                      // copied; reopened when it goes
+    void find(Find f, const char* where);          // f asked before every open, where = name till then
     int fd() const { return _fd; }                 // -1 while the line is not open
     void adopt(int fd, int slave, const char* name);   // caller's pty, never reopened; slave kept open
     bool held() const { return _held; }            // EBUSY, another program has the port
-    bool configured() const { return _path || _fixed; }
+    bool configured() const { return _path || _fixed || _find; }
     const char* name() const { return _path ? _path : _fixed ? _name : ""; }
 
     // baud, cfg as SoftwareSerial numbers them; false = unsupported, nothing opened
@@ -65,6 +67,7 @@ class LinuxSerial {
     Room _room = nullptr;
     Push _push = nullptr;
     const char* _path = nullptr;         // _tty, or none
+    Find _find = nullptr;
     char _tty[256];
     bool _fixed = false;                 // adopted line
     int _fd = -1;                        // what is read: the tty, or the pty's master

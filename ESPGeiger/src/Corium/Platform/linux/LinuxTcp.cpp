@@ -756,7 +756,8 @@ struct LinuxTcpImpl {
     int one = 1;
     setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));   // a restart is not held up by TIME_WAIT
     if (bind_fd(fd, sa) < 0 || ::listen(fd, cfg().backlog) < 0) {
-      say("tcp listen on %s:%u failed: %s", ip, real, strerror(errno));
+      const int e = errno;
+      say("tcp listen on %s:%u failed: %s%s", ip, real, strerror(e), e == EACCES && real < 1024 ? " (a port under 1024 needs CAP_NET_BIND_SERVICE)" : "");
       ::close(fd);
       return false;
     }
