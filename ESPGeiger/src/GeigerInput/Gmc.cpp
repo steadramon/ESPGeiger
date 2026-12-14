@@ -36,6 +36,7 @@ void GmcLink::begin(uint32_t baud, int rx, int tx, uint32_t now) {
   _fails = 0;
   _stray = 0;
   _said = false;
+  _out = false;
   _at = now;
 }
 
@@ -63,7 +64,8 @@ void GmcLink::ask(GeigerPort<64>& port, const char* cmd, uint32_t now) {
 }
 
 void GmcLink::fault(GeigerPort<64>& port, const char* why, uint32_t now) {
-  corium::Log::console(PSTR("GeigerGmc: bad read (%s), again in %d s"), why, GMC_RETRY_MS / 1000);
+  if (!_out) corium::Log::console(PSTR("GeigerGmc: bad read (%s), again in %d s"), why, GMC_RETRY_MS / 1000);
+  _out = true;
   if (_fails < 255) _fails++;
   if (_state == S_CPS) {
     if (++_bad >= GMC_CPS_TRIES) {
@@ -137,6 +139,10 @@ void GmcLink::count(GeigerPort<64>& port, uint32_t now) {
   _per_sec = sec;
   _new = true;
   _good.mark(now);
+  if (_out) {
+    _out = false;
+    corium::Log::console(PSTR("GeigerGmc: reading again"));
+  }
   if (sec) _bad = 0;
   _state = S_IDLE;
   _at = _t0 + (sec ? GMC_CPS_MS : GMC_POLL_MS);

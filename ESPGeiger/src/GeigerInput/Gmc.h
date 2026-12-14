@@ -97,6 +97,7 @@ class GmcLink {
     uint8_t  _bad = 0;            // bad GETCPS tries in a row
     uint8_t  _stray = 0;          // polls this connect that found bytes nobody asked for
     bool     _said = false;       // streaming said
+    bool     _out = false;        // bad read said, until a good count
     uint8_t  _cand = 0;           // last count reply length, for width_take
     bool     _lock = false;       // two same lengths in a row: width stays
     int      _rx = -1, _tx = -1;
