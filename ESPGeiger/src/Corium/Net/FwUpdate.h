@@ -62,7 +62,7 @@
 #define FWU_STALL_MS 100   // a loop over this is a stall, one verify unit is up to 44 ms on the 8266
 #endif
 #ifndef FWU_FIRST_SAFE_MIN
-#define FWU_FIRST_SAFE_MIN 3   // in safe mode, a recall can't wait for half an hour
+#define FWU_FIRST_SAFE_MIN 3   // safe mode or after a crash, recall can't wait half an hour
 #endif
 #ifndef FWU_PASS_B
 #define FWU_PASS_B 1024   // image bytes per loop pass
@@ -98,6 +98,9 @@
 // higher key serial restarts seq, a stolen key can't park it at the top. Per key slot
 #ifndef FWU_SEQ_RESET_ON_KID
 #define FWU_SEQ_RESET_ON_KID 1
+#endif
+#ifndef FWU_SEQ_AHEAD_D
+#define FWU_SEQ_AHEAD_D 2   // days seq may be ahead of the clock
 #endif
 // rc build follows preview, alpha build alpha. 0 = pref only
 #ifndef FWU_CHAN_RC_PREVIEW
@@ -163,7 +166,8 @@ enum Err : uint8_t {
   E_STATE,
   E_PREV,    // prev, prevsize, prevsha come together, prev is older than ver
   E_SEQ,     // seq below the kept one
-  E_OLD      // seq below this build's day
+  E_OLD,     // seq below this build's day
+  E_AHEAD    // seq past the clock
 };
 
 enum State : uint8_t { LIVE, PAUSE, PULL, RECALL };
@@ -242,7 +246,7 @@ CORIUM_NODISCARD bool parseVer(const char* s, Ver* v);
 int cmpVer(const Ver& a, const Ver& b);   // 0.15.1-a2 < 0.15.1-rc1 < 0.15.1
 Cmp cmpOwn(const char* ver, const char* own);
 
-CORIUM_NODISCARD Err accept(const Manifest& m, const Kept& k, uint32_t builtEpoch);   // seq against its slot's kept one and the build
+CORIUM_NODISCARD Err accept(const Manifest& m, const Kept& k, uint32_t builtEpoch, uint32_t now);   // seq vs kept, build and clock (0 = none)
 bool keepSeq(Kept& k, const Manifest& m);   // true = changed. A seq past the failed one's forgets it
 
 // key a channel's manifests need, alpha has its own slot

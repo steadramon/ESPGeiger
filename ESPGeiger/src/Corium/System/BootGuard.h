@@ -44,6 +44,7 @@ void requestPortal();   // Portal on the next boot if the saved wifi fails
 
 bool     safeMode();
 bool     entered();       // true on the first safe boot
+bool     crashed();       // this boot follows a crash, lived or not
 uint32_t retryAfterMs();
 uint8_t  crashStreak();
 bool     portalAsked();

@@ -245,7 +245,7 @@ void FwUpdater::preWifi() {
 void FwUpdater::begin() {
   if (_began) return;
   _began = true;
-  _first = fastMillis() + spread(PSTR("fw"), (BootGuard::safeMode() ? FWU_FIRST_SAFE_MIN : FWU_FIRST_MIN) * 60) * 1000UL;
+  _first = fastMillis() + spread(PSTR("fw"), (BootGuard::safeMode() || BootGuard::crashed() ? FWU_FIRST_SAFE_MIN : FWU_FIRST_MIN) * 60) * 1000UL;
   Registry::every(this, FWU_CHECK_H * 3600000UL);
   Registry::dueAt(this, _first);
 }
@@ -485,7 +485,7 @@ void FwUpdater::got_cert_sig() {
 void FwUpdater::got_man_sig() {
   Job& j = *_job;
   Err e = parseManifest(j.text, j.n, j.env, j.chan, keyKid(j.kept, j.chan), &j.man);
-  if (e == E_OK) e = accept(j.man, j.kept, (uint32_t)Clock::BUILT_EPOCH);
+  if (e == E_OK) e = accept(j.man, j.kept, (uint32_t)Clock::BUILT_EPOCH, Clock::synced ? Clock::epoch() : 0);
   if (e == E_OLD) {
     Log::console(PSTR("fw: manifest is older than this build"));
     done(OLDER);

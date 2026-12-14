@@ -199,7 +199,7 @@ Err prev_group(const Slot* sl, Manifest* m) {
 // in the order of Err
 static const char WHY[] PROGMEM =
     "ok\0size\0nul\0line\0duplicate key\0missing key\0number\0hex\0format\0env\0channel\0key serial\0key scope\0version\0"
-    "state\0prev\0seq replay\0older than the build\0";
+    "state\0prev\0seq replay\0older than the build\0ahead of the clock\0";
 
 PGM_P corium::fwu::why(Err e) {
   return nth(WHY, e);
@@ -396,9 +396,10 @@ corium::fwu::Chan corium::fwu::chanFor(const char* pref, const char* ownVer) {
   return CH_STABLE;
 }
 
-corium::fwu::Err corium::fwu::accept(const Manifest& m, const Kept& k, uint32_t builtEpoch) {
+corium::fwu::Err corium::fwu::accept(const Manifest& m, const Kept& k, uint32_t builtEpoch, uint32_t now) {
   if (m.seq < (m.chan == CH_ALPHA ? k.aseq : k.seq)) return E_SEQ;
   if (m.seq < builtEpoch) return E_OLD;
+  if (now && m.seq > (uint64_t)now + FWU_SEQ_AHEAD_D * 86400u) return E_AHEAD;
   return E_OK;
 }
 
