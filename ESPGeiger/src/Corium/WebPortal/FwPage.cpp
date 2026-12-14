@@ -203,7 +203,7 @@ static void auto_line(EGHttpResponse& res, const FwUpdater& f) {
   if (BootGuard::safeMode()) return;
   res.sendChunk(F("<p class=muted>Automatic install is "));
   if (!Prefs::getBool("fw", "auto")) {
-    res.sendChunk(F("off.</p>"));
+    res.sendChunk(F("off, so the board checks only when this page opens.</p>"));
     return;
   }
   uint8_t s = f.winStart();
@@ -217,12 +217,14 @@ static void auto_line(EGHttpResponse& res, const FwUpdater& f) {
                    (unsigned)s, (unsigned)e, (unsigned)(at / 60), (unsigned)(at % 60));
 }
 
+void corium::fwPageOpened() { fwupdater.pageOpened(); }
+
 void corium::sendFwPage(EGHttpResponse& res) {
   const FwUpdater& f = fwupdater;
   WebPortal::sendf(res, PSTR("<div class=card><h2>Firmware</h2><p><b>" RELEASE_VERSION "</b> <span class=muted>%s channel</span></p>"),
                    fwu::chanName(f.chan()));
   if (!install_line(res, f) && !trial_line(res)) {
-    if (f.checking()) {
+    if (f.checking() || f.wanted()) {
       res.sendChunk(F("<p>Checking now.</p>"));
       res.sendChunk(FPSTR(RELOAD_JS));
     } else {

@@ -28,6 +28,7 @@ class EGHttpResponse;
 
 namespace corium {
 void sendFwPage(EGHttpResponse& res);
+void fwPageOpened();   // the Update page opened, a check may be due
 }
 
 #endif

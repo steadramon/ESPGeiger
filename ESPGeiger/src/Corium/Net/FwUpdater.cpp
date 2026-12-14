@@ -26,6 +26,7 @@
 #include "App/Version.h"
 #include "Corium/Logger/Logger.h"
 #include "Corium/Module/Registry.h"
+#include "Corium/Net/WifiStable.h"
 #include "Corium/Prefs/Prefs.h"
 #include "Corium/System/Clock.h"
 #include "Corium/System/BootGuard.h"
@@ -53,7 +54,7 @@ CORIUM_PSTR(K_START, "start");
 CORIUM_PSTR(K_END, "end");
 CORIUM_PSTR(K_TRIAL, "trial");
 CORIUM_PSTR(FW_L_AUTO, "Install updates automatically");
-CORIUM_PSTR(FW_H_AUTO, "Only between the hours set below.");
+CORIUM_PSTR(FW_H_AUTO, "Only between the hours set below. Off: it checks only when the Update page opens.");
 CORIUM_PSTR(FW_L_START, "Install window opens (hour)");
 CORIUM_PSTR(FW_L_END, "Install window closes (hour)");
 CORIUM_PSTR(FW_P_CHAN, "[a-z]+");
@@ -256,10 +257,18 @@ void FwUpdater::checkNow() {
   Registry::post(this);
 }
 
+// auto install or safe mode (recall): checks itself, else the page asks
+static bool timed() { return Prefs::getBool("fw", K_AUTO) || BootGuard::safeMode(); }
+
+void FwUpdater::pageOpened() {
+  if (timed() || !Wifi::stableFor(WIFI_SETTLE_MS)) return;
+  if (!_ran || (uint32_t)(fastMillis() - _lastMs) >= FWU_CHECK_H * 3600000UL) checkNow();
+}
+
 #if FWU_PROMPT
 // Only asks for a check, the manifest decides
 void FwUpdater::prompt() {
-  if (fwupdater._job || fwupdater._dl) return;   // a fetch runs, the next prompt will do
+  if (fwupdater._job || fwupdater._dl || !timed()) return;   // a fetch runs, the next prompt will do
   uint32_t up = (uint32_t)Uptime::seconds();
   if (fwupdater._askS && up - fwupdater._askS < FWP_MIN_GAP_S) return;
   fwupdater._askS = up;
@@ -289,6 +298,8 @@ void FwUpdater::loop(unsigned long now) {
   if (otaInProgress) return;   // somebody else's update
   if (_want) {
     start(now);
+  } else if (!timed()) {
+    autoStep();   // a recall the page found
   } else if (!_ran) {
     if (reached(now, _first)) start(now);
     else Registry::dueAt(this, _first);   // a post came before the board's minute

@@ -49,6 +49,8 @@ class FwUpdater : public Module {
     void registerRoutes(EGHttpServer& http) override;
 
     void checkNow();   // not while one runs
+    void pageOpened();   // no auto install: the page checks, 12 h after the last
+    bool wanted() const { return _want; }   // Check now, not started yet
 #if FWU_PROMPT
     static void prompt();   // StationsAPI says check: 0 to FWP_JITTER_S later, not twice in FWP_MIN_GAP_S
 #endif

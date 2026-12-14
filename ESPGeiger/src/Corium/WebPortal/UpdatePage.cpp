@@ -113,6 +113,7 @@ static const char UPDATE_SAFE_ANY[] PROGMEM = "<p><label><input type=checkbox id
 void corium::WebPortal::hUpdateForm(EGHttpRequest& req, EGHttpResponse& res, void*) {
   corium::WebPortal::beginPage(res, FPSTR(W_UPDATE));
 #if CORIUM_FW_UPDATE
+  corium::fwPageOpened();
   corium::sendFwPage(res);
 #endif
   res.sendChunk(FPSTR(UPDATE_FORM_BODY));
