@@ -126,3 +126,30 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "${GITHUB_REF#refs/tags/}" debs/*.deb --clobber --repo "$GITHUB_REPOSITORY"
+
+  # sums of what the build made, once both uploads are on the release
+  sums:
+    needs: [upload, upload-debs]
+    runs-on: ubuntu-24.04
+    name: Upload SHA256SUMS
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: assets
+          path: files
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: deb-*
+          merge-multiple: true
+          path: files
+      - name: Write SHA256SUMS
+        run: |
+          cd files
+          sha256sum -- * > ../SHA256SUMS
+          cat ../SHA256SUMS
+      - name: Upload SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${GITHUB_REF#refs/tags/}" SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
