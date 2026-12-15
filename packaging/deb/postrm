@@ -13,7 +13,7 @@ if [ "$1" = purge ]; then
     deb-systemd-helper purge espgeiger.service >/dev/null || true
     deb-systemd-helper unmask espgeiger.service >/dev/null || true
     rm -rf /var/lib/espgeiger
-    rm -f /etc/systemd/system/espgeiger.service.d/input.conf
+    rm -f /etc/systemd/system/espgeiger.service.d/input.conf /etc/systemd/system/espgeiger.service.d/port.conf
     rmdir /etc/systemd/system/espgeiger.service.d 2>/dev/null || true
     if [ -e /usr/share/debconf/confmodule ]; then
         . /usr/share/debconf/confmodule

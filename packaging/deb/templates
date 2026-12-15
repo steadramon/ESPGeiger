@@ -7,3 +7,34 @@ Description: Input of this station:
  Nothing is counted, and nothing is sent to the ESPGeiger Stations map,
  until an input is chosen. Not now leaves it to the web page
  (Config > Input).
+
+Template: espgeiger/serialtype
+Type: select
+Choices: GMC, GC10, GC10Next, MightyOhm, ESPGeiger, Template
+Choices-C: gmc, gc10, gc10nx, mightyohm, espgeiger, template
+Default: gmc
+Description: Serial type of the counter:
+ What the counter on the serial port sends. Template takes its line from
+ the web page (Config > Input).
+
+Template: espgeiger/serialport
+Type: select
+Choices: ${ports}, Not now
+Default: Not now
+Description: Serial port of the counter:
+ The ports plugged in now. Not now leaves it to the program: a CH340
+ adapter (a GQ GMC's) is found by itself, any other port is set on the
+ web page (Config > Input).
+
+Template: espgeiger/gpioline
+Type: string
+Description: GPIO line of the counter:
+ The line number, 0 to 1023, a BCM number on a Pi. Left blank, it is set
+ on the web page (Config > Input).
+
+Template: espgeiger/port
+Type: string
+Default: 8080
+Description: Web port:
+ The port the web pages are served on, 1 to 65535, blank is 8080. A port
+ under 1024, such as 80, is allowed for the service.

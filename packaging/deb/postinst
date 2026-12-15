@@ -4,6 +4,23 @@ set -e
 
 DROPIN=/etc/systemd/system/espgeiger.service.d
 
+# a whole number from MIN to MAX, no leading 0
+valid() {
+    case "$1" in
+    0) [ "$2" = 0 ] ;;
+    ""|0*|*[!0-9]*) return 1 ;;
+    *) [ "$1" -ge "$2" ] 2>/dev/null && [ "$1" -le "$3" ] 2>/dev/null ;;
+    esac
+}
+
+# a path in /dev that goes in the option whole
+dev_path() {
+    case "$1" in
+    /dev/*) case "$1" in *[!A-Za-z0-9_./:+-]*|*..*) return 1 ;; esac ;;
+    *) return 1 ;;
+    esac
+}
+
 if [ "$1" = configure ] || [ "$1" = reconfigure ]; then
     getent group gpio >/dev/null || addgroup --system gpio
     getent passwd espgeiger >/dev/null || adduser --system --group --no-create-home \
@@ -19,8 +36,20 @@ if [ "$1" = configure ] || [ "$1" = reconfigure ]; then
     if [ "$RET" = true ]; then
         case "$choice" in
         gmc)    args="--geiger-input serial --geiger-serial-type gmc" ;;
-        serial) args="--geiger-input serial" ;;
-        gpio)   args="--geiger-input gpio" ;;
+        serial)
+            db_get espgeiger/serialtype
+            case "$RET" in
+            gc10|gc10nx|mightyohm|espgeiger|template|gmc) args="--geiger-input serial --geiger-serial-type $RET" ;;
+            *) args="--geiger-input serial --geiger-serial-type gmc" ;;
+            esac
+            db_get espgeiger/serialport
+            if dev_path "$RET"; then args="$args --geiger-tty $RET"; fi
+            ;;
+        gpio)
+            args="--geiger-input gpio"
+            db_get espgeiger/gpioline
+            if valid "$RET" 0 1023; then args="$args --geiger-gpio $RET"; fi
+            ;;
         udp)    args="--geiger-input udp" ;;
         *)      args= ;;
         esac
@@ -31,6 +60,25 @@ if [ "$1" = configure ] || [ "$1" = reconfigure ]; then
             rm -f "$DROPIN/input.conf"
             rmdir "$DROPIN" 2>/dev/null || true
         fi
+    fi
+
+    # 8080 is the unit's own; under 1024 needs the capability
+    db_get espgeiger/port
+    port=$RET
+    valid "$port" 1 65535 || port=8080
+    if [ "$port" = 8080 ]; then
+        rm -f "$DROPIN/port.conf"
+        rmdir "$DROPIN" 2>/dev/null || true
+    else
+        install -d -m 0755 "$DROPIN"
+        {
+            echo '[Service]'
+            if [ "$port" -lt 1024 ]; then
+                echo 'AmbientCapabilities=CAP_NET_BIND_SERVICE'
+                echo 'CapabilityBoundingSet=CAP_NET_BIND_SERVICE'
+            fi
+            echo "Environment=ESPGEIGER_PORT=$port"
+        } > "$DROPIN/port.conf"
     fi
 
     # also at boot (modules-load.d); the unit's device list needs them
@@ -65,7 +113,7 @@ if [ "$1" = configure ] || [ "$1" = reconfigure ] || [ "$1" = abort-upgrade ] ||
 fi
 
 if [ "$1" = configure ] && [ -z "$2" ]; then
-    echo "espgeiger: open http://127.0.0.1:8080 to set it up" >&2
+    echo "espgeiger: open http://127.0.0.1:$port to set it up" >&2
 fi
 
 db_stop || true

@@ -24,7 +24,7 @@ Download `espgeiger_<version>_amd64.deb` or `espgeiger_<version>_arm64.deb` of t
 sudo apt install ./espgeiger_<version>_arm64.deb
 ```
 
-The install asks which input this station has: GMC on USB, Serial, GPIO line, UDP receiver or Not now. A GQ GMC counter that is plugged in is offered first. Without a terminal there is no question and no input is chosen. Nothing is counted and nothing is sent until an input is chosen, here or on the web page.
+The install asks which input this station has: GMC on USB, Serial, GPIO line, UDP receiver or Not now. A GQ GMC counter that is plugged in is offered first. Serial also asks for the [serial type](/hardware/serial), GMC unless you change it, and the port, from those plugged in (Not now leaves it to the [Serial port](#serial-port) row). GPIO line asks for the line number. Then it asks for the web port, `8080` unless you change it. Without a terminal there are no questions: no input is chosen and the port is `8080`. `sudo dpkg-reconfigure espgeiger` asks them again. The input answers only fill settings that are still empty, as the [options](#choose-the-input) do: after that, change them on the web page. Nothing is counted and nothing is sent until an input is chosen, here or on the web page.
 
 The package:
 
@@ -34,7 +34,7 @@ The package:
 * adds a udev rule that links a CH340 adapter (a GQ GMC's) in `/dev/espgeiger/`, see [Serial port](#serial-port)
 * loads the USB serial drivers (`usbserial`, `cdc_acm`) at boot, so a counter plugged in after the service started can be opened
 
-The service starts at once and again at every boot. Open `http://<host>:8080` in a browser on the same network, or `http://127.0.0.1:8080` on the host itself, and set a web password. The web pages are served to this host and its LAN until a password is set, see [Run](#run). The service can open USB serial ports (`ttyUSB`, `ttyACM`), a Pi's own header UART (`/dev/serial0`) and gpiochips, and nothing else in `/dev`. For the header UART, turn the serial console off and the serial port on in `raspi-config`.
+The service starts at once and again at every boot. Open `http://<host>:8080` in a browser on the same network, or `http://127.0.0.1:8080` on the host itself (with the port you gave), and set a web password. The web pages are served to this host and its LAN until a password is set, see [Run](#run). The service can open USB serial ports (`ttyUSB`, `ttyACM`), a Pi's own header UART (`/dev/serial0`) and gpiochips, and nothing else in `/dev`. For the header UART, turn the serial console off and the serial port on in `raspi-config`.
 
 ```
 systemctl status espgeiger
@@ -74,17 +74,15 @@ The program is left in `.pio/build/linux/`.
 
 ### Port 80
 
-The service runs as the `espgeiger` user, which can't listen on a port under 1024: `--port 80` alone stops it with exit code 4, and the log says `Permission denied`. Give it that one right with `sudo systemctl edit espgeiger`:
+Answer `80` to the install's port question, or run `sudo dpkg-reconfigure espgeiger`. The pages are then at `http://<host>/`. The package gives the service the one right it needs for a port under 1024, the rest of its limits stay as they are.
+
+Run as another user, the program can't listen on a port under 1024: `--port 80` alone stops it with exit code 4, and the log says `Permission denied (a port under 1024 needs CAP_NET_BIND_SERVICE)`. In your own systemd unit:
 
 ```
 [Service]
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
-ExecStart=
-ExecStart=/usr/bin/espgeiger --data-dir /var/lib/espgeiger --port 80 --quiet $ESPGEIGER_ARGS
 ```
-
-The pages are then at `http://<host>/`. The rest of the service's limits stay as they are.
 
 ## Choose the input
 
