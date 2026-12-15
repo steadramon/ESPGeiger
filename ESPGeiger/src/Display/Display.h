@@ -73,6 +73,7 @@ class Display : public corium::Module {
 
     void button(unsigned long now, int8_t dir);
     void setup_wifi(const char* host);
+    bool splash() { return backend()->splash(); }
 #ifdef APP_SETUP_CODE
     bool setup_code(corium::AppHooks::SetupScreen op, const char* host, const char* code) {
       return backend()->setup_code(op, host, code);

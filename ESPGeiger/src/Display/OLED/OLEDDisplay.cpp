@@ -147,7 +147,7 @@ static void draw_glyph(uint8_t* fb, int16_t cx, int16_t y_top, const uint8_t* gl
 
 // ThingPulse font layout is height, first char, count, the 4 byte jump rows, then glyphs as columns with lsb on top
 static void drawTPString(SSD1306Display& d, int16_t x, int16_t y_top,
-                         const uint8_t* font, const char* str) {
+                         const uint8_t* font, const char* str, uint8_t gap = 0) {
   if (!font || !str) return;
   uint8_t font_height   = pgm_read_byte(font + 1);
   uint8_t first_char    = pgm_read_byte(font + 2);
@@ -173,7 +173,7 @@ static void drawTPString(SSD1306Display& d, int16_t x, int16_t y_top,
     if (msb == 0xFF) { cx += advance; continue; }
     uint16_t goff = ((uint16_t)msb << 8) | lsb;
     draw_glyph(fb, cx, y_top, glyph_table + goff, byte_count, bytes_per_col);
-    cx += advance;
+    cx += advance + gap;
   }
 }
 
@@ -818,20 +818,37 @@ static uint8_t oled_probe_addr() {
   return (uint8_t)0;
 }
 
+// one too wide starts at the edge
+void SSD1306Display::centred(int16_t y, const char* s) {
+  int spare = s_width - (int)getStrWidth(s);
+  drawStr(spare > 0 ? spare / 2 : 0, y, s);
+}
+
+#if DISP_HAS_TINY
+// the pair centred, a long version closes the gap
+void SSD1306Display::tiny_logo(int16_t y, const char* version) {
+  setFont(U8G2_FONT_ARIAL_10);
+  int w = getStrWidth(version);
+  int x = (s_width - 31 - w) / 2;   // the logo has 2 blank columns
+  if (x < -2) x = -2;
+  drawXBMP(x, y, 25, 25, ESPLogoTiny);
+  drawStr(min(x + 29, s_width - w), y + 7, version);
+}
+#endif
+
 void SSD1306Display::draw_logo(const char* line) {
 #if DISP_HAS_TINY
   if (isTiny()) {
-    drawXBMP(0, 0, 25, 25, ESPLogoTiny);
-    setFont(U8G2_FONT_ARIAL_10);
-    drawStrP(28, 7, RELEASE_VERSION);
-    drawStrP(0, 28, line);
+    tiny_logo(0, RELEASE_VERSION);
+    centred(28, line);
     return;
   }
 #endif
 #if DISP_HAS_SHORT
   if (isShort()) {
-    drawXBMP(0, 3, 25, 25, ESPLogoTiny);
-    lines(30, APP_NAME, RELEASE_VERSION, line);
+    drawXBMP(17, 3, 25, 25, ESPLogoTiny);
+    lines(47, APP_NAME, nullptr, line);
+    drawStrP(48, 11, RELEASE_VERSION);
     return;
   }
 #endif
@@ -852,9 +869,7 @@ bool SSD1306Display::draw_serial() {
   if (!BoardId::read(&id)) return false;
   char s[BoardId::TEXT_MAX];
   BoardId::text(id, s, true);
-  const char* t = getStrWidth(s) > OLED_WIDTH ? s + BoardId::PREFIX : s;
-  int spare = OLED_WIDTH - (int)getStrWidth(t);
-  drawStr(spare > 0 ? spare / 2 : 0, 52, t);
+  centred(52, getStrWidth(s) > OLED_WIDTH ? s + BoardId::PREFIX : s);
   return true;
 }
 #endif
@@ -871,9 +886,7 @@ void SSD1306Display::draw_splash() {
   clearBuffer();
 #if DISP_HAS_TINY
   if (isTiny()) {
-    drawXBMP(0, 7, 25, 25, ESPLogoTiny);
-    setFont(U8G2_FONT_ARIAL_10);
-    drawStr(28, 14, RELEASE_VERSION);
+    tiny_logo(7, RELEASE_VERSION);
   } else
 #endif
   draw_logo(PSTR("Connecting .."));
@@ -954,6 +967,15 @@ void SSD1306Display::redraw(unsigned long now) {
   loop(now);
 }
 
+// 128x64, centred with room for a pass row or not. Returns that row
+static uint8_t join_rows(SSD1306Display& d, const char* title, const char* host, bool pass) {
+  uint8_t y = pass ? 4 : 10;
+  drawTPString(d, 0, y, DialogInput_plain_12, title);
+  drawTPString(d, 0, y + 14, DialogInput_plain_12, PSTR("Join WiFi:"));
+  drawTPString(d, 0, y + 28, DialogInput_plain_12, host);
+  return y + 42;
+}
+
 void SSD1306Display::setup_wifi(const char* s, bool pass) {
   if (!take_screen()) return;
 #if DISP_HAS_TINY
@@ -976,12 +998,10 @@ void SSD1306Display::setup_wifi(const char* s, bool pass) {
     sendBuffer();
     return;
   }
-  drawTPString(*this, 0, 10, DialogInput_plain_12, PSTR("Setup portal"));
-  drawTPString(*this, 0, 24, DialogInput_plain_12, PSTR("Join WiFi:"));
-  drawTPString(*this, 0, 38, DialogInput_plain_12, s);
+  uint8_t y = join_rows(*this, PSTR("Setup portal"), s, pass);
   if (pass) {
     setFont(U8G2_FONT_ARIAL_10);
-    drawStrP(0, 52, PSTR("Pass: web password"));
+    drawStrP(0, y, PSTR("Pass: web password"));
   }
   sendBuffer();
 }
@@ -1012,10 +1032,9 @@ bool SSD1306Display::show_code(const char* host, const char* code, bool portal) 
     drawStr(0, 0, host);
     drawStr(0, 11, b);
   } else {
-    drawTPString(*this, 0, 10, DialogInput_plain_12, title);
-    drawTPString(*this, 0, 24, DialogInput_plain_12, PSTR("Join WiFi:"));
-    drawTPString(*this, 0, 38, DialogInput_plain_12, host);
-    drawTPString(*this, 0, 52, DialogInput_plain_12, b);
+    uint8_t y = join_rows(*this, title, host, true);
+    drawTPString(*this, 0, y, DialogInput_plain_12, PSTR("Pass:"));
+    drawTPString(*this, 42, y, DialogInput_plain_12, code, strlen(code) > 8 ? 1 : 2);   // W and M touch without
   }
   sendBuffer();
   ::wipe(b, sizeof(b));   // not the member wipe(seconds)
@@ -1058,8 +1077,18 @@ void SSD1306Display::wifiDisabled() {
 void SSD1306Display::wipeCountdown(int seconds_left) {
   if (!take_screen()) return;
   setFont(U8G2_FONT_ARIAL_10);
-  drawStrP(0, 0,  PSTR("Offline mode armed"));
   char line[24];
+#if DISP_HAS_TINY
+  if (isTiny()) {
+    snprintf(line, sizeof(line), "in %ds", seconds_left);
+    centred(0, "Let go: offline");
+    centred(13, "Hold: reset");
+    centred(26, line);
+    sendBuffer();
+    return;
+  }
+#endif
+  drawStrP(0, 0,  PSTR("Offline mode armed"));
   if (isShort()) {
     drawStrP(0, 11, PSTR("Hold to factory reset"));
     snprintf_P(line, sizeof(line), PSTR("%ds"), seconds_left);
@@ -1081,6 +1110,16 @@ void SSD1306Display::wipeReady() {
     sendBuffer();
     return;
   }
+#if DISP_HAS_TINY
+  if (isTiny()) {
+    setFont(U8G2_FONT_ARIAL_10);
+    centred(0, "Factory reset");
+    centred(13, "Let go: yes");
+    centred(26, "Hold: cancel");
+    sendBuffer();
+    return;
+  }
+#endif
   setFont(U8G2_FONT_ARIAL_16);
   drawStrP(0, 0,  PSTR("Release for"));
   drawStrP(0, 18, PSTR("factory reset"));
@@ -1461,14 +1500,20 @@ void SSD1306Display::page_four_static() {
 void SSD1306Display::showOTABanner() {
   if (!take_screen()) return;
   setFont(U8G2_FONT_ARIAL_16);
-  // drawStr isn't PROGMEM safe, copy to ram
-  char l1[12], l2[20];
-  flashToRam(W_UPDATE, l1, sizeof(l1));
-  snprintf_P(l2, sizeof(l2), PSTR("in progress..."));
-  int16_t y1 = (OLED_HEIGHT / 2) - 20, y2 = OLED_HEIGHT / 2;
-  if (isShort()) { y1 = 0; y2 = 16; }
-  drawStr((OLED_WIDTH - getStrWidth(l1)) / 2, y1, l1);
-  drawStr((OLED_WIDTH - getStrWidth(l2)) / 2, y2, l2);
+#if DISP_HAS_TINY
+  if (isTiny()) centred(10, "Updating");
+  else
+#endif
+  {
+    // drawStr isn't PROGMEM safe, copy to ram
+    char l1[12], l2[20];
+    flashToRam(W_UPDATE, l1, sizeof(l1));
+    snprintf_P(l2, sizeof(l2), PSTR("in progress..."));
+    int16_t y1 = (OLED_HEIGHT / 2) - 20, y2 = OLED_HEIGHT / 2;
+    if (isShort()) { y1 = 0; y2 = 16; }
+    centred(y1, l1);
+    centred(y2, l2);
+  }
   setPowerSave(0);
   oled_on = true;
   sendBuffer();

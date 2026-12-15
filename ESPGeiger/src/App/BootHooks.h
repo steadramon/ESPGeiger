@@ -20,6 +20,7 @@
 #define BOOT_HOOKS_H
 
 #include <Arduino.h>
+#include "Corium/Console/Console.h"
 #include "Corium/Logger/Logger.h"
 #include "Corium/System/BootButton.h"
 #include "Corium/System/FastMillis.h"
@@ -59,7 +60,22 @@ namespace BootHooks {
 #endif
   }
 
+  static constexpr uint32_t SPLASH_MS = 3000;
+
+  // Serial still answers, the web installer asks straight after a restart
+  inline void holdSplash() {
+#ifdef SSD1306_DISPLAY
+    if (!display.splash()) return;
+    uint32_t start = corium::fastMillis();
+    while (corium::fastMillis() - start < SPLASH_MS) {
+      console.pollBoot();
+      delay(10);
+    }
+#endif
+  }
+
   inline void displaySetupWifi(const char* host) {
+    holdSplash();
 #ifdef AUDIO_TICK
     // I2S isn't up yet, start it here
     audiotick.begin();

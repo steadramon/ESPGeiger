@@ -89,6 +89,7 @@ public:
     bool screen(const uint8_t*& buf, uint16_t& w, uint16_t& h) override;
     void reload() override;
     bool present() override { return _present; }
+    bool splash() override { return _present; }
     bool takes(uint8_t type) override;
     void unchosen() override { load_pins(); }   // env sensor needs i2c
     void setup_wifi(const char* host, bool pass = false) override;
@@ -205,6 +206,10 @@ public:
 #endif
     void setup_driver();
     void reset_panel();
+    void centred(int16_t y, const char* s);   // not PROGMEM
+#if DISP_HAS_TINY
+    void tiny_logo(int16_t y, const char* version);
+#endif
     void draw_splash();
     void draw_logo(const char* line);   // PROGMEM
 #ifdef ESPGEIGER_HW32
