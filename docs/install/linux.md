@@ -8,6 +8,8 @@ parent: Getting started
 
 # Linux
 
+<img src="img/linux.png" alt="" width="128" align="right">
+
 ESPGeiger also builds as a program for a Raspberry Pi or any Linux host. It has the web pages, MQTT, Home Assistant and the uploads of the chip builds. It comes as a `.deb` package for Debian, or you build it from source with [PlatformIO](/dev/platformio).
 
 One program does all three inputs. You choose the input in the settings, it is not a different build.
