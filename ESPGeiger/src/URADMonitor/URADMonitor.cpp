@@ -16,7 +16,9 @@
   You should have received a copy of the GNU General Public License
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-#ifdef URADMONITOROUT
+#include "GeigerInput/GeigerInput.h"
+// not on a test build
+#if defined(URADMONITOROUT) && !GEIGER_IS_TEST(GEIGER_TYPE)
 #include "URADMonitor.h"
 #include <ctype.h>
 #include <stdlib.h>

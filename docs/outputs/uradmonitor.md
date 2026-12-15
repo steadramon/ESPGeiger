@@ -8,7 +8,7 @@ nav_order: 11
 
 # uRADMonitor Output
 
-The [ESPGeiger-HW](/hardware/espgeigerhw) build can send its readings to [uRADMonitor](https://www.uradmonitor.com/), a network of community radiation monitors. No other build has it.
+Every build except the test builds and the Linux gateway can send its readings to [uRADMonitor](https://www.uradmonitor.com/), a network of community radiation monitors.
 
 ## Setup
 

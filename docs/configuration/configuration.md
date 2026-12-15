@@ -226,9 +226,9 @@ UDP-Receiver builds (`*_udp` targets) listen for [Local Broadcast](/output/udp) 
 
 <!-- /gen -->
 
-## uRADMonitor Configuration (ESPGeiger-HW)
+## uRADMonitor Configuration
 
-On the **Upload** tab of the ESPGeiger-HW build only. See [uRADMonitor](/output/uradmonitor).
+On the **Upload** tab. Not on the test builds or the Linux gateway. See [uRADMonitor](/output/uradmonitor).
 
 | Setting | Key | Type | Default | Description |
 |---|---|---|---|---|
