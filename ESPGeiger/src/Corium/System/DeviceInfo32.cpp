@@ -24,6 +24,7 @@
 #include <esp_chip_info.h>
 #include <esp_system.h>
 #include <esp_mac.h>
+#include <esp_efuse.h>
 
 uint8_t corium::DeviceInfo::bootRamBuf[256] __attribute__((section(".noinit")));
 
@@ -124,6 +125,10 @@ const corium::DeviceInfo::Chip::ResetRow* corium::DeviceInfo::Chip::resets(size_
 uint32_t corium::DeviceInfo::Chip::resetCause() { return esp_reset_reason(); }
 
 bool corium::DeviceInfo::efuseMac(uint8_t* out) { return esp_efuse_mac_get_default(out) == ESP_OK; }
+
+bool corium::DeviceInfo::efuseUser(uint8_t* out, size_t n) {
+  return esp_efuse_read_block(EFUSE_BLK3, out, 0, n * 8) == ESP_OK;
+}
 
 bool corium::DeviceInfo::resetExc(uint32_t* epc1, uint32_t* excvaddr, uint8_t* exccause,
                                   uint32_t* epc2, uint32_t* epc3, uint32_t* depc) {

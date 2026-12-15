@@ -207,6 +207,9 @@ public:
     void reset_panel();
     void draw_splash();
     void draw_logo(const char* line);   // PROGMEM
+#ifdef ESPGEIGER_HW32
+    bool draw_serial();   // false = none burned
+#endif
     bool take_screen();   // false = no panel
     u8g2_t _u8g2 {};
     uint8_t* _frame = nullptr;

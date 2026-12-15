@@ -83,6 +83,15 @@ void corium::AppHooks::infoRows(EGHttpResponse& res) {
 #endif
 #endif
   if (const char* b = corium::DeviceInfo::boardName()) corium::WebPortal::infoRow(res, PSTR("Board"), W_FMT_S, b);
+#ifdef ESPGEIGER_HW32
+  BoardId::Rec id;
+  if (BoardId::read(&id)) {
+    char s[BoardId::TEXT_MAX], esc[6 * BoardId::TEXT_MAX];
+    BoardId::text(id, s);
+    egesc_html(esc, sizeof(esc), s);
+    corium::WebPortal::infoRow(res, PSTR("Serial"), W_FMT_S, esc);
+  }
+#endif
 #if BUZZER_BUILT
   if (corium::Buzzer::faulted()) corium::WebPortal::infoRow(res, corium::Buzzer::NAME, W_FMT_S, PSTR("pin held high, off until restart"));
 #endif

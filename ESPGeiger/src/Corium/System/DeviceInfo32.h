@@ -45,6 +45,7 @@ namespace DeviceInfo {
 #endif
   inline const char* sdkVersion() { return ESP.getSdkVersion(); }
   bool efuseMac(uint8_t* out);   // 6 bytes
+  bool efuseUser(uint8_t* out, size_t n);   // BLOCK3 from its start
 
   inline uint32_t hwRandom() { return esp_random(); }
 

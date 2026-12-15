@@ -41,6 +41,7 @@
 #include "App/AppMath.h"
 #include "App/MeasureIds.h"
 #include "App/Notice.h"
+#include "App/BoardId.h"
 #include "Corium/System/I2CBus.h"
 #include "Corium/System/PinSafety.h"
 #include "Corium/System/Uptime.h"
@@ -834,12 +835,29 @@ void SSD1306Display::draw_logo(const char* line) {
     return;
   }
 #endif
-  drawXBMP(0, 0, 51, 51, ESPLogo);
+  drawXBMP(3, 0, 51, 51, ESPLogo);
   setFont(U8G2_FONT_ARIAL_10);
-  drawStrP(55, 10, APP_NAME);
-  drawStrP(55, 24, RELEASE_VERSION);
-  drawStrP(55, 42, line);
+  drawStrP(58, 10, APP_NAME);
+  drawStrP(59, 24, RELEASE_VERSION);   // its 0 sits a pixel left of the E
+#ifdef ESPGEIGER_HW32
+  drawStrP(58, draw_serial() ? 38 : 42, line);
+#else
+  drawStrP(58, 42, line);
+#endif
 }
+
+#ifdef ESPGEIGER_HW32
+bool SSD1306Display::draw_serial() {
+  BoardId::Rec id;
+  if (!BoardId::read(&id)) return false;
+  char s[BoardId::TEXT_MAX];
+  BoardId::text(id, s, true);
+  const char* t = getStrWidth(s) > OLED_WIDTH ? s + BoardId::PREFIX : s;
+  int spare = OLED_WIDTH - (int)getStrWidth(t);
+  drawStr(spare > 0 ? spare / 2 : 0, 52, t);
+  return true;
+}
+#endif
 
 // Stops the row sends so the frame starts clear
 bool SSD1306Display::take_screen() {
