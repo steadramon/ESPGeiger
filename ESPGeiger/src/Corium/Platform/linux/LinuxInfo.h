@@ -21,6 +21,15 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// as the packages are named
+#if defined(__x86_64__)
+#define LX_ARCH "amd64"
+#elif defined(__aarch64__)
+#define LX_ARCH "arm64"
+#else
+#define LX_ARCH "other"
+#endif
+
 class EGHttpResponse;
 class EGJson;
 

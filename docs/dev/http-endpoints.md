@@ -176,6 +176,7 @@ In safe mode only the core routes exist: `/json`, `/status`, `/hist` and `/webcm
 | `host` | Configured hostname |
 | `core`, `boot` | ESP8266 only: Arduino core version and bootloader version |
 | `model`, `rev`, `sdk`, `temp` | ESP32 only: chip model, chip revision, SDK version, die temperature in C (`null` if the chip can't read it) |
+| `arch` | Linux only: the processor the program was built for, `amd64` or `arm64` |
 | `fsize` | Flash size the image was built for, in bytes |
 | `freal` | ESP8266 only: flash size the chip reports. `/info` warns when it differs from `fsize` |
 | `slot` | Bytes the next update can take (the app slot, as the Firmware row on `/info` shows it). An image over this is refused. Not on Linux |

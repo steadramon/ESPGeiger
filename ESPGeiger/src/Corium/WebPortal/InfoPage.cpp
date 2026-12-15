@@ -342,7 +342,7 @@ static void info_render_wifi(EGHttpResponse& res, const InfoNet& net) {
 static void info_render_about(EGHttpResponse& res) {
   res.sendChunk(F("<details open><summary>About</summary><table>"));
   INFO_ROW("Version", PSTR(RELEASE_VERSION " (" GIT_VERSION ", %s)"), corium::DeviceInfo::buildDate());
-  INFO_ROW("Build",   PSTR(BUILD_ENV));
+  INFO_ROW("Build",   PSTR(BUILD_NAME));
   corium::AppHooks::infoRows(res);
   res.sendChunk(FPSTR(IR_END));
 }

@@ -68,7 +68,7 @@ static corium::WebPortal s_portal;
 static void boot_banner() {
   corium::Log::banner(PSTR("   ___"));
   corium::Log::banner(PSTR("   \\_/    Starting up ... %s"), corium::DeviceInfo::hostname());
-  corium::Log::banner(PSTR(".--.O.--. Version - %s/%s (%s)"), RELEASE_VERSION, GIT_VERSION, BUILD_ENV);
+  corium::Log::banner(PSTR(".--.O.--. Version - %s/%s (%s)"), RELEASE_VERSION, GIT_VERSION, BUILD_NAME);
   corium::Log::banner(PSTR(" \\/   \\/"));
   if (corium::BootGuard::crashStreak()) {
     corium::Log::console(PSTR("BootGuard: %u crash boots in a row%s"), corium::BootGuard::crashStreak(),

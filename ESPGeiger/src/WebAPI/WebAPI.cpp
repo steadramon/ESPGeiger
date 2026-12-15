@@ -400,7 +400,11 @@ static void write_handshake(MsgPack::Writer& mp, const char* pub64, uint8_t mode
   mp.kv(PSTR("pk"), pub64);
   mp.kv(PSTR("ci"), corium::DeviceInfo::chipId());
   mp.kv(PSTR("v"),  ver);
+#ifdef CORIUM_LINUX_STATION
+  mp.kv(PSTR("bd"), "Linux " LX_ARCH);
+#else
   mp.kv(PSTR("bd"), corium::DeviceInfo::board());
+#endif
   if (const char* b = corium::DeviceInfo::boardName()) mp.kv(PSTR("bn"), b);
   mp.kv(PSTR("gm"), BUILD_ENV);
   mp.kv(PSTR("gc"), Tube::model());

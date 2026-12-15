@@ -41,6 +41,14 @@
 #define BUILD_ENV "unknown"
 #endif
 
+// what people see, BUILD_ENV stays the id
+#ifdef CORIUM_LINUX
+#include "Corium/Platform/linux/LinuxInfo.h"
+#define BUILD_NAME BUILD_ENV " " LX_ARCH
+#else
+#define BUILD_NAME BUILD_ENV
+#endif
+
 #define CHIPID_LEN 6   // low 24 bits, hex
 
 namespace corium {

@@ -48,7 +48,7 @@ static void safe() {
 }
 
 // The setup site reads this
-static const char VER_LINE[] PROGMEM = THING_NAME " " RELEASE_VERSION " " BUILD_ENV;
+static const char VER_LINE[] PROGMEM = THING_NAME " " RELEASE_VERSION " " BUILD_NAME;
 static void ver() {
   corium::Log::console(VER_LINE);
   // show streaming turns console logging off, so print it straight out

@@ -262,6 +262,7 @@ void lx_about_json(EGJson& j) {
   Facts f;
   gather(f);
   j.str("os", f.os);
+  j.str("arch", LX_ARCH);
   j.str("board", f.board);
   j.str("cpu", f.cpu);
   j.str("load", f.load);
