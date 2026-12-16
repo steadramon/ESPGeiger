@@ -25,16 +25,17 @@
 #define CORIUM_BOOT_BUTTON_RESET_S 5
 #endif
 
-// Held this long = stuck button or a low pin, carry on booting
+// Held this long = cancelled, a stuck button or a low pin, carry on booting
 #ifndef CORIUM_BOOT_BUTTON_STUCK_S
-#define CORIUM_BOOT_BUTTON_STUCK_S 30
+#define CORIUM_BOOT_BUTTON_STUCK_S 15
 #endif
 
 namespace corium {
 namespace BootButton {
-  enum class Hold : uint8_t { NONE = 0, OFFLINE = 1, FULL_RESET = 2 };
+  enum class Hold : uint8_t { NONE = 0, OFFLINE = 1, FULL_RESET = 2, CANCELLED = 3 };
 
-  // Blocks until released, NONE when stuck. left() gets the seconds to a reset, 0 = armed
+  // Blocks until released or cancelled. left() gets the seconds to armed, then minus
+  // the seconds to cancel, 0 = let go and resetting
   Hold check(bool (*pressed)(), void (*held)(), void (*left)(int s));
 }
 }  // namespace corium

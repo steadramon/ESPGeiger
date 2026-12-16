@@ -89,7 +89,8 @@ public:
     bool screen(const uint8_t*& buf, uint16_t& w, uint16_t& h) override;
     void reload() override;
     bool present() override { return _present; }
-    bool splash() override { return _present; }
+    void splash() override { if (take_screen()) draw_splash(); }
+    uint32_t splash_left() override;
     bool takes(uint8_t type) override;
     void unchosen() override { load_pins(); }   // env sensor needs i2c
     void setup_wifi(const char* host, bool pass = false) override;
@@ -99,7 +100,7 @@ public:
 #endif
 #ifdef GEIGER_PUSHBUTTON
     void offline() override { wifiDisabled(); }
-    void wipe(int seconds) override { if (seconds > 0) wipeCountdown(seconds); else wipeReady(); }
+    void wipe(int seconds) override { if (seconds > 0) wipeCountdown(seconds); else if (seconds < 0) wipeReady(-seconds); else wiping(); }
     void screen_mode(unsigned long now, bool auto_off) override;
 #endif
 
@@ -108,7 +109,8 @@ public:
     void setup();
     void wifiDisabled();
     void wipeCountdown(int seconds_left);
-    void wipeReady();
+    void wipeReady(int seconds_left);
+    void wiping();
 
     void setBrightness(uint8_t brightness);
 
@@ -207,6 +209,7 @@ public:
     void setup_driver();
     void reset_panel();
     void centred(int16_t y, const char* s);   // not PROGMEM
+    void centredP(int16_t y, const char* s);
     void big_lines(const char* a, const char* b);
 #if DISP_HAS_TINY
     void tiny_logo(int16_t y, const char* version);
@@ -224,6 +227,7 @@ public:
     uint8_t _pin_scl = OLED_SCL;
     uint8_t _pin_rst = OLED_RST;
     bool _present = false;
+    uint32_t _splash_ms = 0;
     uint8_t _type = OLED_TYPE;
     unsigned long _page4_ms = 0;
     char _page4_num[8] = {};

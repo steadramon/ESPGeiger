@@ -407,7 +407,7 @@ void Lcd2004::setup_wifi(const char* host, bool pass) {
 }
 
 void Lcd2004::safe_mode() {
-  start();
+  if (!_present) start();
   if (_present) (void)show_now(PSTR("Safe mode"));
 }
 

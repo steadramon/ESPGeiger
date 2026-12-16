@@ -824,14 +824,16 @@ void SSD1306Display::centred(int16_t y, const char* s) {
   drawStr(spare > 0 ? spare / 2 : 0, y, s);
 }
 
+void SSD1306Display::centredP(int16_t y, const char* s) {
+  char b[28];
+  centred(y, flashToRam(s, b, sizeof(b)));
+}
+
 // Two big lines in the middle of a 128 wide panel, PROGMEM
 void SSD1306Display::big_lines(const char* a, const char* b) {
-  char l1[12], l2[20];   // drawStr isn't PROGMEM safe
-  flashToRam(a, l1, sizeof(l1));
-  flashToRam(b, l2, sizeof(l2));
   setFont(U8G2_FONT_ARIAL_16);
-  centred(isShort() ? 0 : OLED_HEIGHT / 2 - 20, l1);
-  centred(isShort() ? 16 : OLED_HEIGHT / 2, l2);
+  centredP(isShort() ? 0 : OLED_HEIGHT / 2 - 20, a);
+  centredP(isShort() ? 16 : OLED_HEIGHT / 2, b);
 }
 
 #if DISP_HAS_TINY
@@ -892,6 +894,8 @@ bool SSD1306Display::take_screen() {
   return true;
 }
 
+static const uint32_t SPLASH_MS = 3000;   // before the setup screen
+
 void SSD1306Display::draw_splash() {
   clearBuffer();
 #if DISP_HAS_TINY
@@ -901,6 +905,13 @@ void SSD1306Display::draw_splash() {
 #endif
   draw_logo(PSTR("Connecting .."));
   sendBuffer();
+  _splash_ms = millis();
+}
+
+// millis(), the fast one isn't running at the first draw
+uint32_t SSD1306Display::splash_left() {
+  uint32_t shown = millis() - _splash_ms;
+  return _present && shown < SPLASH_MS ? SPLASH_MS - shown : 0;
 }
 
 static void oled_lifecycle(corium::Lifecycle::Event e) {
@@ -1071,7 +1082,7 @@ bool SSD1306Display::setup_code(corium::AppHooks::SetupScreen op, const char* ho
 #endif
 
 void SSD1306Display::safe_mode() {
-  start();
+  if (!_started) start();
   if (!_present) return;
   clearBuffer();
   const bool big = !isTiny() && !isShort();
@@ -1100,25 +1111,33 @@ void SSD1306Display::wipeCountdown(int seconds_left) {
     return;
   }
 #endif
-  drawStrP(0, 0,  PSTR("Offline mode armed"));
   if (isShort()) {
+    drawStrP(0, 0,  PSTR("Offline mode armed"));
     drawStrP(0, 11, PSTR("Hold to factory reset"));
     snprintf_P(line, sizeof(line), PSTR("%ds"), seconds_left);
     drawStr(0, 22, line);
     sendBuffer();
     return;
   }
-  drawStrP(0, 16, PSTR("Hold to factory reset"));
+  centredP(26, PSTR("Hold to factory reset"));
   snprintf_P(line, sizeof(line), PSTR("%ds"), seconds_left);
-  setFont(U8G2_FONT_ARIAL_24);
-  drawStrP(0, 32, line);
+  setFont(U8G2_FONT_ARIAL_16);
+  centredP(4, PSTR("Offline mode"));
+  centred(44, line);
   sendBuffer();
 }
 
-void SSD1306Display::wipeReady() {
+void SSD1306Display::wiping() {
+  if (!take_screen()) return;
+  setFont(isTiny() ? U8G2_FONT_ARIAL_10 : U8G2_FONT_ARIAL_16);
+  centredP(isTiny() ? 14 : isShort() ? 8 : 24, PSTR("Resetting..."));
+  sendBuffer();
+}
+
+void SSD1306Display::wipeReady(int seconds_left) {
   if (!take_screen()) return;
   if (isShort()) {
-    lines(0, PSTR("Release for factory reset"), PSTR("Keep holding"), PSTR("to cancel."));
+    lines(0, PSTR("Release for factory reset"), PSTR("Continue hold"), PSTR("to cancel."));
     sendBuffer();
     return;
   }
@@ -1133,11 +1152,13 @@ void SSD1306Display::wipeReady() {
   }
 #endif
   setFont(U8G2_FONT_ARIAL_16);
-  drawStrP(0, 0,  PSTR("Release for"));
-  drawStrP(0, 18, PSTR("factory reset"));
+  centredP(0, PSTR("Release for"));
+  centredP(18, PSTR("factory reset"));
   setFont(U8G2_FONT_ARIAL_10);
-  drawStrP(0, 44, PSTR("Keep holding"));
-  drawStrP(0, 54, PSTR("to cancel."));
+  centredP(39, PSTR("Continue hold"));
+  char line[24];
+  snprintf_P(line, sizeof(line), PSTR("%ds to cancel"), seconds_left);
+  centred(51, line);
   sendBuffer();
 }
 

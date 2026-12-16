@@ -60,14 +60,10 @@ namespace BootHooks {
 #endif
   }
 
-  static constexpr uint32_t SPLASH_MS = 3000;
-
   // Serial still answers, the web installer asks straight after a restart
   inline void holdSplash() {
 #ifdef SSD1306_DISPLAY
-    if (!display.splash()) return;
-    uint32_t start = corium::fastMillis();
-    while (corium::fastMillis() - start < SPLASH_MS) {
+    while (display.splash_left()) {
       console.pollBoot();
       delay(10);
     }
@@ -124,12 +120,21 @@ namespace BootHooks {
 #endif
   }
 
-  // 0 = armed
+  // as BootButton's left()
   inline void displayWipe(int s) {
     led_hold_tick();
 #if defined(SSD1306_DISPLAY) && defined(GEIGER_PUSHBUTTON)
     display.wipe(s);
 #endif
+  }
+
+  // The reset page goes when the hold ends without one
+  inline void displayCancelled(bool safe) {
+#ifdef SSD1306_DISPLAY
+    if (!safe) display.splash();
+    else if (display.hwPresent()) display.safe_mode();
+#endif
+    (void)safe;
   }
 
   // Blocks until released. In safe mode it can only do a full reset, never offline
@@ -140,7 +145,11 @@ namespace BootHooks {
                                                 safe ? +[] {} : &displayWifiDisabled, displayWipe);
     if (safe && hold == ButtonHold::OFFLINE) {
       corium::Log::console(PSTR("BOOT: safe mode - offline ignored"));
-      hold = ButtonHold::NONE;
+      hold = ButtonHold::CANCELLED;
+    }
+    if (hold == ButtonHold::CANCELLED) {
+      displayCancelled(safe);
+      return ButtonHold::NONE;
     }
     if (hold != ButtonHold::NONE) displayDisableTimeout();
     return hold;

@@ -33,7 +33,8 @@ class DisplayBackend {
     virtual bool screen(const uint8_t*& buf, uint16_t& w, uint16_t& h) = 0;
     virtual void reload() {}
     virtual bool present() { return true; }
-    virtual bool splash() { return false; }   // the startup screen is on the glass
+    virtual void splash() {}                     // draws the startup page
+    virtual uint32_t splash_left() { return 0; }   // ms it still has
     virtual bool takes(uint8_t type) = 0;   // display.type it draws
     virtual void unchosen() {}              // another backend was picked
 
@@ -48,7 +49,7 @@ class DisplayBackend {
 #endif
 #ifdef GEIGER_PUSHBUTTON
     virtual void offline() {}
-    virtual void wipe(int seconds) { (void)seconds; }   // 0 = release to wipe
+    virtual void wipe(int seconds) { (void)seconds; }   // to armed, minus = to cancel, 0 = resetting
     virtual void screen_mode(unsigned long now, bool auto_off) { (void)now; (void)auto_off; }
 #endif
 };
