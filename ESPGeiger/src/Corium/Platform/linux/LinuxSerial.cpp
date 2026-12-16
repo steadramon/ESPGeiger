@@ -235,7 +235,12 @@ bool LinuxSerial::applyOpen(bool loud) {
   int bits, stop;
   char par;
   decode(_cfg, &bits, &par, &stop);
-  say("geiger tty %s: %u %d%c%d", label(), (unsigned)_baud, bits, par, stop);
+  char l[sizeof(_said)];
+  snprintf(l, sizeof(l), "geiger tty %s: %u %d%c%d", label(), (unsigned)_baud, bits, par, stop);
+  if (strcmp(l, _said) != 0) {
+    snprintf(_said, sizeof(_said), "%s", l);
+    say("%s", l);
+  }
   return true;
 }
 
@@ -330,6 +335,7 @@ void LinuxSerial::reset() {
   _fixed = _begun = _outage = _pendingBack = _held = false;
   _on = true;
   _backoff = BACKOFF_MIN_MS;
+  _said[0] = 0;
   snprintf(_name, sizeof(_name), "pty");
 }
 

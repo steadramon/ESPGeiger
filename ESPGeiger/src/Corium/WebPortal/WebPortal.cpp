@@ -297,6 +297,7 @@ static const char R_NETWORK[]  PROGMEM = "/network";
 static const char R_SCAN[]     PROGMEM = "/wifiscan";
 static const char R_SAVE[]     PROGMEM = "/wifisave";
 static const char R_EXPORT[]   PROGMEM = "/export";
+#ifndef CORIUM_LINUX
 static const char R_CLOCK[]    PROGMEM = "/clock";
 
 // Sets the clock from the browser, only while nothing else has set it
@@ -308,6 +309,7 @@ static void hClock(EGHttpRequest& req, EGHttpResponse& res, void*) {
   }
   res.send(200, FPSTR(HTTP_CT_PLAIN), FPSTR(W_OK_TEXT));
 }
+#endif
 
 void corium::WebPortal::on(EGHttpServer& http, const corium::WebRoute* rows, size_t n) {
   for (size_t i = 0; i < n; i++) {
@@ -354,7 +356,9 @@ void corium::WebPortal::begin(uint16_t port) {
 #endif
     {R_EXPORT,   &corium::WebPortal::hExport,         R::GET},
     {P_IMPORT,   &corium::WebPortal::hImport,         R::POST},
+#ifndef CORIUM_LINUX
     {R_CLOCK,    hClock,                      R::POST},
+#endif
   };
   _http.on(F("/"), R::GET, &corium::WebPortal::hRoot, this);
   on(_http, ROUTES, sizeof(ROUTES) / sizeof(ROUTES[0]));
@@ -785,10 +789,14 @@ static void hNotFound(EGHttpRequest&, EGHttpResponse& res, void*) {
 #endif
 
 // /status links to id=time
+#ifdef CORIUM_LINUX
+static const char CLOCK_SET[] PROGMEM = "<p id=time>Clock not set: this host's clock isn't synced</p>";
+#else
 static const char CLOCK_SET[] PROGMEM =
   "<p id=time>Clock not set <button type=button class='btn-sm btn-o' onclick=\"fetch('/clock',{method:'POST',"
   "body:new URLSearchParams({e:Math.floor(Date.now()/1e3)})}).then(()=>location.reload())\">"
   "Set from this browser</button></p>";
+#endif
 
 #ifdef CORIUM_LINUX
 // a host: the time and the factory reset, the OS has the network

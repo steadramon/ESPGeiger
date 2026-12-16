@@ -79,6 +79,7 @@ class LinuxSerial {
     int _cfg = 0;
     bool _outage = false;                // lost or never opened, said once
     bool _pendingBack = false;           // reopened, not yet said so
+    char _said[300] = "";                // last open line logged
     bool _got = false;                   // a byte since the last open
     uint64_t _openedMs = 0, _nextMs = 0;
     uint32_t _backoff = 1000;
