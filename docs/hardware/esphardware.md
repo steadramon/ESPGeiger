@@ -28,7 +28,7 @@ For ESP32-S3, the **[ESP32-S3-WROOM-1 N16R8](https://s.click.aliexpress.com/e/_c
 
 ### ESP-S2
 
-S2 boards with native USB and 4 MB flash, like the **[Lolin S2 Mini](https://s.click.aliexpress.com/e/_c388T7W1)** (Wemos D1 Mini footprint) and **S2 Pico**, take the `esp32s2_*` builds. The first flash needs the board in download mode by hand: hold **0**, tap **RST**, let go of **0**, then press **RST** once the flash is done. After that, updates go over the web as on any other board.
+S2 boards with native USB and 4 MB flash, like the **[Lolin S2 Mini](https://s.click.aliexpress.com/e/_c388T7W1)** (Wemos D1 Mini footprint) and **S2 Pico**, take the `esp32s2_*` builds. The first flash needs the board in download mode by hand: hold **0**, tap **RST**, let go of **0**, then press **RST** once the flash is done. After that, updates go over the web as on any other board, as long as the S2 has PSRAM (both of these have 2 MB). Without it there isn't enough free memory for a web update, so update over USB.
 
 ### ESP-C3
 
@@ -58,6 +58,7 @@ Several popular ESP32 / ESP8266 boards ship with an SSD1306 OLED soldered to the
 | **Heltec WiFi Kit 32 V2** | ESP32 classic | 4 / 15 | GPIO 16 | `esp32_*` | Set SDA=4 / SCL=15 / RST=16 from Config page after flashing. |
 | **Heltec WiFi LoRa 32 V3** | ESP32-S3 | 17 / 18 | GPIO 21 | `esp32s3_*` | Set SDA=17 / SCL=18 / RST=21 from Config page after flashing. |
 | **TTGO LoRa32 V1** | ESP32 classic | 4 / 15 | GPIO 16 | `esp32_*` | Same recipe as Heltec V2. |
+| **Lolin S2 Pico** | ESP32-S2 | 8 / 9 (default) | GPIO 18 | `esp32s2_*` | 128x32 panel, shows random dots until it is set up. Set Display type to 128x32 and Reset pin to 18 from the Config page, or over USB: `set display.type 9`, `set display.rst 18`, `reboot`. |
 | **LilyGo T-Beam** | ESP32 classic | 21 / 22 | none | `esp32_*` | Set SDA=21 / SCL=22 from the Config page after flashing (firmware default is 4 / 5). |
 | **[MINI ESP32-S3-N16R8](https://s.click.aliexpress.com/e/_c3dXGAQt)** (sold as "XH-S3E-AI"; small purple board, onboard speaker + mic + button + NeoPixel + OLED header) <br><img src="img/xh-s3e-ai.png" width="240"/> | ESP32-S3 (16 MB flash, 8 MB PSRAM) | 41 / 42 (fixed) | none | `xh_s3e_*` | Dedicated env set; board pins fixed in build flags, counter RX/TX still settable. See [buildtargets](/dev/buildtargets#audio-tick-esp32-s3-only). |
 
