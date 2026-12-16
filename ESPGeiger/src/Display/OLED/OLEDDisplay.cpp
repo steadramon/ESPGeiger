@@ -58,11 +58,6 @@ CORIUM_PSTR(K_RST,  "rst");
 CORIUM_PSTR(K_FLIP, "flip");
 
 static const uint8_t HIST = 45;   // seconds
-static const uint8_t GRAPH_TOP = 35;
-static const uint8_t GRAPH_BOT = 63;
-static const uint8_t GRAPH_W   = 2 * HIST;
-static const uint8_t GRAPH_H   = 24;
-static const uint8_t LABEL_X   = GRAPH_W + 3;
 
 static void format_cpm(char* buf, size_t bufsz, float cpm) {
   if (cpm < 10.0f) format_f(buf, bufsz, cpm, 1);
@@ -177,7 +172,11 @@ static void drawTPString(SSD1306Display& d, int16_t x, int16_t y_top,
   }
 }
 
-void SSD1306Display::drawStrP(int16_t x, int16_t y, const char* s) {
+static void text12(SSD1306Display& d, int16_t x, int16_t y, const char* s) {
+  drawTPString(d, x, y, DialogInput_plain_12, s);
+}
+
+void SSD1306Display::drawStr(int16_t x, int16_t y, const char* s) {
   if (!s) return;
   // raw bytes, no utf-8
   int16_t cx = x;
@@ -331,7 +330,7 @@ uint8_t SSD1306Display::render(unsigned long now) {
     setFont(isTiny() ? U8G2_FONT_ARIAL_10 : U8G2_FONT_ARIAL_16);
     int16_t y = 20;
     if (isShort()) y = 8;
-    drawStrP(0, y, _notice);
+    drawStr(0, y, _notice);
     return DR_FULL;
   }
 #endif
@@ -423,8 +422,7 @@ void SSD1306Display::take_events(unsigned long now) {
   const char* n = Notice::shown();
   if (n != _notice) {
     _notice = n;
-    oled_last_update = 0;
-    _next_render_due = now;
+    full_frame(now);
   }
 #endif
   uint16_t ev = display.events();
@@ -506,7 +504,7 @@ void SSD1306Display::page_tiny_dose() {
   setFont(U8G2_FONT_ARIAL_16);
   drawStr(0, 0, buf);
   setFont(U8G2_FONT_ARIAL_10);
-  drawStrP(0, 16, PSTR("uSv/h"));
+  drawStr(0, 16, PSTR("uSv/h"));
   char cpmbuf[8];
   format_cpm(cpmbuf, sizeof(cpmbuf), display.shown_cpm());
   snprintf_P(buf, sizeof(buf), PSTR("%s CPM"), cpmbuf);
@@ -525,13 +523,13 @@ void SSD1306Display::page_tiny_net() {
   } else if (corium::Wifi::ap) {
     // The hotspot's name is the hostname
     corium::Wifi::formatIP(buf, sizeof(buf));
-    drawStrP(0, 2,  PSTR("Hotspot"));
-    drawStr (0, 15, fit_str(*this, corium::DeviceInfo::hostname(), 71));
-    drawStr (0, 28, fit_str(*this, buf, 71));
+    drawStr(0, 2,  PSTR("Hotspot"));
+    drawStr(0, 15, fit_str(*this, corium::DeviceInfo::hostname(), 71));
+    drawStr(0, 28, fit_str(*this, buf, 71));
   } else {
-    drawStrP(0, 2,  PSTR("Offline"));
-    drawStr (0, 15, fit_str(*this, corium::DeviceInfo::hostname(), 71));
-    drawStr (0, 28, fit_str(*this, corium::DeviceInfo::uptimeString(), 71));
+    drawStr(0, 2,  PSTR("Offline"));
+    drawStr(0, 15, fit_str(*this, corium::DeviceInfo::hostname(), 71));
+    drawStr(0, 28, fit_str(*this, corium::DeviceInfo::uptimeString(), 71));
   }
 }
 
@@ -571,40 +569,13 @@ void SSD1306Display::page_tiny_meter() {
 
 #endif  // DISP_HAS_TINY (page_tiny)
 
-// 128x32: cpm and icons on top, usv and the graph under
-static const uint8_t S_GRAPH_X   = OLED_WIDTH - 1 - HIST;
-static const uint8_t S_GRAPH_TOP = 17;
-static const uint8_t S_GRAPH_BOT = 31;
-
-// One bar a second, no labels
-bool SSD1306Display::graph_short() {
-  int hist[HIST];
-  uint16_t n = (uint16_t)egm_history(hist, HIST);
-  int32_t lo = 0;
-  int32_t hi = 0;
-  int k = 1;
-  bool counts = n > 0 && hist_range(hist, n, lo, hi, k);
-
-  setDrawColor(0);
-  drawBox(S_GRAPH_X - 1, 16, OLED_WIDTH - S_GRAPH_X + 1, 16);
-  setDrawColor(1);
-  drawLine(S_GRAPH_X, S_GRAPH_BOT, OLED_WIDTH - 1, S_GRAPH_BOT);
-  if (!counts) return true;
-  int x = S_GRAPH_X + HIST - n;
-  for (uint16_t i = 0; i < n; i++, x++) {
-    int y = S_GRAPH_BOT - 1 - (int)map((long)hist[i], (long)lo, (long)hi, 0, S_GRAPH_BOT - 1 - S_GRAPH_TOP);
-    drawLine(x, y, x, S_GRAPH_BOT - 1);
-  }
-  return true;
-}
-
 // three text lines, 128x32 packs them closer
 void SSD1306Display::lines(int16_t x, const char* a, const char* b, const char* c) {
   int16_t y = isShort() ? 0 : 2, step = isShort() ? 11 : 15;
   setFont(U8G2_FONT_ARIAL_10);
-  drawStrP(x, y, a);
-  drawStrP(x, y + step, b);
-  drawStrP(x, y + 2 * step, c);
+  drawStr(x, y, a);
+  drawStr(x, y + step, b);
+  drawStr(x, y + 2 * step, c);
 }
 
 void SSD1306Display::page_short_net() {
@@ -612,7 +583,7 @@ void SSD1306Display::page_short_net() {
   lines(0, corium::DeviceInfo::hostname(), PSTR("IP:"), corium::DeviceInfo::uptimeString());
   char ip[CORIUM_IPV4_MAX + 1];
   corium::Wifi::formatIP(ip, sizeof(ip));
-  drawStrP(16, 11, ip);
+  drawStr(16, 11, ip);
   if (M_HAS_HV) {
     int32_t hv;
     if (m_hv_volts(&hv)) {
@@ -632,19 +603,19 @@ void SSD1306Display::page_two_full() {
   lines(0, corium::DeviceInfo::hostname(), PSTR("IP:"), nullptr);
   char ip[CORIUM_IPV4_MAX + 1];
   corium::Wifi::formatIP(ip, sizeof(ip));
-  drawStrP(16, 17, ip);
+  drawStr(16, 17, ip);
   int uptime_y = 32;
   if (M_HAS_HV) {
     int32_t hv;
     if (m_hv_volts(&hv)) {
-      drawStrP(0, uptime_y, PSTR("HV:"));
+      drawStr(0, uptime_y, PSTR("HV:"));
       char buf[12];
       format_f(buf, sizeof(buf), (float)hv);
-      drawStrP(20, uptime_y, buf);
+      drawStr(20, uptime_y, buf);
       uptime_y = 47;
     }
   }
-  drawStrP(0, uptime_y, corium::DeviceInfo::uptimeString());
+  drawStr(0, uptime_y, corium::DeviceInfo::uptimeString());
 #if GEIGER_IS_UDPRX(GEIGER_TYPE)
   GeigerUdpRx* rx = gcounter.udp_rx();
   if (rx) {
@@ -657,14 +628,14 @@ void SSD1306Display::page_two_full() {
     } else {
       snprintf_P(buf, sizeof(buf), PSTR("RX waiting"));
     }
-    drawStrP(0, uptime_y + 18, buf);
+    drawStr(0, uptime_y + 18, buf);
 
     uint16_t loss;
     if (rx->loss_pct_x10(&loss)) {
       snprintf_P(buf, sizeof(buf), PSTR("%u.%u%%"),
                  (unsigned)(loss / 10), (unsigned)(loss % 10));
       int16_t w = (int16_t)getStrWidth(buf);
-      drawStrP((int16_t)OLED_WIDTH - w, uptime_y + 18, buf);
+      drawStr((int16_t)OLED_WIDTH - w, uptime_y + 18, buf);
     }
   }
 #endif
@@ -672,9 +643,9 @@ void SSD1306Display::page_two_full() {
 
 void SSD1306Display::page_one_clear() {
   clearBuffer();
-  drawTPString(*this, 0,  5, DialogInput_plain_12, PSTR("CPM:"));
+  text12(*this, 0,  5, PSTR("CPM:"));
   drawXBMP(0, 20, EG_GLYPH_W, EG_GLYPH_H, EGGlyph_mu);
-  drawTPString(*this, EG_GLYPH_W, 20, DialogInput_plain_12, PSTR("Sv/h:"));
+  text12(*this, EG_GLYPH_W, 20, PSTR("Sv/h:"));
   _p1_last.cpm_x10 = 0xFFFFFFFFu;   // makes the values redraw, wifi icon and all
 }
 
@@ -820,20 +791,16 @@ static uint8_t oled_probe_addr() {
 
 // one too wide starts at the edge
 void SSD1306Display::centred(int16_t y, const char* s) {
-  int spare = s_width - (int)getStrWidth(s);
+  char b[40];
+  int spare = s_width - (int)getStrWidth(flashToRam(s, b, sizeof(b)));   // it reads plain bytes
   drawStr(spare > 0 ? spare / 2 : 0, y, s);
-}
-
-void SSD1306Display::centredP(int16_t y, const char* s) {
-  char b[28];
-  centred(y, flashToRam(s, b, sizeof(b)));
 }
 
 // Two big lines in the middle of a 128 wide panel, PROGMEM
 void SSD1306Display::big_lines(const char* a, const char* b) {
   setFont(U8G2_FONT_ARIAL_16);
-  centredP(isShort() ? 0 : OLED_HEIGHT / 2 - 20, a);
-  centredP(isShort() ? 16 : OLED_HEIGHT / 2, b);
+  centred(isShort() ? 0 : OLED_HEIGHT / 2 - 20, a);
+  centred(isShort() ? 16 : OLED_HEIGHT / 2, b);
 }
 
 #if DISP_HAS_TINY
@@ -860,18 +827,18 @@ void SSD1306Display::draw_logo(const char* line) {
   if (isShort()) {
     drawXBMP(17, 3, 25, 25, ESPLogoTiny);
     lines(47, APP_NAME, nullptr, line);
-    drawStrP(48, 11, RELEASE_VERSION);
+    drawStr(48, 11, RELEASE_VERSION);
     return;
   }
 #endif
   drawXBMP(3, 0, 51, 51, ESPLogo);
   setFont(U8G2_FONT_ARIAL_10);
-  drawStrP(58, 10, APP_NAME);
-  drawStrP(59, 24, RELEASE_VERSION);   // its 0 sits a pixel left of the E
+  drawStr(58, 10, APP_NAME);
+  drawStr(59, 24, RELEASE_VERSION);   // its 0 sits a pixel left of the E
 #ifdef ESPGEIGER_HW32
-  drawStrP(58, draw_serial() ? 38 : 42, line);
+  drawStr(58, draw_serial() ? 38 : 42, line);
 #else
-  drawStrP(58, 42, line);
+  drawStr(58, 42, line);
 #endif
 }
 
@@ -982,18 +949,29 @@ void SSD1306Display::fx(unsigned long now) {
 }
 
 void SSD1306Display::redraw(unsigned long now) {
+  full_frame(now);
+  loop(now);
+}
+
+// the next frame is a whole one, due now
+void SSD1306Display::full_frame(unsigned long now) {
   oled_last_update = 0;
   _send_rows_left = 0;
   _next_render_due = now;
-  loop(now);
+}
+
+// back to the pages after a message
+void SSD1306Display::resume() {
+  full_frame(corium::fastMillis());
+  corium::Registry::every(&display, loop_ms());
 }
 
 // 128x64, centred with room for a pass row or not. Returns that row
 static uint8_t join_rows(SSD1306Display& d, const char* title, const char* host, bool pass) {
   uint8_t y = pass ? 4 : 10;
-  drawTPString(d, 0, y, DialogInput_plain_12, title);
-  drawTPString(d, 0, y + 14, DialogInput_plain_12, PSTR("Join WiFi:"));
-  drawTPString(d, 0, y + 28, DialogInput_plain_12, host);
+  text12(d, 0, y, title);
+  text12(d, 0, y + 14, PSTR("Join WiFi:"));
+  text12(d, 0, y + 28, host);
   return y + 42;
 }
 
@@ -1002,13 +980,13 @@ void SSD1306Display::setup_wifi(const char* s, bool pass) {
 #if DISP_HAS_TINY
   if (isTiny()) {
     setFont(U8G2_FONT_ARIAL_10);
-    drawStrP(0, 2,  PSTR("Setup portal"));
+    drawStr(0, 2,  PSTR("Setup portal"));
     const char* host = s ? s : "";
     const char* dash = strrchr(host, '-');
     char line[16];
     snprintf_P(line, sizeof(line), PSTR("AP: %s"), dash ? dash + 1 : host);
     drawStr(0, 15, line);
-    if (pass) drawStrP(0, 28, PSTR("Web password"));
+    if (pass) drawStr(0, 28, PSTR("Web password"));
     sendBuffer();
     return;
   }
@@ -1022,7 +1000,7 @@ void SSD1306Display::setup_wifi(const char* s, bool pass) {
   uint8_t y = join_rows(*this, PSTR("Setup portal"), s, pass);
   if (pass) {
     setFont(U8G2_FONT_ARIAL_10);
-    drawStrP(0, y + 2, PSTR("Pass: web password"));
+    drawStr(0, y + 2, PSTR("Pass: web password"));
   }
   sendBuffer();
 }
@@ -1054,7 +1032,7 @@ bool SSD1306Display::show_code(const char* host, const char* code, bool portal) 
     drawStr(0, 11, b);
   } else {
     uint8_t y = join_rows(*this, title, host, true);
-    drawTPString(*this, 0, y, DialogInput_plain_12, PSTR("Pass:"));
+    text12(*this, 0, y, PSTR("Pass:"));
     drawTPString(*this, 42, y, DialogInput_plain_12, code, strlen(code) > 8 ? 1 : 2);   // W and M touch without
   }
   sendBuffer();
@@ -1070,10 +1048,7 @@ bool SSD1306Display::setup_code(corium::AppHooks::SetupScreen op, const char* ho
       return _present && !s_bus.lost();
     case AppHooks::SCREEN_END:
       reload();   // the brightness pref is back
-      oled_last_update = 0;   // full frame
-      _send_rows_left = 0;
-      _next_render_due = corium::fastMillis();
-      corium::Registry::every(&display, loop_ms());
+      resume();
       return true;
     default:
       return show_code(host, code, op == AppHooks::SCREEN_PORTAL);
@@ -1087,7 +1062,7 @@ void SSD1306Display::safe_mode() {
   clearBuffer();
   const bool big = !isTiny() && !isShort();
   if (big) drawXBMP(50, 10, 27, 24, ESPWarning);
-  drawTPString(*this, big ? 32 : 0, big ? 42 : 6, DialogInput_plain_12, PSTR("Safe mode"));
+  text12(*this, big ? 32 : 0, big ? 42 : 6, PSTR("Safe mode"));
   sendBuffer();
 }
 
@@ -1112,17 +1087,17 @@ void SSD1306Display::wipeCountdown(int seconds_left) {
   }
 #endif
   if (isShort()) {
-    drawStrP(0, 0,  PSTR("Offline mode armed"));
-    drawStrP(0, 11, PSTR("Hold to factory reset"));
+    drawStr(0, 0,  PSTR("Offline mode armed"));
+    drawStr(0, 11, PSTR("Hold to factory reset"));
     snprintf_P(line, sizeof(line), PSTR("%ds"), seconds_left);
     drawStr(0, 22, line);
     sendBuffer();
     return;
   }
-  centredP(26, PSTR("Hold to factory reset"));
+  centred(26, PSTR("Hold to factory reset"));
   snprintf_P(line, sizeof(line), PSTR("%ds"), seconds_left);
   setFont(U8G2_FONT_ARIAL_16);
-  centredP(4, PSTR("Offline mode"));
+  centred(4, PSTR("Offline mode"));
   centred(44, line);
   sendBuffer();
 }
@@ -1130,7 +1105,7 @@ void SSD1306Display::wipeCountdown(int seconds_left) {
 void SSD1306Display::wiping() {
   if (!take_screen()) return;
   setFont(isTiny() ? U8G2_FONT_ARIAL_10 : U8G2_FONT_ARIAL_16);
-  centredP(isTiny() ? 14 : isShort() ? 8 : 24, PSTR("Resetting..."));
+  centred(isTiny() ? 14 : isShort() ? 8 : 24, PSTR("Resetting..."));
   sendBuffer();
 }
 
@@ -1152,10 +1127,10 @@ void SSD1306Display::wipeReady(int seconds_left) {
   }
 #endif
   setFont(U8G2_FONT_ARIAL_16);
-  centredP(0, PSTR("Release for"));
-  centredP(18, PSTR("factory reset"));
+  centred(0, PSTR("Release for"));
+  centred(18, PSTR("factory reset"));
   setFont(U8G2_FONT_ARIAL_10);
-  centredP(39, PSTR("Continue hold"));
+  centred(39, PSTR("Continue hold"));
   char line[24];
   snprintf_P(line, sizeof(line), PSTR("%ds to cancel"), seconds_left);
   centred(51, line);
@@ -1170,8 +1145,8 @@ void SSD1306Display::screen_mode(unsigned long now, bool auto_off) {
   const char* state = auto_off ? PSTR("auto off") : PSTR("always on");
   if (isTiny() || isShort()) {
     setFont(isTiny() ? U8G2_FONT_ARIAL_10 : U8G2_FONT_ARIAL_16);
-    drawStrP(0, 0, EG_W_SCREEN);
-    drawStrP(0, isTiny() ? 20 : 16, state);
+    drawStr(0, 0, EG_W_SCREEN);
+    drawStr(0, isTiny() ? 20 : 16, state);
   } else {
     big_lines(EG_W_SCREEN, state);
   }
@@ -1183,8 +1158,21 @@ void SSD1306Display::screen_mode(unsigned long now, bool auto_off) {
 }
 #endif
 
+// page one graph: cleared from cx, top. Bars from x, w wide, h tall
+struct GraphAt { uint8_t cx, top, x, bot, w, h; };
+static const GraphAt G_64 PROGMEM = {0, 35, 0, 63, 2, 24};
+static const GraphAt G_32 PROGMEM = {81, 16, 82, 31, 1, 13};   // usv is on its left, no labels
+
+static void graph_label(SSD1306Display& d, uint8_t y, int32_t v) {
+  char buf[12];
+  snprintf_P(buf, sizeof(buf), W_FMT_D, (int)v);
+  drawTPString(d, 2 * HIST + 3, y, Open_Sans_Digits_10, buf);
+}
+
+// One bar a second
 bool SSD1306Display::page_one_graph() {
-  if (isShort()) return graph_short();
+  GraphAt g;
+  memcpy_P(&g, isShort() ? &G_32 : &G_64, sizeof(g));
   int hist[HIST];
   uint16_t n = (uint16_t)egm_history(hist, HIST);
   int32_t lo = 0;
@@ -1193,28 +1181,22 @@ bool SSD1306Display::page_one_graph() {
   bool counts = n > 0 && hist_range(hist, n, lo, hi, k);
 
   setDrawColor(0);
-  drawBox(0, GRAPH_TOP, OLED_WIDTH, GRAPH_BOT - GRAPH_TOP + 1);
+  drawBox(g.cx, g.top, OLED_WIDTH - g.cx, g.bot - g.top + 1);
   setDrawColor(1);
-  drawLine(0, GRAPH_BOT, GRAPH_W, GRAPH_BOT);
-  drawLine(GRAPH_W, GRAPH_TOP, GRAPH_W, GRAPH_BOT);
-  if (n > 0) {
-    int x_start = 2 * (HIST - n);
-    char buf[8];
-    if (!counts) {
-      snprintf_P(buf, sizeof(buf), W_FMT_D, 0);
-      drawTPString(*this, LABEL_X, 55, Open_Sans_Digits_10, buf);
-      return true;
-    }
-    for (uint16_t i = 0; i < n; i++) {
-      int y = ((map((long)hist[i], (long)lo, (long)hi, 0, GRAPH_H)) * (-1)) + GRAPH_BOT - 1;
-      drawFrame(x_start + i * 2, y, 2, (GRAPH_BOT - y));
-    }
-    if (k > 1) { lo /= 10; hi /= 10; }
-    snprintf_P(buf, sizeof(buf), W_FMT_D, (int)lo);
-    drawTPString(*this, LABEL_X, 55, Open_Sans_Digits_10, buf);
-    snprintf_P(buf, sizeof(buf), W_FMT_D, (int)hi);
-    drawTPString(*this, LABEL_X, GRAPH_TOP, Open_Sans_Digits_10, buf);
+  drawBox(g.x, g.bot, g.w * HIST + 1, 1);
+  if (!isShort()) drawBox(2 * HIST, g.top, 1, g.bot - g.top);
+  if (!counts) {
+    if (n > 0 && !isShort()) graph_label(*this, 55, 0);
+    return true;
   }
+  int x = g.x + g.w * (HIST - n);
+  for (uint16_t i = 0; i < n; i++, x += g.w) {
+    int y = g.bot - 1 - (int)map((long)hist[i], (long)lo, (long)hi, 0, g.h);
+    drawBox(x, y, g.w, g.bot - y);
+  }
+  if (isShort()) return true;
+  graph_label(*this, 55, lo / k);
+  graph_label(*this, g.top, hi / k);
   return true;
 }
 
@@ -1267,19 +1249,19 @@ static const uint8_t* trend_glyph(bool warn, int8_t trend) {
 static void draw_usv(SSD1306Display& d, bool none, float dusv, int16_t x, int16_t y, bool unit) {
   if (none) {
 #if GEIGER_IS_UDPRX(GEIGER_TYPE)
-    drawTPString(d, x, y, DialogInput_plain_12, PSTR("no signal?"));
+    text12(d, x, y, PSTR("no signal?"));
 #else
-    drawTPString(d, x, y, DialogInput_plain_12, PSTR("check tube?"));
+    text12(d, x, y, PSTR("check tube?"));
 #endif
     return;
   }
   char buf[16];
   format_f(buf, sizeof(buf), dusv);
-  drawTPString(d, x, y, DialogInput_plain_12, buf);
+  text12(d, x, y, buf);
   if (!unit) return;
   x += (int16_t)strlen(buf) * pgm_read_byte(DialogInput_plain_12) + 3;
   d.drawXBMP(x, y, EG_GLYPH_W, EG_GLYPH_H, EGGlyph_mu);
-  drawTPString(d, x + EG_GLYPH_W, y, DialogInput_plain_12, PSTR("Sv/h"));
+  text12(d, x + EG_GLYPH_W, y, PSTR("Sv/h"));
 }
 
 void SSD1306Display::draw_p1_values(const P1& p, float dusv) {
@@ -1302,10 +1284,10 @@ void SSD1306Display::draw_p1_values(const P1& p, float dusv) {
   draw_usv(*this, p.flags & P1_NO_COUNTS, dusv, a.vx, a.vy, isShort());
   if (isShort()) {
     setFont(U8G2_FONT_ARIAL_10);
-    drawStrP(70, 3, PSTR("CPM"));
+    drawStr(70, 3, PSTR("CPM"));
   }
   if (p.mode != P1_LIVE) {
-    drawTPString(*this, 98, a.my, DialogInput_plain_12, p.mode == P1_WARMING ? PSTR("W") : PSTR("S"));
+    text12(*this, 98, a.my, p.mode == P1_WARMING ? PSTR("W") : PSTR("S"));
   }
   if (p.snd) {
     drawXBMP(110, 0, 8, 16, _iconimage_remotext);
@@ -1321,7 +1303,7 @@ void SSD1306Display::page_three_full() {
   clearBuffer();
   lines(0, GEIGER_MODEL, PSTR(RELEASE_VERSION " / " GIT_VERSION), corium::DeviceInfo::buildDate());
   if (!isShort()) {
-    drawStrP(0, 47, ME);
+    drawStr(0, 47, ME);
     return;
   }
   // Right of the model, if it fits
@@ -1337,23 +1319,17 @@ static const unsigned long MTX_T2 = 300;
 static const unsigned long MTX_T3 = 800;
 static const unsigned long MTX_T4 = 2000;
 
-struct MatrixCtx {
-  uint8_t cps_factor;
-};
-
-static MatrixCtx matrix_ctx(unsigned long typical) {
-  MatrixCtx c;
-  if      (typical < 200)  c.cps_factor = 8;
-  else if (typical < 500)  c.cps_factor = 7;
-  else if (typical < 1000) c.cps_factor = 6;
-  else if (typical < 2000) c.cps_factor = 5;
-  else                     c.cps_factor = 4;
-  return c;
+// typical = ms between clicks
+static uint8_t cps_factor(unsigned long typical) {
+  if (typical < 200)  return 8;
+  if (typical < 500)  return 7;
+  if (typical < 1000) return 6;
+  if (typical < 2000) return 5;
+  return 4;
 }
 
-static void drop_speed(unsigned long delta_ms, const MatrixCtx& ctx,
-                       uint8_t multiplier, uint32_t r,
-                       uint8_t& out_speed, uint8_t& out_tail) {
+// the caller sets x and y
+static void start_drop(Drop& d, unsigned long delta_ms, uint8_t factor, uint8_t multiplier, uint32_t r) {
   uint8_t s_min = 2, s_max = 3;
   if      (delta_ms < MTX_T1) { s_min = 6; s_max = 9; }
   else if (delta_ms < MTX_T2) { s_min = 5; s_max = 8; }
@@ -1362,7 +1338,7 @@ static void drop_speed(unsigned long delta_ms, const MatrixCtx& ctx,
   // 0..range-1
   uint16_t r_band = (r >> 21) & 0x7FF;
   uint8_t band_speed = s_min + (uint8_t)(((uint32_t)r_band * (s_max - s_min + 1)) >> 11);
-  uint16_t raw_spd = (uint16_t)band_speed * multiplier * ctx.cps_factor;
+  uint16_t raw_spd = (uint16_t)band_speed * multiplier * factor;
   uint8_t spd = (uint8_t)(raw_spd >> 3);
   spd = (spd + 4) & 0xF8;
   if (spd < 8) spd = 8;
@@ -1374,8 +1350,10 @@ static void drop_speed(unsigned long delta_ms, const MatrixCtx& ctx,
   uint8_t tail = (tail_max == tail_min)
                  ? tail_min
                  : (tail_min + (uint8_t)(((uint16_t)r_jitter * (tail_max - tail_min + 1)) >> 8));
-  out_speed = spd;
-  out_tail  = tail;
+  d.alive = true;
+  d.speed = spd;
+  d.tail = tail;
+  d.seed = (uint8_t)GRNG::fast_uint32();
 }
 
 static const unsigned long MTX_IDLE_MS = 1500;   // no counts yet
@@ -1391,7 +1369,7 @@ static void seed_drops(Drop* drops) {
   size_t hist_n = egm_history(hist, HIST);
   float cps = display.cps();
   unsigned long typical = (cps > 0.05f) ? (unsigned long)(1000.0f / cps) : MTX_IDLE_MS;
-  MatrixCtx ctx = matrix_ctx(typical);
+  uint8_t factor = cps_factor(typical);
   for (uint8_t i = 0; i < MTX_SEED_DROPS; i++) {
     uint32_t r = GRNG::fast_uint32();
     unsigned long sample_delta_ms = 5000;
@@ -1399,14 +1377,9 @@ static void seed_drops(Drop* drops) {
       int cpm_sample = hist[(r >> 12) % hist_n];
       if (cpm_sample > 0) sample_delta_ms = 60000UL / (unsigned long)cpm_sample;
     }
-    uint8_t spd, tail;
-    drop_speed(sample_delta_ms, ctx, MTX_FULL, r, spd, tail);
-    drops[i].alive = true;
-    drops[i].x = (uint8_t)((r >> 4) & 0x7F);
-    drops[i].y = (int16_t)((r >> 26) & 0x3F);
-    drops[i].speed = spd;
-    drops[i].tail = tail;
-    drops[i].seed = (uint8_t)GRNG::fast_uint32();
+    start_drop(drops[i], sample_delta_ms, factor, MTX_FULL, r);
+    drops[i].x = (r >> 4) & 0x7F;
+    drops[i].y = (r >> 26) & 0x3F;
   }
 }
 
@@ -1438,28 +1411,23 @@ static uint8_t pick_col(uint32_t r, uint8_t thresh, uint8_t shift) {
 static void spawn_drops(Drop* drops, unsigned long blip_us) {
   unsigned long delta_ms = (blip_us - s_mtx_blip_us) / 1000;
   s_mtx_blip_us = blip_us;
-  MatrixCtx ctx = matrix_ctx(recent_gap_ms());
+  uint8_t factor = cps_factor(recent_gap_ms());
   uint8_t alive_count = 0;
   for (uint8_t i = 0; i < MATRIX_DROPS; i++) if (drops[i].alive) alive_count++;
   uint8_t alive_factor = (alive_count < 3) ? (4 + alive_count * 2) : MTX_FULL;
   uint8_t to_spawn = 1;
   if      (delta_ms < MTX_T1) to_spawn = 3;
   else if (delta_ms < MTX_T2) to_spawn = 2;
-  uint8_t prox_thresh = (ctx.cps_factor >> 1);
+  uint8_t prox_thresh = (factor >> 1);
   uint8_t prox_shift  = prox_thresh + 3;
   for (uint8_t s = 0; s < to_spawn; s++) {
     Drop* d = free_drop(drops);
     if (!d) return;
     uint32_t r = GRNG::fast_uint32();
     uint8_t col = pick_col(r, prox_thresh, prox_shift);
-    uint8_t spd, tail;
-    drop_speed(delta_ms, ctx, alive_factor, r, spd, tail);
-    d->alive = true;
+    start_drop(*d, delta_ms, factor, alive_factor, r);
     d->x = col;
     d->y = (alive_factor < MTX_FULL) ? 0 : -(int16_t)((r >> 16) & 0x1F);
-    d->speed = spd;
-    d->tail  = tail;
-    d->seed  = (uint8_t)(GRNG::fast_uint32() & 0xFF);
     alive_count++;
     if (alive_count >= 3) alive_factor = MTX_FULL;
   }
@@ -1547,9 +1515,7 @@ void SSD1306Display::showOTABanner() {
 void SSD1306Display::endOTABanner() {
   if (!_ota_lock) return;
   _ota_lock = false;
-  oled_last_update = 0;
-  _next_render_due = corium::fastMillis();
-  corium::Registry::every(&display, loop_ms());
+  resume();
 }
 
 bool SSD1306Display::screen(const uint8_t*& buf, uint16_t& w, uint16_t& h) {

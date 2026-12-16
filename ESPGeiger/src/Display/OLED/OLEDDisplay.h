@@ -114,8 +114,8 @@ public:
 
     void setBrightness(uint8_t brightness);
 
-    // u8g2_DrawStr crashes on PROGMEM
-    void drawStrP(int16_t x, int16_t y, const char* s);
+    // PROGMEM or not, u8g2_DrawStr crashes on PROGMEM
+    void drawStr(int16_t x, int16_t y, const char* s);
 
     void loop(unsigned long now) override;
 
@@ -147,9 +147,7 @@ public:
     // no u8g2 api for these
     void setBusClock(uint32_t c)                { _u8g2.u8x8.bus_clock = c; }
     void setI2CAddress(uint8_t a)               { _u8g2.u8x8.i2c_address = a; }
-    void drawStr(int16_t x, int16_t y, const char* s)            { u8g2_DrawStr(&_u8g2, x, y, s); }
     void drawBox(int16_t x, int16_t y, int16_t w, int16_t h)     { u8g2_DrawBox(&_u8g2, x, y, w, h); }
-    void drawFrame(int16_t x, int16_t y, int16_t w, int16_t h)   { u8g2_DrawFrame(&_u8g2, x, y, w, h); }
     void drawLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1){ u8g2_DrawLine(&_u8g2, x0, y0, x1, y1); }
     void drawCircle(int16_t x, int16_t y, int16_t r, uint8_t opt) { u8g2_DrawCircle(&_u8g2, x, y, r, opt); }
     void drawDisc(int16_t x, int16_t y, int16_t r)                { u8g2_DrawDisc(&_u8g2, x, y, r, U8G2_DRAW_ALL); }
@@ -169,6 +167,8 @@ public:
     enum : uint8_t { DR_NONE = 0, DR_TOP = 1, DR_BOT = 2, DR_FULL = 0xFF };
     void page_changed(unsigned long now);
     void redraw(unsigned long now);   // draw a frame now, the page changed
+    void full_frame(unsigned long now);
+    void resume();
     void next_frame(unsigned long now);
     void take_events(unsigned long now);
     bool go_home(unsigned long now);
@@ -201,15 +201,13 @@ public:
       }
     };
     void draw_p1_values(const P1& p, float usv);
-    bool graph_short();
     void lines(int16_t x, const char* a, const char* b, const char* c);   // 128x32, small font
 #ifdef APP_SETUP_CODE
     bool show_code(const char* host, const char* code, bool portal);
 #endif
     void setup_driver();
     void reset_panel();
-    void centred(int16_t y, const char* s);   // not PROGMEM
-    void centredP(int16_t y, const char* s);
+    void centred(int16_t y, const char* s);
     void big_lines(const char* a, const char* b);
 #if DISP_HAS_TINY
     void tiny_logo(int16_t y, const char* version);
