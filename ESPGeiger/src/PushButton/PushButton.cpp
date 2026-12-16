@@ -135,7 +135,6 @@ bool PushButton::isPressed()
 }
 
 static void short_press(uint8_t i) {
-  corium::Log::console(PSTR("Btn: Short"));
   corium::LedSignal::play(LED_ACK);
   corium::Registry::emit(PushButton::TOPIC_PRESS);
   if (i) corium::Registry::emit(PushButton::TOPIC_BACK);
