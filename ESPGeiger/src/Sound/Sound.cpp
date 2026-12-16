@@ -244,7 +244,7 @@ void Sound::start() {
   _duty = lim.dutyPct;
 }
 
-static const unsigned long PLAY_OUT_MAX_MS = 3000;   // a long custom one is cut
+static const unsigned long PLAY_OUT_MAX_MS = 5000;   // a long custom one is cut
 
 // The portal holds the loop, so the tune is played out here
 void Sound::setup_portal() {
