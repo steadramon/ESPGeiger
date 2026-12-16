@@ -824,6 +824,16 @@ void SSD1306Display::centred(int16_t y, const char* s) {
   drawStr(spare > 0 ? spare / 2 : 0, y, s);
 }
 
+// Two big lines in the middle of a 128 wide panel, PROGMEM
+void SSD1306Display::big_lines(const char* a, const char* b) {
+  char l1[12], l2[20];   // drawStr isn't PROGMEM safe
+  flashToRam(a, l1, sizeof(l1));
+  flashToRam(b, l2, sizeof(l2));
+  setFont(U8G2_FONT_ARIAL_16);
+  centred(isShort() ? 0 : OLED_HEIGHT / 2 - 20, l1);
+  centred(isShort() ? 16 : OLED_HEIGHT / 2, l2);
+}
+
 #if DISP_HAS_TINY
 // the pair centred, a long version closes the gap
 void SSD1306Display::tiny_logo(int16_t y, const char* version) {
@@ -1001,7 +1011,7 @@ void SSD1306Display::setup_wifi(const char* s, bool pass) {
   uint8_t y = join_rows(*this, PSTR("Setup portal"), s, pass);
   if (pass) {
     setFont(U8G2_FONT_ARIAL_10);
-    drawStrP(0, y, PSTR("Pass: web password"));
+    drawStrP(0, y + 2, PSTR("Pass: web password"));
   }
   sendBuffer();
 }
@@ -1064,7 +1074,9 @@ void SSD1306Display::safe_mode() {
   start();
   if (!_present) return;
   clearBuffer();
-  drawTPString(*this, 0, 6, DialogInput_plain_12, PSTR("Safe mode"));
+  const bool big = !isTiny() && !isShort();
+  if (big) drawXBMP(50, 10, 27, 24, ESPWarning);
+  drawTPString(*this, big ? 32 : 0, big ? 42 : 6, DialogInput_plain_12, PSTR("Safe mode"));
   sendBuffer();
 }
 
@@ -1134,15 +1146,14 @@ void SSD1306Display::screen_mode(unsigned long now, bool auto_off) {
   if (!_started) return;
   _send_rows_left = 0;
   clearBuffer();
-  const uint8_t* font = U8G2_FONT_ARIAL_16;
-  int16_t y = 20;
-#if DISP_HAS_TINY
-  if (isTiny()) font = U8G2_FONT_ARIAL_10;
-#endif
-  if (isShort()) y = 16;
-  setFont(font);
-  drawStrP(0, 0,  EG_W_SCREEN);
-  drawStrP(0, y, auto_off ? PSTR("auto off") : PSTR("always on"));
+  const char* state = auto_off ? PSTR("auto off") : PSTR("always on");
+  if (isTiny() || isShort()) {
+    setFont(isTiny() ? U8G2_FONT_ARIAL_10 : U8G2_FONT_ARIAL_16);
+    drawStrP(0, 0, EG_W_SCREEN);
+    drawStrP(0, isTiny() ? 20 : 16, state);
+  } else {
+    big_lines(EG_W_SCREEN, state);
+  }
   if (_present) { setPowerSave(0); sendBuffer(); }
   oled_on = true;
   oled_last_update = 0;
@@ -1499,20 +1510,11 @@ void SSD1306Display::page_four_static() {
 
 void SSD1306Display::showOTABanner() {
   if (!take_screen()) return;
-  setFont(U8G2_FONT_ARIAL_16);
-#if DISP_HAS_TINY
-  if (isTiny()) centred(10, "Updating");
-  else
-#endif
-  {
-    // drawStr isn't PROGMEM safe, copy to ram
-    char l1[12], l2[20];
-    flashToRam(W_UPDATE, l1, sizeof(l1));
-    snprintf_P(l2, sizeof(l2), PSTR("in progress..."));
-    int16_t y1 = (OLED_HEIGHT / 2) - 20, y2 = OLED_HEIGHT / 2;
-    if (isShort()) { y1 = 0; y2 = 16; }
-    centred(y1, l1);
-    centred(y2, l2);
+  if (isTiny()) {
+    setFont(U8G2_FONT_ARIAL_16);
+    centred(10, "Updating");
+  } else {
+    big_lines(W_UPDATE, PSTR("in progress..."));
   }
   setPowerSave(0);
   oled_on = true;

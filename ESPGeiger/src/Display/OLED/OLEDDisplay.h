@@ -207,6 +207,7 @@ public:
     void setup_driver();
     void reset_panel();
     void centred(int16_t y, const char* s);   // not PROGMEM
+    void big_lines(const char* a, const char* b);
 #if DISP_HAS_TINY
     void tiny_logo(int16_t y, const char* version);
 #endif
