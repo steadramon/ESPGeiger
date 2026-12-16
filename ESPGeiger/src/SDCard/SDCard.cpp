@@ -41,6 +41,8 @@
 
 CORIUM_PSTR(K_SYNC_MIN, "sync_min");
 CORIUM_PSTR(SD_NOTICE,  "SD card error");
+CORIUM_PSTR(SD_LOCKED,   "The card is locked (read-only).");
+CORIUM_PSTR(SD_NO_WRITE, "Can't write to the card. It may be full or worn out.");
 
 #define SD_NAME_LEN 12   // 8.3, YYYYMMDD.csv
 #define SD_DIR_LEN  6    // YYYYMM
@@ -59,6 +61,7 @@ static const char UNDATED[] = "/undated.csv";
 static const uint32_t UNDATED_DAY = 1;   // _open_day while it's open
 
 SdFat32* sd = nullptr;
+static PGM_P s_why = nullptr;    // why the write probe failed
 static File32* s_dl = nullptr;   // /sd?f=, one at a time, freed when its reply ends
 
 struct MonthEntry {
@@ -141,9 +144,16 @@ static void sd_lifecycle(corium::Lifecycle::Event e) {
   if (e != corium::Lifecycle::OTA_FAILED) sdcard.pauseWriter();
 }
 
+// The card's own lock bits, the slide switch doesn't set them
+static bool card_locked() {
+  csd_t csd;
+  return sd->card()->readCSD(&csd) && (csd.permWriteProtect() || csd.tempWriteProtect());
+}
+
 void SDCard::begin()
 {
   corium::Log::console(PSTR("SDCard: Init ..."));
+  s_why = nullptr;
   sd = new (std::nothrow) SdFat32();
   if (!sd) {
     corium::Log::console(PSTR("SDCard: Init failed, no memory"));
@@ -168,7 +178,8 @@ void SDCard::begin()
   // The dir entry is only written at close and the remove writes again, so check all three
   bool wrote = _file.open("TEST.TMP", O_WRITE | O_CREAT | O_TRUNC);
   if (!wrote || !_file.close() || !sd->remove("TEST.TMP")) {
-    corium::Log::console(PSTR("SDCard: Write probe failed - read-only or full?"));
+    s_why = card_locked() ? SD_LOCKED : SD_NO_WRITE;
+    corium::Log::console(PSTR("SDCard: %s"), s_why);
     fault();
     delete sd;
     sd = nullptr;
@@ -847,7 +858,11 @@ static const char SD_RETRY[] PROGMEM =
 // Logging stopped. Says why with a retry button, the files can still be read
 static void sd_stopped(EGHttpResponse& res) {
   int32_t mb = sdcard.freeMB();
-  if (!sd) res.sendChunk(FPSTR(SD_NO_CARD));
+  if (s_why) {
+    res.sendChunk(F("<p>"));
+    res.sendChunk(FPSTR(s_why));
+  }
+  else if (!sd) res.sendChunk(FPSTR(SD_NO_CARD));
   else if (mb >= 0 && mb <= SD_FULL_MB) res.sendChunk(F("<p>Logging stopped: the card is full.</p>"));
   else res.sendChunk(F("<p>Logging stopped: the card failed to write.</p>"));
   res.sendChunk(FPSTR(SD_RETRY));

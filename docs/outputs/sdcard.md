@@ -48,6 +48,8 @@ The card is ready as soon as it mounts. Its free space is then counted in the ba
 
 Logging stops when the card is full with no file older than a year to clear, or when writes fail three minutes in a row. After failed writes it tries the card again by itself, 1, 2, 4 and 8 minutes later, then every 15 minutes. The SD Logs page says which, and the files already on the card can still be listed and downloaded. **Retry** on that page mounts the card again and starts logging if it can write; free some space or swap the card first.
 
+A card that can't be written when it mounts isn't used at all, and the SD Logs page and the log say why: *The card is locked (read-only)* when the card's own lock is set, otherwise *Can't write to the card. It may be full or worn out*. The slide switch on a full size card or an adapter isn't read.
+
 # Configuration
 
 The SD Card module exposes one setting on the `/param` configuration page:
