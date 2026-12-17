@@ -358,8 +358,10 @@ bool corium::Wifi::putNet(const char* const* fields) {
 
 bool corium::Wifi::saveNetBackup() {
   if (!corium::Fs::begin()) return false;
-  // keep the last good one
-  if (corium::Fs::exists(NET_BACKUP_PATH)) return true;
+  // keep the last good one, a power cut can leave it empty
+  File f = corium::Fs::openR(NET_BACKUP_PATH);
+  if (f && f.size()) return true;
+  f.close();
   char raw[NET_LINES_MAX];
   net_lines(raw, sizeof(raw));
   return corium::Fs::writeWhole(NET_BACKUP_PATH, raw, strlen(raw));
