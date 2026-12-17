@@ -524,7 +524,8 @@ const $=byID,D=document,LS=localStorage,DN=Date.now,
   RE=/^#[0-9a-fA-F]{6}$/;
 let I=x.createImageData(128,64),P=new Uint32Array(I.data.buffer);
 let T=DN(),f=0,t=0,w=128,h=64,s=1;
-const TK='egoled_tint',sv=LS.getItem(TK);
+let TK='egoled_tint';
+const sv=LS.getItem(TK);
 if(sv&&RE.test(sv)){M.value=sv;H.value=sv}
 const sT=()=>LS.setItem(TK,M.value);
 const S=[[0,0,1,0],[1,0,1,1],[1,1,1,2],[0,2,1,2],[0,1,0,2],[0,0,0,1],[0,1,1,1]],DK='#222';
@@ -543,10 +544,16 @@ function rd(b){
 let L;
 function lc(b){
   if(!L){
-    D.head.insertAdjacentHTML('beforeend','<style>#lcd{display:grid;grid-template-columns:repeat(20,1fr);gap:3px 2px;box-sizing:border-box;width:min(512px,84vw);padding:3%;background:#1a3fd0;font:bold min(24px,4vw)/1.4 monospace}#lcd i{font-style:normal;text-align:center;height:1.4em;background:linear-gradient(currentColor,currentColor) 0 0/0 no-repeat #0003}</style>');
+    D.head.insertAdjacentHTML('beforeend','<style>#lcd{display:grid;grid-template-columns:repeat(20,1fr);gap:3px 2px;box-sizing:border-box;width:min(512px,84vw);padding:3%;font:bold min(24px,4vw)/1.4 monospace}#lcd i{font-style:normal;text-align:center;height:1.4em;background:linear-gradient(currentColor,currentColor) 0 0/0 no-repeat #0002}</style>');
     L=D.createElement('div');L.id='lcd';L.innerHTML='<i></i>'.repeat(80);C.replaceWith(L);
+    TK='eglcd_tint';
+    const v=LS.getItem(TK);
+    M.value=H.value=v&&RE.test(v)?v:'#1a3fd0';
   }
-  L.style.color=M.value;
+  const q=[1,3,5].map(i=>hx(M.value,i)),
+    z=q.reduce((a,c,i)=>a+(c/255)**2.2*[.21,.72,.07][i],0)<.25?255:0;
+  L.style.background=M.value;
+  L.style.color='rgb('+q.map(c=>c*.12+z*.88|0)+')';
   [...L.children].forEach((e,i)=>{
     const c=b[4+i];
     e.textContent=c>7?String.fromCharCode(c):c>6?'\xb0':c>5?'\xb5':'';

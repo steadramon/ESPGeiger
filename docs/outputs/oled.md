@@ -68,7 +68,7 @@ Set **SDA pin** and **SCL pin** in the **I2C Bus** section of the Config page (S
 
 # Browser screen viewer
 
-Open **`/screen`** to see a live copy of the display in your browser, with a button for virtual taps. It works with no display attached, so a headless build still shows what the panel would. The page draws the LCD 2004 from its text.
+Open **`/screen`** to see a live copy of the display in your browser, with a button for virtual taps. It works with no display attached, so a headless build still shows what the panel would. The page draws the LCD 2004 from its text, and **Tint** is its backlight colour.
 
 | Path | Returns | Use |
 |---|---|---|
