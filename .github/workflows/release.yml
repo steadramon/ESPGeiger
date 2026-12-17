@@ -23,14 +23,6 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.11"
-      - name: Cache PlatformIO
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.platformio/.cache
-            ~/.platformio/packages
-            ~/.platformio/platforms
-          key: pio-release-${{ runner.os }}-pio6.2.0-${{ hashFiles('platformio.ini', 'environments.ini') }}
       - name: Install platformio
         run: |
           python -m pip install --upgrade pip
