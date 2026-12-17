@@ -470,7 +470,7 @@ static void hScreenBmp(EGHttpRequest&, EGHttpResponse& res, void*) {
   res.endChunked();
 }
 
-// w and h as le16, then the pages. h 0 means w bytes of segments
+// w and h as le16, then the pages. h 0 means w bytes of segments, or the lcd's 80 chars
 static void hScreenBin(EGHttpRequest&, EGHttpResponse& res, void*) {
   const uint8_t* buf = nullptr;
   uint16_t w = 0, h = 0;
@@ -540,6 +540,19 @@ function rd(b){
       x.beginPath();x.moveTo(X+q[0]*20,Y+q[1]*25);x.lineTo(X+q[2]*20,Y+q[3]*25);x.stroke()}
     x.fillStyle=o&128?M.value:DK;x.beginPath();x.arc(X+28,Y+50,3,0,7);x.fill()}
 }
+let L;
+function lc(b){
+  if(!L){
+    D.head.insertAdjacentHTML('beforeend','<style>#lcd{display:grid;grid-template-columns:repeat(20,1fr);gap:3px 2px;box-sizing:border-box;width:min(512px,84vw);padding:3%;background:#1a3fd0;font:bold min(24px,4vw)/1.4 monospace}#lcd i{font-style:normal;text-align:center;height:1.4em;background:linear-gradient(currentColor,currentColor) 0 0/0 no-repeat #0003}</style>');
+    L=D.createElement('div');L.id='lcd';L.innerHTML='<i></i>'.repeat(80);C.replaceWith(L);
+  }
+  L.style.color=M.value;
+  [...L.children].forEach((e,i)=>{
+    const c=b[4+i];
+    e.textContent=c>7?String.fromCharCode(c):c>6?'\xb0':c>5?'\xb5':'';
+    e.style.backgroundSize=(c<6?c*20:0)+'% 88%';
+  });
+}
 M.oninput=()=>{H.value=M.value;sT()};
 H.oninput=()=>{let v=H.value.trim();if(v[0]!=='#')v='#'+v;if(RE.test(v)){M.value=v.toLowerCase();sT()}};
 async function r(){
@@ -549,7 +562,7 @@ async function r(){
       const b=new Uint8Array(await R.arrayBuffer());
       if(b.length>=4){
         const nw=b[0]|(b[1]<<8),nh=b[2]|(b[3]<<8),pg=nh>>3;
-        if(!nh){if(b.length>=9){rd(b);f++}}
+        if(!nh){if(nw==80&&b.length>=84){lc(b);f++}else if(b.length>=9){rd(b);f++}}
         else if(b.length>=4+nw*pg){
           if(nw!==w||nh!==h||I.width!==w*s){
             w=nw;h=nh;s=h==8?3:1;C.width=w*s;C.height=h*s;

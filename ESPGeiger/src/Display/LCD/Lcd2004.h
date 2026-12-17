@@ -50,6 +50,7 @@ class Lcd2004 : public DisplayBackend {
 
   private:
     void second();
+    void shot_second();
     void events(uint16_t ev);
     void render();
     void top(float shown);
@@ -65,7 +66,6 @@ class Lcd2004 : public DisplayBackend {
 
     Hd44780I2c _lcd;
     uint8_t* _mem = nullptr;   // the text it holds, then the frame
-    uint8_t* _shot = nullptr;  // /screen, while it is asked for
     corium::Stamp _sent;
     uint8_t _pos = 0;
     uint8_t _cg = 0;
