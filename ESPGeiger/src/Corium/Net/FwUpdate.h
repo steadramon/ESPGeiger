@@ -74,7 +74,10 @@
 #define FWU_RELEASE_URL "https://github.com/steadramon/ESPGeiger/releases/tag/v"   // then the version
 #endif
 #ifndef FWU_AUTO_DEFAULT
-#define FWU_AUTO_DEFAULT 1   // 1 = a new install has auto install on, 0 = off. The pref default stays off
+#define FWU_AUTO_DEFAULT 1   // 1 = auto on for a new install, 0 = off. Pref default stays off, rc excepted
+#endif
+#ifndef FWU_AUTO_RC
+#define FWU_AUTO_RC 1   // 1 = an rc build's pref default is on, 0 = off like a release
 #endif
 // StationsAPI can ask for a check, the signed manifest still says what happens
 #ifndef FWU_PROMPT

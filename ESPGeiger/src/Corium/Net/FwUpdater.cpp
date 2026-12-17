@@ -60,10 +60,15 @@ CORIUM_PSTR(FW_L_END, "Install window closes (hour)");
 CORIUM_PSTR(FW_P_CHAN, "[a-z]+");
 CORIUM_PSTR(FW_P_HOST, "[A-Za-z0-9._:\\-]+");
 
+static constexpr bool is_rc(const char* v) {
+  return *v && ((v[0] == '-' && v[1] == 'r' && v[2] == 'c') || is_rc(v + 1));
+}
+static constexpr bool AUTO_ON = FWU_AUTO_RC && is_rc(RELEASE_VERSION);
+
 static const Pref FW_PREF_ITEMS[] PROGMEM = {
   {K_CHAN,  nullptr,    nullptr,   "",                    FW_P_CHAN, 0, 0,  7,                   P_STRING, P_HIDDEN | P_LOCAL},
   {K_HOST,  nullptr,    nullptr,   "",                    FW_P_HOST, 0, 0,  CORIUM_HOST_MAX + 6, P_STRING, P_HIDDEN | P_LOCAL},
-  {K_AUTO,  FW_L_AUTO,  FW_H_AUTO, "0",                   nullptr,   0, 0,  0,                   P_BOOL,   0},
+  {K_AUTO,  FW_L_AUTO,  FW_H_AUTO, AUTO_ON ? "1" : "0",   nullptr,   0, 0,  0,                   P_BOOL,   0},
   {K_START, FW_L_START, nullptr,   STR(FWU_AUTO_START),   nullptr,   0, 23, 0,                   P_UINT,   0},
   {K_END,   FW_L_END,   nullptr,   STR(FWU_AUTO_END),     nullptr,   0, 23, 0,                   P_UINT,   0},
   {K_TRIAL, nullptr,    nullptr,   STR(CORIUM_TRIAL_MIN), nullptr,   2, 60, 0,                   P_UINT,   P_HIDDEN},   // minutes a new image runs before it's kept
@@ -196,7 +201,8 @@ static Chan pick() {
 void FwUpdater::onPrefsLoaded() {
 #if FWU_AUTO_DEFAULT
   // no file at all is a new install, an updated board has files and keeps its off
-  if (Prefs::blank() && Prefs::put("fw", K_AUTO, "1")) (void)Prefs::commit(false);
+  // "0" first: an rc's default is already on, and only a change is saved
+  if (Prefs::blank() && Prefs::put("fw", K_AUTO, "0") && Prefs::put("fw", K_AUTO, "1")) (void)Prefs::commit(false);
 #endif
   Chan c = pick();
   if (c != _chan) {

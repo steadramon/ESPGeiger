@@ -29,7 +29,7 @@ A version can be withdrawn or recalled by the server. A withdrawn version shows 
 
 ### Automatic install
 
-**Install updates automatically** is in the **Firmware update** box on Config, System. It is on for a new install and off on a device that already had settings, so an update to 0.15 leaves it as it was. It installs only between **Install window opens** and **Install window closes**, in the device's own time (the time zone on the Network Config page), 2 to 5 by default. Each device takes its own minute in the window and tries a version once per window. With no clock set it waits.
+**Install updates automatically** is in the **Firmware update** box on Config, System. It is on for a new install and off on a device that already had settings, so an update to 0.15 leaves it as it was. A release candidate has it on for every device until you turn it off, so it moves to the next one and then to the release by itself. On the release a device that already had settings goes back to off, unless you changed something in the **Firmware update** box while it was on. It installs only between **Install window opens** and **Install window closes**, in the device's own time (the time zone on the Network Config page), 2 to 5 by default. Each device takes its own minute in the window and tries a version once per window. With no clock set it waits.
 
 ## Manual update
 
