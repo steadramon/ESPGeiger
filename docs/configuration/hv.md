@@ -69,21 +69,24 @@ A standard digital multimeter has roughly **10 MΩ** input impedance. Probing th
 V_HV / V_meter = (1 GΩ + 10 MΩ) / 10 MΩ ≈ 101
 ```
 
-So **HV ≈ DMM reading × 100** (close enough - the 1% offset is well within tube tolerance). For a 10× reduction (e.g. for a high-impedance bench meter) use a 100 MΩ series resistor instead. If your DMM input impedance is something other than 10 MΩ, plug it into the formula above.
+So **HV ≈ DMM reading × 100** (close enough - the 1% offset is well within tube tolerance). If your DMM input impedance is something other than 10 MΩ, plug it into the formula above.
+
+Use a resistor rated for at least 1 kV. Ordinary small ones are often only good for about 250 V, and nearly all of the HV is across this one. The 1 MΩ discharge resistor sees the full HV too, so it needs the same rating.
 
 Build the probe on an offcut of perfboard or inside a marker-pen case - keep the resistor body well clear of any conductive surface, since 400 V across a 1 GΩ part will arc to anything close enough. Use HV-rated wire (silicone test-lead wire is fine) and finish with proper meter probes at the user end.
 
 **Calibration procedure:**
 
-1. **Disconnect the Geiger tube.** The tube is a current sink at threshold and will load the rail asymmetrically; calibrate against the bare boost output, not against the tube
-2. Connect your DMM (with 1 GΩ series resistor) between the HV rail and ground, set to **DC volts, 20 V or 200 V range**
-3. Open `/hv`. Leave `Ratio` as it is (the build default is a good start), set `Offset = 0` and `Target = 0` (open-loop, no trim chasing)
-4. Adjust `Duty` until the DMM reads close to the voltage you want (HV/100 - so 4.00 V for 400 V)
-5. Wait about 10 seconds, then note the voltage **shown** on `/hv` and your **measured HV** (DMM × 100)
-6. Set `Ratio = Ratio × measured_HV / shown_HV`, rounded. The shown voltage moves by the same factor, so it should now match your DMM × 100. For example, 1035 showing 380 V against a measured 400 V gives 1035 × 400 / 380 = 1089
-7. Once `/hv` agrees with the DMM at one operating point, sweep duty over a couple of points to confirm the displayed voltage tracks the meter - if it does, the divider is calibrated
-8. Reconnect the tube. Read the now-calibrated voltage on `/hv` directly - no probe needed for routine checks
-9. (Optional) Set `Target` to your desired voltage to enable the closed-loop trim
+1. **Unplug the power**, then discharge the output cap through the 1 MΩ resistor. Do this again every time before you move the probe or touch the tube
+2. **Disconnect the Geiger tube.** The tube is a current sink at threshold and will load the rail asymmetrically; calibrate against the bare boost output, not against the tube
+3. Connect your DMM (with 1 GΩ series resistor) between the HV rail and ground, set to **DC volts, 20 V or 200 V range**. Check it reads close to 0 V, then power up
+4. Open `/hv`. Leave `Ratio` as it is (the build default is a good start), set `Offset = 0` and `Target = 0` (open-loop, no trim chasing)
+5. Adjust `Duty` until the DMM reads close to the voltage you want (HV/100 - so 4.00 V for 400 V)
+6. Wait about 10 seconds, then note the voltage **shown** on `/hv` and your **measured HV** (DMM × 100)
+7. Set `Ratio = Ratio × measured_HV / shown_HV`, rounded. The shown voltage moves by the same factor, so it should now match your DMM × 100. For example, 1035 showing 380 V against a measured 400 V gives 1035 × 400 / 380 = 1089
+8. Once `/hv` agrees with the DMM at one operating point, sweep duty over a couple of points to confirm the displayed voltage tracks the meter - if it does, the divider is calibrated
+9. Unplug the power, discharge the cap and check the meter reads close to 0 V. Take the probe off, reconnect the tube and power up. Read the now-calibrated voltage on `/hv` directly - no probe needed for routine checks
+10. (Optional) Set `Target` to your desired voltage to enable the closed-loop trim
 
 If the displayed voltage drifts noticeably when you reconnect the tube, that's normal - tubes draw a few µA at threshold and most home-built boost stages have non-zero output impedance. Set the open-loop `Duty` to give your target voltage **with the tube connected**, then enable `Target` to track it through temperature and age.
 
