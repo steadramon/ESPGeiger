@@ -95,17 +95,26 @@ geiger_cpm{window="1m"} * on(chipid) group_left(name) device_info
 avg_over_time(geiger_usv_per_hour[1h])
   * on(chipid) group_left(name) device_info
 
-# Alert when any device exceeds 1 µSv/h sustained for 5 min
-- alert: RadiationHigh
-  expr: avg_over_time(geiger_usv_per_hour[5m]) > 1
-  labels:
-    severity: warning
-  annotations:
-    summary: "{{ $labels.chipid }} dose rate sustained above 1 µSv/h"
-
 # Devices that haven't reported in 5 min
 time() - timestamp(geiger_cpm{window="1m"}) > 300
 ```
+
+An alert goes in a Prometheus rule file:
+
+{% raw %}
+```yaml
+groups:
+  - name: espgeiger
+    rules:
+      # Any device over 1 µSv/h, averaged over 5 min
+      - alert: RadiationHigh
+        expr: avg_over_time(geiger_usv_per_hour[5m]) > 1
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.chipid }} dose rate sustained above 1 µSv/h"
+```
+{% endraw %}
 
 ### Notes
 
@@ -171,6 +180,7 @@ If using MQTT with Home Assistant autodiscovery enabled, ESPGeiger sensors appea
 
 For REST polling without MQTT:
 
+{% raw %}
 ```yaml
 # configuration.yaml
 rest:
@@ -191,6 +201,7 @@ rest:
         value_template: "{{ value_json.mem }}"
         unit_of_measurement: "B"
 ```
+{% endraw %}
 
 ## Grafana Dashboard
 
