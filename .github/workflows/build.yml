@@ -207,3 +207,39 @@ jobs:
           name: ${{ matrix.environments }}-${{ matrix.arch }}
           path: .pio/build/${{ matrix.environments }}/program
           retention-days: 7
+
+  # the .deb as release.yml makes it, not published
+  deb:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container: debian:bookworm
+    name: Build .deb ${{ matrix.arch }}
+    steps:
+      - name: Install packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential ca-certificates git python3-pip python-is-python3
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Install platformio
+        run: pip install --break-system-packages 'platformio==6.2.0'
+      - name: Run PlatformIO
+        run: platformio run -c linux.ini -e linux
+      - name: Make the .deb
+        run: |
+          sh packaging/deb/mkdeb.sh .pio/build/linux/program 0.0.0-ci ${{ matrix.arch }} debs
+          dpkg-deb -I debs/*.deb
+      - uses: actions/upload-artifact@v7
+        with:
+          name: deb-${{ matrix.arch }}
+          path: debs/*.deb
+          if-no-files-found: error
+          retention-days: 7
