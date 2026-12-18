@@ -71,10 +71,11 @@ P.style.display='block';P.value=0;
 var x=new XMLHttpRequest();
 x.open('POST','/update',!0);
 x.setRequestHeader('Content-Type','application/octet-stream');
-var pt=setInterval(function(){
-fetch('/update/progress',{cache:'no-store'}).then(r=>r.json()).then(j=>{if(j.total){P.value=j.done/j.total;S.textContent='Installing, '+Math.floor(j.done*100/j.total)+'%.'}}).catch(()=>{});
-},1000);
-x.onloadend=function(){clearInterval(pt)};
+var on=1,pt,pw=function(){
+fetch('/update/progress',{cache:'no-store',signal:AbortSignal.timeout(1500)}).then(r=>r.json()).then(j=>{if(on&&j.total){P.value=j.done/j.total;S.textContent='Installing, '+Math.floor(j.done*100/j.total)+'%.'}}).catch(()=>{}).then(()=>{if(on)pt=setTimeout(pw,1000)});
+};
+pt=setTimeout(pw,1000);
+x.onloadend=function(){on=0;clearTimeout(pt)};
 x.onload=function(){
 if(x.status===200){
 P.value=1;
