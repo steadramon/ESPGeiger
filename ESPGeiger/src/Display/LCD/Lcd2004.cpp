@@ -279,7 +279,7 @@ void Lcd2004::top(float shown) {
     float ratio = display.ratio();
     format_f(buf, sizeof(buf), ratio > 0.0f ? shown / ratio : 0.0f);
   }
-  at(1, 0, PSTR("%cSv/h %14s"), G_MU, buf);
+  at(1, 0, PSTR("%cSv/h %6s"), G_MU, buf);
 }
 
 // full at twice the 15 min average, 5 steps a cell
