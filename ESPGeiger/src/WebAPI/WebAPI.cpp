@@ -442,6 +442,7 @@ void WebAPI::doHandshake() {
   GRNG::stir();
 
   if (!_have_key) {
+    if (!corium::Wifi::connected) return;   // esp_random() needs the radio on, the next try makes it
     corium::Log::console(PSTR("WebAPI: Generating keys"));
     GRNG::stir();
     if (uECC_make_key(_pub, _priv, uECC_secp192r1()) != 1) return;   // tries again after the backoff
