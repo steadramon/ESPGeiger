@@ -60,9 +60,8 @@ static void local(char* out, size_t cap, uint32_t epoch) {
 
 static const char NIL[] PROGMEM = "";
 
-// asks every 2 s and reloads once the board answers, so a check shows by itself
-static const char RELOAD_JS[] PROGMEM = "<script>!function p(){setTimeout(()=>fetch('/ping',{cache:'no-store',"
-  "signal:AbortSignal.timeout(1500)}).then(()=>location.reload(),p),2000)}()</script>";
+// reloads in 5 s, so a check shows by itself
+static const char RELOAD_JS[] PROGMEM = "<script>setTimeout(()=>location.reload(),5000)</script>";
 
 // install watched like an upload: bar, then countdown once it is in (or gone, all written)
 // nothing written or refused: the page says how it goes
