@@ -32,7 +32,7 @@ static const char PW_CHARS[] PROGMEM = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN
 #ifdef CORIUM_LINUX
 #define GRNG_SOURCE "Mixed from the counter's events and this machine's random source."
 #else
-#define GRNG_SOURCE "Powered by accumulated radiation events."
+#define GRNG_SOURCE "Mixed from the counter's events and this board's random source."
 #endif
 
 static const char RANDOM_PAGE_BODY[] PROGMEM = R"HTML(
@@ -142,10 +142,7 @@ static size_t random_dice(EGHttpRequest& req, char* out, size_t cap) {
   parseI32(req.arg(F("sides")), &sides);
   if (sides < 2)     sides = 6;
   if (sides > 10000) sides = 10000;
-  uint8_t bytes[4];
-  GRNG::extract(bytes, 4);
-  uint32_t r = rdBe32(bytes);
-  long roll = (long)(r % (uint32_t)sides) + 1;
+  long roll = (long)GRNG::below((uint32_t)sides) + 1;
   return snprintf_P(out, cap, W_FMT_LD, roll);
 }
 

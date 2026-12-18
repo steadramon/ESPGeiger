@@ -146,6 +146,10 @@ uint8_t* Sha256Class::result(void) {
   return state.b;
 }
 
+void Sha256Class::wipe() {
+  memset(buffer.b, 0, sizeof(buffer));
+}
+
 #define HMAC_IPAD 0x36
 #define HMAC_OPAD 0x5c
 

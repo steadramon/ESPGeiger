@@ -19,6 +19,7 @@
 // Keep this host-buildable, web stuff lives in GRNGWeb.cpp
 
 #include "GRNG.h"
+#include "Corium/Platform/Chip.h"
 #include "Corium/System/DeviceInfo.h"
 #include "Corium/Util/MathUtil.h"
 #include "Corium/Util/Sha256.h"
@@ -43,7 +44,6 @@ void GRNG::begin() {
   s_sha.write((const uint8_t*)&cc, sizeof(cc));
   uint8_t* h = s_sha.result();
   for (uint8_t i = 0; i < 8; i++) s_pool[i] ^= ((uint32_t*)h)[i];
-  corium::DeviceInfo::bootRamSet(h, 32);
   for (uint8_t i = 0; i < 8; i++) mix(corium::DeviceInfo::hwRandom());
   stir();
 }
@@ -52,34 +52,55 @@ void GRNG::mix(uint32_t bits) {
   s_pool[s_mix_idx++ & 7] ^= bits;
 }
 
+// The pool, what this draw read, and a tag: one input, a different hash for each use
+static const uint8_t* hash_pool(uint8_t tag, const uint8_t* in, size_t n) {
+  s_sha.init();
+  s_sha.write((const uint8_t*)s_pool, sizeof(s_pool));
+  s_sha.write(in, n);
+  s_sha.write(tag);
+  const uint8_t* h = s_sha.result();
+  s_sha.wipe();
+  return h;
+}
+
 uint32_t GRNG::stir() {
   uint32_t e = corium::DeviceInfo::hwRandom() ^ corium::DeviceInfo::cycles();
   mix(e);
-  randomSeed(e ^ s_pool[0]);
+  randomSeed(fast_uint32());
+#if CORIUM_HAS_BOOT_RAM
+  corium::DeviceInfo::bootRamSet(hash_pool('s', nullptr, 0), 32);   // a warm restart starts from here
+#endif
   return e;
 }
 
 static constexpr uint8_t EXTRACT_HW_WORDS = 4;
 // One SHA block holds 55 bytes, any more costs two
-static_assert(sizeof(s_pool) + sizeof(uint32_t) + EXTRACT_HW_WORDS * sizeof(uint32_t) <= 55,
+static_assert(sizeof(s_pool) + sizeof(uint32_t) + EXTRACT_HW_WORDS * sizeof(uint32_t) + 1 <= 55,
               "extract() input past one SHA-256 block");
 
+// Out and the next pool from the same read, neither tells the other
 void GRNG::extract(uint8_t* out, size_t n) {
   while (n > 0) {
-    s_sha.init();
-    s_sha.write((const uint8_t*)s_pool, sizeof(s_pool));
-    uint32_t cc = corium::DeviceInfo::cycles();
-    s_sha.write((const uint8_t*)&cc, sizeof(cc));
-    uint32_t hw[EXTRACT_HW_WORDS];
-    for (uint8_t i = 0; i < EXTRACT_HW_WORDS; i++) hw[i] = corium::DeviceInfo::hwRandom();
-    s_sha.write((const uint8_t*)hw, sizeof(hw));
-    uint8_t* h = s_sha.result();
+    uint32_t in[1 + EXTRACT_HW_WORDS];
+    in[0] = corium::DeviceInfo::cycles();
+    for (uint8_t i = 1; i <= EXTRACT_HW_WORDS; i++) in[i] = corium::DeviceInfo::hwRandom();
     size_t take = n > 32 ? 32 : n;
-    memcpy(out, h, take);
+    memcpy(out, hash_pool('o', (const uint8_t*)in, sizeof(in)), take);
+    memcpy(s_pool, hash_pool('p', (const uint8_t*)in, sizeof(in)), sizeof(s_pool));
+    volatile uint32_t* v = in;   // volatile, else dropped as a dead store
+    for (uint8_t i = 0; i <= EXTRACT_HW_WORDS; i++) v[i] = 0;
     out += take;
     n -= take;
-    for (uint8_t i = 0; i < 8; i++) s_pool[i] ^= ((uint32_t*)h)[i];
   }
+}
+
+// 0..n-1, the short top range dropped so there's no modulo bias
+uint32_t GRNG::below(uint32_t n) {
+  if (n < 2) return 0;
+  const uint32_t top = (0u - n) % n;   // 2^32 % n
+  uint32_t r;
+  do extract((uint8_t*)&r, sizeof(r)); while (r < top);
+  return r % n;
 }
 
 // No modulo bias, bytes past the last whole multiple of the set length are dropped

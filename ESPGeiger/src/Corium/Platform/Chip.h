@@ -105,4 +105,11 @@
 #define CORIUM_HAS_SLOT_ROOM 1
 #endif
 
+// DeviceInfo::bootRamSet keeps something for the next boot. The 8266's is a no-op
+#ifdef ESP8266
+#define CORIUM_HAS_BOOT_RAM 0
+#else
+#define CORIUM_HAS_BOOT_RAM 1
+#endif
+
 #endif

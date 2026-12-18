@@ -23,6 +23,7 @@ class Sha256Class : public Print
     void init(void);
     void initHmac(const uint8_t* secret, int secretLength);
     uint8_t* result(void);
+    void wipe();   // the last block's words, they run back to the input
     uint8_t* resultHmac(void);
     virtual WRITE_RET_TYPE write(uint8_t);
     using Print::write;
