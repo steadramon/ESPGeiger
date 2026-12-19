@@ -316,7 +316,7 @@ void SerialOut::loop(unsigned long now) {
 // HTTP routes
 
 static void hSerial(EGHttpRequest& req, EGHttpResponse& res, void*) {
-  serialout.setInterval(serialout.interval() == 0 ? 1 : 0);
+  serialout.set_show(serialout.interval() == 0 ? 1 : 0);
   res.send(200, FPSTR(HTTP_CT_PLAIN), FPSTR(W_OK_TEXT));
 }
 
