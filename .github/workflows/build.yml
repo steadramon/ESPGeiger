@@ -230,7 +230,7 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
       - name: Install platformio
-        run: pip install --break-system-packages 'platformio==6.2.0'
+        run: pip install --break-system-packages --root-user-action=ignore --no-cache-dir 'platformio==6.2.0'
       - name: Run PlatformIO
         run: platformio run -c linux.ini -e linux
       - name: Make the .deb

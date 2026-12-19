@@ -82,7 +82,7 @@ jobs:
         with:
           persist-credentials: false   # the build runs registry code
       - name: Install platformio
-        run: pip install --break-system-packages 'platformio==6.2.0'
+        run: pip install --break-system-packages --root-user-action=ignore --no-cache-dir 'platformio==6.2.0'
       - name: Set version from git
         run: |
           TAG="${GITHUB_REF#refs/tags/}"
