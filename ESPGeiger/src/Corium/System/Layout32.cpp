@@ -201,7 +201,7 @@ static bool app0Same() {
   esp_app_desc_t d;
   const esp_partition_t* a = app(ESP_PARTITION_SUBTYPE_APP_OTA_0);
   return a && esp_ota_get_partition_description(a, &d) == ESP_OK &&
-         !memcmp(d.app_elf_sha256, esp_ota_get_app_description()->app_elf_sha256, sizeof(d.app_elf_sha256));
+         !memcmp(d.app_elf_sha256, esp_app_get_description()->app_elf_sha256, sizeof(d.app_elf_sha256));
 }
 
 struct Nvs {

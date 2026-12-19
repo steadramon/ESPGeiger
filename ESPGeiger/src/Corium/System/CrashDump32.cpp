@@ -140,7 +140,7 @@ static void read(Reset& r) {
   if (esp_core_dump_get_summary(&sum) != ESP_OK) return;
   // Dump from old firmware, wrong ELF
   char sha[APP_ELF_SHA256_SZ];
-  esp_ota_get_app_elf_sha256(sha, sizeof(sha));
+  esp_app_get_elf_sha256(sha, sizeof(sha));
   if (strncmp((const char*)sum.app_elf_sha256, sha, sizeof(sha)) != 0) return;
   Snapshot snap{};
   snap.reason = (uint32_t)esp_reset_reason();

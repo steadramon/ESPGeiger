@@ -80,13 +80,13 @@ CORIUM_NODISCARD inline bool beginPacket(Udp& udp, const IPAddress& to, uint16_t
 #endif
 }
 
-// Drops a received packet. The esp32 keeps one until flush(), on the 8266 flush() sends instead
+// drops a received packet. esp32 keeps it till clear(), 8266 flush() sends
 template <class Udp>
 inline void drop(Udp& udp) {
 #ifdef ESP8266
   (void)udp;
 #else
-  udp.flush();
+  udp.clear();
 #endif
 }
 

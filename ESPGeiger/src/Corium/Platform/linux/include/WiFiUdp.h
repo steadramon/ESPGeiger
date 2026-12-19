@@ -119,6 +119,7 @@ public:
   }
   int read(char* buf, size_t n) { return read((uint8_t*)buf, n); }
   void flush() { rxpos_ = rxlen_; }
+  void clear() { rxpos_ = rxlen_; }
   IPAddress remoteIP() { return IPAddress(rip_[0], rip_[1], rip_[2], rip_[3]); }
   uint16_t remotePort() { return rport_; }
 
