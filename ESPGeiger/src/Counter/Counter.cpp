@@ -149,7 +149,7 @@ uint16_t Counter::on_pulse_batch(uint16_t count, uint32_t end_us, uint32_t span_
   for (uint16_t i = 0; i < count; i++) {
     s_pulse_ring[s_pulse_head] = t;
     s_pulse_head = (s_pulse_head + 1) & PULSE_RING_MASK;
-    if (s_pulse_count < PULSE_RING_SIZE) s_pulse_count++;
+    if (s_pulse_count < PULSE_RING_SIZE) s_pulse_count = s_pulse_count + 1;
     t += step;
   }
   corium::IsrLock::leave(s_pulse_mux);
@@ -180,7 +180,7 @@ void CORIUM_ISR_ATTR Counter::on_pulse(uint32_t now_us) {
   if (s_pulse_ring) {
     s_pulse_ring[s_pulse_head] = now_us;
     s_pulse_head = (s_pulse_head + 1) & PULSE_RING_MASK;
-    if (s_pulse_count < PULSE_RING_SIZE) s_pulse_count++;
+    if (s_pulse_count < PULSE_RING_SIZE) s_pulse_count = s_pulse_count + 1;
   }
   corium::IsrLock::leaveIsr(s_pulse_mux);
 }
@@ -429,8 +429,8 @@ void CORIUM_TICK_ATTR Counter::secondticker(uint32_t uptime_s) {
 }
 
 void Counter::second_work() {
-  uint32_t run = _second_up;
 #if !GEIGER_IS_TEST(GEIGER_TYPE)
+  uint32_t run = _second_up;
   if (run - _last_count_up_s >= MISSING_MIN_S || s_missing) note_counts_missing(run);
 #endif
   // skip the maths if the counts haven't changed

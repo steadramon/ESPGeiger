@@ -118,7 +118,7 @@ void PulseOut::onPrefsLoaded() {
 void PulseOut::onPrefsSaved() {
   uint8_t was = _engine.polarity;
   onPrefsLoaded();
-  if (_engine.polarity != was) s_idle++;
+  if (_engine.polarity != was) s_idle = s_idle + 1;
 }
 
 // Applied after the engine clamps, so the chip voice can go past them
@@ -233,7 +233,7 @@ void PulseOut::begin() {
 void PulseOut::notifyClick(unsigned long now_ms) {
   if (!_enabled) return;
   if (_quiet.active()) return;
-  if (_engine.take(now_ms)) s_req++;
+  if (_engine.take(now_ms)) s_req = s_req + 1;
 }
 
 void PulseOut::poll(uint32_t now_us) {

@@ -142,7 +142,7 @@ static void set_ready(EGHttpServer::Slot* s) {
   if (s->client) s->client->setIdleTimeout(0);
 }
 
-__attribute__((warn_unused_result))
+[[nodiscard]]
 static bool send_fail(EGHttpServer::Slot* s, PGM_P why, size_t sent, size_t len) {
   EGHTTP_TRACE(PSTR("[EGHttp] send aborted, %s at %u/%u B\n"), why, (unsigned)sent, (unsigned)len);
   (void)why; (void)sent; (void)len;

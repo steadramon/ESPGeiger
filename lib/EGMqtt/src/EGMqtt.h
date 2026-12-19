@@ -90,15 +90,15 @@ class EGMqtt {
     EGMqtt& operator=(const EGMqtt&) = delete;
 
     // Copied and used from the next connect. false if too long or no room, the old one stays
-    __attribute__((warn_unused_result))
+    [[nodiscard]]
     bool setServer(const char* host, uint16_t port = 1883);
-    __attribute__((warn_unused_result))
+    [[nodiscard]]
     bool setClientId(const char* id);
-    __attribute__((warn_unused_result))
+    [[nodiscard]]
     bool setCredentials(const char* user, const char* pass = nullptr);   // no pass without a user
-    __attribute__((warn_unused_result))
+    [[nodiscard]]
     bool setWill(const char* topic, const char* msg, uint8_t qos = 0, bool retain = false);
-    __attribute__((warn_unused_result))
+    [[nodiscard]]
     bool setWill(const char* topic, const __FlashStringHelper* msg, uint8_t qos = 0, bool retain = false);
     void clearWill();
     void setKeepAlive(uint16_t secs) { _keepalive = secs; }   // 0 = off
@@ -171,7 +171,7 @@ class EGMqtt {
 
     bool mem();
     const char* str(Field f) const { return _strs ? _strs + _at[f] : ""; }
-    __attribute__((warn_unused_result))
+    [[nodiscard]]
     bool set_str(Field f, const char* v, Field g = F_COUNT, const char* v2 = nullptr);
     EGMqttWire::Connect conf() const;
     static size_t needs(const EGMqttWire::Connect& c);
