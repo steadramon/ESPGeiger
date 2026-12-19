@@ -287,7 +287,7 @@ void corium::Log::AddLog(corium::Log::LoggingLevels level, const char* line, boo
   w.uvar((uint32_t)keep);
   w.uvar((uint32_t)(len - keep));
   size_t need = w.at() + len - keep;
-  while (LOG_RING_SIZE - s_used < need) drop();
+  while ((size_t)(LOG_RING_SIZE - s_used) < need) drop();
   uint16_t at = wrap((uint32_t)s_off + s_used);
   ring_put(at, h, w.at());
   ring_put(wrap((uint32_t)at + w.at()), (const uint8_t*)line + keep, len - keep);

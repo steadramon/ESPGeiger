@@ -52,9 +52,9 @@ class GeigerInputTest : public GeigerInput
 {
   public:
     GeigerInputTest();
-    virtual void begin();
-    virtual void loop();
-    virtual void secondTicker();
+    void begin() override;
+    void loop() override;
+    void secondTicker() override;
     uint32_t boundary_seconds() const override { return 60; }
     void appendClicksExtra(EGHttpResponse& res) override;
     void setTargetCPM(float target, bool manual);
