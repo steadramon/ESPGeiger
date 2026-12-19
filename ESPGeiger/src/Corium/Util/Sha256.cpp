@@ -36,40 +36,37 @@ void Sha256Class::iv(uint32_t* st) {
   memcpy_P(st,sha256InitState,32);   // little endian, as init
 }
 
-uint32_t Sha256Class::ror32(uint32_t number, uint8_t bits) {
+static inline uint32_t ror32(uint32_t number, uint8_t bits) {
   return ((number << (32-bits)) | (number >> bits));
 }
 
+// a..h swap by name, not by copying, the halves swap back every 4 rounds
+#define SHA_RND(a, b, c, d, e, f, g, h, j) do { \
+    uint32_t t = h + (ror32(e, 6) ^ ror32(e, 11) ^ ror32(e, 25)) + (g ^ (e & (f ^ g))) + k[j] + x[j]; \
+    d += t; \
+    h = t + (ror32(a, 2) ^ ror32(a, 13) ^ ror32(a, 22)) + ((a & b) | (c & (a | b))); \
+  } while (0)
+
 void Sha256Class::compress(uint32_t* st, uint32_t* w) {
-  uint8_t i;
-  uint32_t a,b,c,d,e,f,g,h,t1,t2;
-
-  a=st[0];
-  b=st[1];
-  c=st[2];
-  d=st[3];
-  e=st[4];
-  f=st[5];
-  g=st[6];
-  h=st[7];
-
-  for (i=0; i<64; i++) {
-    if (i>=16) {
-      t1 = w[i&15] + w[(i-7)&15];
-      t2 = w[(i-2)&15];
-      t1 += ror32(t2,17) ^ ror32(t2,19) ^ (t2>>10);
-      t2 = w[(i-15)&15];
-      t1 += ror32(t2,7) ^ ror32(t2,18) ^ (t2>>3);
-      w[i&15] = t1;
-    }
-    t1 = h;
-    t1 += ror32(e,6) ^ ror32(e,11) ^ ror32(e,25); // Sum1(e)
-    t1 += g ^ (e & (g ^ f)); // Ch(e,f,g)
-    t1 += pgm_read_dword(sha256K+i); // Ki
-    t1 += w[i&15]; // Wi
-    t2 = ror32(a,2) ^ ror32(a,13) ^ ror32(a,22); // Sum0(a)
-    t2 += ((b & c) | (a & (b | c))); // Maj(a,b,c)
-    h=g; g=f; f=e; e=d+t1; d=c; c=b; b=a; a=t1+t2;
+  uint32_t W[64];   // the whole schedule first, the rounds read it at fixed offsets
+  memcpy(W, w, 64);
+  for (uint8_t i = 16; i < 64; i++) {
+    uint32_t p = W[i - 2], q = W[i - 15];
+    W[i] = (ror32(p, 17) ^ ror32(p, 19) ^ (p >> 10)) + W[i - 7] + (ror32(q, 7) ^ ror32(q, 18) ^ (q >> 3)) + W[i - 16];
+  }
+  uint32_t a = st[0], b = st[1], c = st[2], d = st[3], e = st[4], f = st[5], g = st[6], h = st[7];
+  for (uint8_t i = 0; i < 64; i += 4) {
+    const uint32_t* k = sha256K + i;   // aligned, a plain load reads flash
+    const uint32_t* x = W + i;
+    SHA_RND(a, b, c, d, e, f, g, h, 0);
+    SHA_RND(h, a, b, c, d, e, f, g, 1);
+    SHA_RND(g, h, a, b, c, d, e, f, 2);
+    SHA_RND(f, g, h, a, b, c, d, e, 3);
+    uint32_t t;
+    t = a; a = e; e = t;
+    t = b; b = f; f = t;
+    t = c; c = g; g = t;
+    t = d; d = h; h = t;
   }
   st[0] += a;
   st[1] += b;
@@ -79,6 +76,8 @@ void Sha256Class::compress(uint32_t* st, uint32_t* w) {
   st[5] += f;
   st[6] += g;
   st[7] += h;
+  memset(W, 0, sizeof(W));   // the input can be worked back from it
+  __asm__ __volatile__("" : : "r"(W) : "memory");   // else dropped as a dead store
 }
 
 void Sha256Class::hashBlock() {
@@ -108,22 +107,30 @@ WRITE_RET_TYPE Sha256Class::write(uint8_t data) {
   return 1;
 }
 
+// Whole blocks straight from the input, the rest through the buffer
+WRITE_RET_TYPE Sha256Class::write(const uint8_t* p, size_t n) {
+  byteCount += n;
+  size_t left = n;
+  while (left && bufferOffset) { addUncounted(*p++); left--; }
+  for (; left >= BLOCK_LENGTH; left -= BLOCK_LENGTH, p += BLOCK_LENGTH) block(state.w, p);
+  while (left--) buffer.b[bufferOffset++ ^ 3] = *p++;   // under a block, can't fill it
+  return n;
+}
+
 void Sha256Class::pad() {
-  // Implement SHA-256 padding (fips180-2 5.1.1)
-
-  // Pad with 0x80 followed by 0x00 until the end of the block
+  // fips180-2 5.1.1: 0x80, zeros to 56, the bit length in the last 8
   addUncounted(0x80);
-  while (bufferOffset != 56) addUncounted(0x00);
-
-  // Append length in the last 8 bytes
-  addUncounted(0); // We're only using 32 bit lengths
-  addUncounted(0); // But SHA-1 supports 64 bit lengths
-  addUncounted(0); // So zero pad the top bits
-  addUncounted(byteCount >> 29); // Shifting to multiply by 8
-  addUncounted(byteCount >> 21); // as SHA-1 supports bitstreams as well as
-  addUncounted(byteCount >> 13); // byte.
-  addUncounted(byteCount >> 5);
-  addUncounted(byteCount << 3);
+  while (bufferOffset & 3) buffer.b[bufferOffset++ ^ 3] = 0;
+  if (bufferOffset > 56) {
+    memset(buffer.b + bufferOffset, 0, BLOCK_LENGTH - bufferOffset);
+    hashBlock();
+    bufferOffset = 0;
+  }
+  memset(buffer.b + bufferOffset, 0, 56 - bufferOffset);
+  buffer.w[14] = byteCount >> 29;   // the words are held as numbers, no swap
+  buffer.w[15] = byteCount << 3;
+  hashBlock();
+  bufferOffset = 0;
 }
 
 

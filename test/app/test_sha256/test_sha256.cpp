@@ -93,6 +93,21 @@ static void buffer_write(void) {
   ASSERT_HASH("d7a8fbb307d7809469ca9abcb0082e4f8d5651e46d3cdb762d02d0bf37c9e592", bulk);
 }
 
+// Two writes split anywhere hash as byte by byte
+static void splits(void) {
+  uint8_t m[200];
+  for (size_t i = 0; i < sizeof(m); i++) m[i] = (uint8_t)(i * 37 + 11);
+  for (size_t n = 0; n <= sizeof(m); n++) {
+    std::string want = sha_bytes(m, n);
+    for (size_t s = 0; s <= n; s++) {
+      Sha256.init();
+      Sha256.write(m, s);
+      Sha256.write(m + s, n - s);
+      TEST_ASSERT_EQUAL_STRING(want.c_str(), hex(Sha256.result(), HASH_LENGTH).c_str());
+    }
+  }
+}
+
 static void rfc4231(void) {
   {   // case 1
     uint8_t k[20]; memset(k, 0x0b, sizeof(k));
@@ -140,6 +155,7 @@ int main(void) {
   RUN_TEST(fips_vectors);
   RUN_TEST(million_a);
   RUN_TEST(buffer_write);
+  RUN_TEST(splits);
   RUN_TEST(rfc4231);
   RUN_TEST(long_key);
   return UNITY_END();

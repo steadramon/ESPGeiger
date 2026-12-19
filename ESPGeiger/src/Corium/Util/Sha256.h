@@ -23,9 +23,10 @@ class Sha256Class : public Print
     void init(void);
     void initHmac(const uint8_t* secret, int secretLength);
     uint8_t* result(void);
-    void wipe();   // the last block's words, they run back to the input
+    void wipe();   // the last block, still in the buffer
     uint8_t* resultHmac(void);
-    virtual WRITE_RET_TYPE write(uint8_t);
+    WRITE_RET_TYPE write(uint8_t) override;
+    WRITE_RET_TYPE write(const uint8_t* p, size_t n) override;
     using Print::write;
     // One compress of a 64 byte block (big endian bytes), st = the 8 hash words
     static void block(uint32_t* st, const uint8_t* p);
@@ -34,7 +35,6 @@ class Sha256Class : public Print
     void pad();
     void addUncounted(uint8_t data);
     void hashBlock();
-    static uint32_t ror32(uint32_t number, uint8_t bits);
     static void compress(uint32_t* st, uint32_t* w);
     _buffer buffer;
     uint8_t bufferOffset;
