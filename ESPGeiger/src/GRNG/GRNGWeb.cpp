@@ -152,7 +152,7 @@ static size_t random_password(EGHttpRequest& req, char* out) {
   parseI32(req.arg(F("len")), &len);
   if (len < 4)  len = 16;
   if (len > 64) len = 64;
-  GRNG::pick(out, len, PW_CHARS, sizeof(PW_CHARS) - 1);
+  GRNG::pick(out, len, PW_CHARS);
   return len;
 }
 

@@ -41,6 +41,10 @@ class GRNG
     static void extract_fast(uint8_t* out, size_t n);
     // no modulo bias
     static void pick(char* out, size_t n, PGM_P set, uint8_t set_len);
+    template <size_t N> static void pick(char* out, size_t n, const char (&set)[N]) {
+      static_assert(N >= 2 && N - 1 <= 255, "pick set 1..255 chars");
+      pick(out, n, set, N - 1);
+    }
     static uint32_t below(uint32_t n);
 };
 
