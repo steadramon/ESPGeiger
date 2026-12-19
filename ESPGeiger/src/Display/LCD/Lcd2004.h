@@ -31,7 +31,8 @@ class Lcd2004 : public DisplayBackend {
   public:
     void start() override;
     void loop(unsigned long now) override;
-    void button(unsigned long, int8_t) override {}
+    void button(unsigned long, int8_t) override;
+    void fx(unsigned long now) override;
     bool screen(const uint8_t*& buf, uint16_t& w, uint16_t& h) override;
     void reload() override;
     bool present() override { return _present; }
@@ -53,6 +54,12 @@ class Lcd2004 : public DisplayBackend {
     void shot_second();
     void events(uint16_t ev);
     void render();
+    void game_new();
+    void game_loop();
+    void game_step();
+    void game_move();
+    void game_pellet();
+    void game_draw();
     void top(float shown);
     void bar(float shown, float m15);
     void env(float t, float h, float p);
@@ -78,6 +85,21 @@ class Lcd2004 : public DisplayBackend {
     uint8_t _pw = UNKNOWN;   // display and backlight as told: 0 off, 1 on
     bool _present = false;
     bool _redraw = false;
+    bool _fx = false;
+    bool _cg_fx = false;   // whose glyphs the lcd has
+    static constexpr uint8_t PATH = 3 * COLS;   // rows 1-3, right left right
+    struct Game {
+      corium::Stamp frame;
+      uint32_t blip;
+      uint32_t score;
+      float gain;    // part of a cell
+      uint8_t big[(PATH + 7) / 8];
+      uint8_t pos;   // along the path
+      uint8_t lead;  // cells to the first ghost
+      uint8_t scare;
+      uint8_t over;
+      bool shut;
+    } _g = {};
 };
 
 extern Lcd2004 lcd2004;

@@ -50,6 +50,14 @@ static const uint8_t SHOT_S = 5;
 // glyph codes in the text, 1-5 are bars that wide, 0 stays free
 static const char G_MU = 6;
 static const char G_DEG = 7;
+// slots 0-7 again from 8 up, so /screen can tell them from the bars
+enum : char { P_RIGHT = 8, P_LEFT, P_SHUT, P_GHOST, P_SCARED, P_DOT, P_BIG, P_POP };
+static const uint16_t FRAME_MS = 80;   // a cell is 2
+static const uint8_t GHOSTS = 4;
+static const uint8_t LEAD = 8;
+static const uint8_t LEAD_MAX = 12;
+static const uint8_t SCARE = 4;    // cells
+static const uint8_t OVER = 25;    // frames
 static const uint8_t MARK_COL = 13;   // # alert, ! warn
 
 static uint8_t s_addr = 0;
@@ -73,8 +81,20 @@ static const uint8_t GLYPHS[] PROGMEM = {
   0x00, 0x12, 0x12, 0x12, 0x12, 0x1D, 0x10, 0x10,
   0x0C, 0x12, 0x12, 0x0C, 0x00, 0x00, 0x00, 0x00,
 };
+static const uint8_t GAME_GLYPHS[Lcd2004::CGRAM] PROGMEM = {
+  0x0E, 0x1B, 0x1E, 0x1C, 0x1E, 0x1F, 0x0E, 0x00,
+  0x0E, 0x1B, 0x0F, 0x07, 0x0F, 0x1F, 0x0E, 0x00,
+  0x0E, 0x1B, 0x1F, 0x1F, 0x1F, 0x1F, 0x0E, 0x00,
+  0x0E, 0x1F, 0x15, 0x1F, 0x1F, 0x1F, 0x15, 0x00,
+  0x0E, 0x11, 0x1B, 0x11, 0x15, 0x11, 0x15, 0x00,
+  0x00, 0x00, 0x00, 0x04, 0x04, 0x00, 0x00, 0x00,
+  0x00, 0x0E, 0x1F, 0x1F, 0x1F, 0x0E, 0x00, 0x00,
+  0x04, 0x15, 0x0E, 0x1B, 0x0E, 0x15, 0x04, 0x00,
+};
+
 // A glyph row, slots 1-5 are bars that many columns wide
-static uint8_t glyph_row(uint8_t i) {
+static uint8_t glyph_row(uint8_t i, bool fx) {
+  if (fx) return pgm_read_byte(GAME_GLYPHS + i);
   uint8_t slot = i >> 3, row = i & 7;
   if (slot >= G_MU) return pgm_read_byte(GLYPHS + ((slot - G_MU) << 3) + row);
   if (!slot) return 0;
@@ -140,8 +160,10 @@ void Lcd2004::events(uint16_t ev) {
 
 void Lcd2004::loop(unsigned long) {
   uint16_t ev = display.events();
+  if (_fx) game_loop();
   if (!_present) {
     if (ev & (1u << Counter::TOPIC_COUNTS)) shot_second();
+    if (_fx) corium::Registry::dueAt(&display, _g.frame.at + FRAME_MS);
     return;
   }
   events(ev);
@@ -157,6 +179,7 @@ void Lcd2004::loop(unsigned long) {
   uint8_t r = work();
   if (r == 1) _sent.mark(corium::fastMillis());   // after the transfer, the chip's wait starts then
   if (r) corium::Registry::dueIn(&display, WAIT_MS[r]);
+  else if (_fx) corium::Registry::dueAt(&display, _g.frame.at + FRAME_MS);
 }
 
 // no lcd: the text goes when /screen stops asking
@@ -164,6 +187,7 @@ void Lcd2004::shot_second() {
   if (!_mem || ++_shot_age < SHOT_S) return;
   free(_mem);
   _mem = nullptr;
+  _fx = false;
 }
 
 void Lcd2004::second() {
@@ -187,6 +211,10 @@ uint8_t Lcd2004::work() {
     _pw = on;
     return 1;
   }
+  if (_cg_fx != _fx) {
+    _cg_fx = _fx;
+    _cg = 0;
+  }
   if (_cg < CGRAM) return glyphs();
   return on ? flush() : 0;
 }
@@ -195,7 +223,7 @@ uint8_t Lcd2004::work() {
 uint8_t Lcd2004::glyphs() {
   uint8_t n = CGRAM - _cg < Hd44780I2c::RUN ? CGRAM - _cg : Hd44780I2c::RUN;
   uint8_t d[Hd44780I2c::RUN];
-  for (uint8_t k = 0; k < n; k++) d[k] = glyph_row(_cg + k);
+  for (uint8_t k = 0; k < n; k++) d[k] = glyph_row(_cg + k, _cg_fx);
   if (!_lcd.run(0x40 | _cg, d, n)) return 2;
   _cg += n;
   return 1;
@@ -306,8 +334,124 @@ void Lcd2004::env(float t, float h, float p) {
   if (!isnan(p)) at(3, col, PSTR("%dhPa"), CounterMaths::to_int(p));
 }
 
+// five taps, one more ends it
+void Lcd2004::fx(unsigned long) {
+  if (!_mem) return;
+  game_new();
+  _fx = true;
+  corium::Registry::post(&display);
+}
+
+void Lcd2004::button(unsigned long, int8_t) {
+  if (!_fx) return;
+  _fx = false;
+  _redraw = true;
+  corium::Registry::post(&display);
+}
+
+void Lcd2004::game_new() {
+  _g = {};
+  _g.blip = display.blip();
+  _g.lead = LEAD;
+}
+
+static bool notice_up() {
+#ifdef APP_NOTICE
+  return Notice::shown() != nullptr;
+#else
+  return false;
+#endif
+}
+
+void Lcd2004::game_loop() {
+  uint32_t ms = corium::fastMillis();
+  if (display.alert() || notice_up() || (_present && !display.lit())) _fx = false;
+  else if (_g.frame.fresh(ms, FRAME_MS)) return;
+  _redraw = true;
+  if (!_fx) return;
+  game_step();
+  _g.frame.mark(ms);   // a new game clears it
+}
+
+// a click is a power pellet
+void Lcd2004::game_step() {
+  uint32_t blip = display.blip();
+  if (blip != _g.blip) game_pellet();
+  _g.blip = blip;
+  if (_g.over) {
+    if (!--_g.over) game_new();
+    return;
+  }
+  _g.shut = !_g.shut;
+  if (_g.shut) game_move();
+}
+
+// the first free cell a few ahead
+void Lcd2004::game_pellet() {
+  for (uint8_t n = 3; n < COLS; n++) {
+    uint8_t i = (_g.pos + n) % PATH;
+    if (bitRead(_g.big[i >> 3], i & 7)) continue;
+    bitSet(_g.big[i >> 3], i & 7);
+    return;
+  }
+}
+
+void Lcd2004::game_move() {
+  uint8_t i = _g.pos = (_g.pos + 1) % PATH;
+  _g.score++;
+  if (bitRead(_g.big[i >> 3], i & 7)) {
+    bitClear(_g.big[i >> 3], i & 7);
+    _g.score += 9;
+    _g.scare = SCARE;
+  }
+  if (_g.scare) {
+    // half speed
+    if ((_g.scare-- & 1) && _g.lead < LEAD_MAX) _g.lead++;
+    return;
+  }
+  // a pellet is 2 cells, they win back 1.6 in the average gap
+  float x = display.cpm15() * (1.6f * 2 * FRAME_MS / 60000.0f);
+  _g.gain += x < 0.5f ? x : 0.5f;
+  if (_g.gain < 1.0f) return;
+  _g.gain -= 1.0f;
+  if (!--_g.lead) _g.over = OVER;
+}
+
+static char dot_or(const uint8_t* big, uint8_t i, uint8_t pos) {
+  if (bitRead(big[i >> 3], i & 7)) return P_BIG;
+  return i > pos ? P_DOT : ' ';
+}
+
+void Lcd2004::game_draw() {
+  if (_g.over) at(0, 0, PSTR("GAME OVER"));
+  else {
+    char buf[12];
+    cpm_text(buf, sizeof(buf), display.shown_cpm());
+    at(0, 0, PSTR("CPM %s"), buf);
+  }
+  at(0, 13, PSTR("%7lu"), (unsigned long)_g.score);
+  char cells[PATH];
+  for (uint8_t i = 0; i < PATH; i++) cells[i] = dot_or(_g.big, i, _g.pos);
+  for (uint8_t k = 0; k < GHOSTS && !_g.over; k++) {
+    cells[(_g.pos + 2 * PATH - _g.lead - 2 * k) % PATH] = _g.scare ? P_SCARED : P_GHOST;
+  }
+  char me = _g.pos / COLS & 1 ? P_LEFT : P_RIGHT;
+  if (_g.over) me = _g.over & 2 ? P_POP : P_SHUT;
+  else if (_g.shut) me = P_SHUT;
+  cells[_g.pos] = me;
+  uint8_t* to = _mem + TEXT + COLS;
+  for (uint8_t i = 0; i < PATH; i++) {
+    bool back = i / COLS & 1;
+    to[back ? 3 * COLS - 1 - i : i] = (uint8_t)cells[i];   // the middle row runs right to left
+  }
+}
+
 void Lcd2004::render() {
   blank();
+  if (_fx) {
+    game_draw();
+    return;
+  }
   float shown = display.shown_cpm();
   float m15 = display.cpm15();
   top(shown);
