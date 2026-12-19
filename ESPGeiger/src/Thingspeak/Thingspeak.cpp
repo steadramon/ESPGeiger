@@ -25,11 +25,11 @@
 #include <EGEscape.h>
 #include "Corium/Measure/Measure.h"
 #include "Counter/CounterUpload.h"
-#include "Counter/CounterMaths.h"
 #include "App/AppKeys.h"
 #include "App/FeatureBits.h"
 #include "App/MeasureIds.h"
 #include "Counter/Counter.h"
+#include "Counter/CounterMaths.h"
 #include <math.h>
 
 CORIUM_PSTR(K_CHANNEL_KEY, "channel_key");
