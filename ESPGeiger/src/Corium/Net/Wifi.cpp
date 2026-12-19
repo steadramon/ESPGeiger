@@ -381,8 +381,9 @@ bool corium::Wifi::restoreNetBackup() {
   if (!f) return false;
   char raw[NET_LINES_MAX];
   char* fields[NET_N];
-  read_lines(f, raw, sizeof(raw), fields, NET_N);
+  uint8_t got = read_lines(f, raw, sizeof(raw), fields, NET_N);
   f.close();
+  if (got != NET_N) return false;   // cut short, blanks would lose the static IP
   char cur[NET_LINES_MAX];
   net_lines(cur, sizeof(cur));
   if (!corium::Wifi::putNet(fields) || !corium::Prefs::commit()) {
