@@ -23,6 +23,7 @@
 #include "Corium/System/DeviceInfo.h"
 #include "Corium/Util/MathUtil.h"
 #include "Corium/Util/Sha256.h"
+#include <stdlib.h>
 #include <string.h>
 
 static uint32_t s_pool[8] = {0};
@@ -66,7 +67,7 @@ static const uint8_t* hash_pool(uint8_t tag, const uint8_t* in, size_t n) {
 uint32_t GRNG::stir() {
   uint32_t e = corium::DeviceInfo::hwRandom() ^ corium::DeviceInfo::cycles();
   mix(e);
-  randomSeed(fast_uint32());
+  srand(fast_uint32());   // rand() for the 8266 mDNS, random() stays on hw
 #if CORIUM_HAS_BOOT_RAM
   corium::DeviceInfo::bootRamSet(hash_pool('s', nullptr, 0), 32);   // a warm restart starts from here
 #endif

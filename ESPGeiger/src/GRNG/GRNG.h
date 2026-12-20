@@ -32,7 +32,7 @@ class GRNG
     void begin();
     // Called from loop
     static void mix(uint32_t bits);
-    // Stirs hw random into the pool and reseeds random()
+    // Stirs hw random into the pool and seeds rand()
     static uint32_t stir();
     // for keys and passwords
     static void extract(uint8_t* out, size_t n);
