@@ -378,7 +378,7 @@ live("/json",1e3,function(s){Q();var o=s==null?0:JSON.parse(s),k=o?o.alert?2:o.w
 if(L.k!=k){L.k=k;L.style.display=k?'':'none';L.className='a '+(k==2?'ae':'aw');L.innerHTML=k>2?'<b>&#9888; Not updating</b> - no reply from the device.':'&#9888; '+(k>1?'Alert':'Warning')+' level reached'}
 if(!o){cps=0;I=Infinity}else{var u=o.ut;
 U.textContent=(u/86400|0)+"d "+P((u/3600|0)%24)+":"+P((u/60|0)%60)+":"+P(u%60);
-var dd=o.c-o.c5,dc=o.c<10&&o.c5<10&&dd*dd<9*o.c5?o.c5:o.c;C.textContent=dc.toFixed(2);T.textContent=o.tc;setUsv(V,dc/o.r);S.textContent=o.cs.toFixed(2);cps=o.cs;
+var dd=o.c-o.c5,a5=o.c<10&&o.c5<10&&dd*dd<9*o.c5,dc=a5?o.c5:o.c;C.textContent=dc.toFixed(2)+(a5?" (5m avg)":"");T.textContent=o.tc;setUsv(V,dc/o.r);S.textContent=o.cs.toFixed(2);cps=o.cs;
 var v=o.rssi,p=v<=-100?0:v>=-50?100:2*(v+100);R.textContent=v?v+' dBm ('+p+'%)':'-';
 if(W)W.style.display=/silent/.test(o.health)||o.tube===0?'':'none';
 if(o.t!=null||o.h!=null||o.p!=null){var tu=o.tu|0,us=['\xb0C','\xb0F','K'],ps=[];if(o.t!=null)ps.push(['Temp',o.t.toFixed(1)+us[tu]]);if(o.h!=null)ps.push(['Humid',o.h.toFixed(0)+'%']);if(o.p!=null)ps.push(['Press',o.p.toFixed(1)+' hPa']);var fx=ps.length>2;$('envR').className=fx?'row envflex':'row';$('envR').innerHTML=ps.map(fx?function(p){return '<div><b>'+p[0]+'</b>'+p[1]+'</div>'}:function(p){return '<b>'+p[0]+'</b><span>'+p[1]+'</span>'}).join('');$('envR').style.display=''}else $('envR').style.display='none';
