@@ -38,7 +38,7 @@ static bool m_cpm5(corium::MValue* v)  { v->f = gcounter.get_cpm5f(); return tru
 static bool m_cpm15(corium::MValue* v) { v->f = gcounter.get_cpm15f(); return true; }
 static bool m_usv(corium::MValue* v)   { v->f = gcounter.get_usv(); return true; }
 static bool m_ratio(corium::MValue* v) { v->f = gcounter.get_ratio(); return true; }
-static bool m_tc(corium::MValue* v)    { v->u = (uint32_t)gcounter.total_clicks; return true; }
+static bool m_tc(corium::MValue* v)    { v->n = gcounter.get_clicks_total(); return true; }
 static bool m_tube(corium::MValue* v)  { v->b = gcounter.get_tube_alive(); return true; }
 static bool m_sat(corium::MValue* v)   { v->b = gcounter.get_saturated(); return true; }
 static bool m_warn(corium::MValue* v)  { v->b = gcounter.is_warning(); return true; }
@@ -65,8 +65,7 @@ static bool m_health(corium::MValue* v) {
 }
 
 static bool m_life(corium::MValue* v) {
-  uint64_t n = gcounter.get_lifetime_clicks_total();
-  v->u = n > 0xFFFFFFFFull ? 0xFFFFFFFFu : (uint32_t)n;
+  v->n = gcounter.get_lifetime_clicks_total();
   return true;
 }
 
@@ -134,8 +133,8 @@ static const corium::MRow CORE[] PROGMEM = {
   CORIUM_M_PROW("cps",      "cs",  m_cps,     corium::M_F32,  2, EGMU_CPS,     JVWM,         HELD, P_CPS),
   CORIUM_M_ROW("cps_i",     "",    m_cps_i,   corium::M_I32,  0, EGMU_CPS,     corium::M_OUT_VARS, HELD),
   CORIUM_M_PROW("ratio",    "r",   m_ratio,   corium::M_F32,  2, corium::MU_NONE,    corium::M_OUT_JSON, 0, P_RATIO),
-  CORIUM_M_ROW("tc",        "",    m_tc,      corium::M_U32,  0, EGMU_COUNT,   JVW,          HELD),
-  CORIUM_M_PROW("life",     "",    m_life,    corium::M_U32,  0, EGMU_COUNT,   corium::M_OUT_VARS, corium::M_COUNTER | HELD, P_LIFE),
+  CORIUM_M_ROW("tc",        "",    m_tc,      corium::M_U64,  0, EGMU_COUNT,   JVW,          HELD),
+  CORIUM_M_PROW("life",     "",    m_life,    corium::M_U64,  0, EGMU_COUNT,   corium::M_OUT_VARS, corium::M_COUNTER | HELD, P_LIFE),
   CORIUM_M_ROW_MEM(JVW, P_MEM),
   CORIUM_M_ROW_MEM_RAW(corium::M_OUT_JSON | corium::M_OUT_PS),
   CORIUM_M_ROW_RSSI(JVW, P_RSSI),

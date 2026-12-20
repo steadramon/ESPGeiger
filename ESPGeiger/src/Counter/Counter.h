@@ -201,6 +201,7 @@ class Counter : public CounterMaths {
       uint32_t clicks_hour = 0;
       uint32_t total_clicks_rollover = 0;
       uint32_t total_clicks = 0;
+      uint64_t get_clicks_total() const { return ((uint64_t)total_clicks_rollover << 32) + total_clicks; }
       uint32_t clicks_today = 0;
       uint32_t clicks_yesterday = 0;
       uint32_t total_clicks_lifetime = 0;

@@ -39,6 +39,7 @@ public:
   void uint(const char* key, uint32_t v);
   void sint(const char* key, int32_t v);
   void fixed(const char* key, float v, uint8_t decimals);   // nan / inf left out
+  void num(const char* key, const char* t, int n);   // key and digits as one field
   void boolean(const char* key, bool v);
   void null(const char* key);
 
@@ -55,7 +56,6 @@ private:
   void close(char c);
   void name(const char* key);
   void put(const char* s, size_t n);
-  void num(const char* key, const char* t, int n);   // key and digits as one field
   void cut();
   void spill();
 

@@ -40,6 +40,7 @@ enum MKind : uint8_t {
   M_I32,
   M_BOOL,
   M_STR,   // SRAM or PROGMEM
+  M_U64,
 };
 
 enum MUnit : uint8_t {
@@ -76,6 +77,7 @@ union MValue {
   int32_t     i;
   bool        b;
   const char* s;
+  uint64_t    n;
 };
 
 // false = absent
