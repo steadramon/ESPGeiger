@@ -195,7 +195,7 @@ inline const char* m_json_name(const Measure& m) {
 void m_json_fields(uint8_t output, EGJson& j, bool diag = false);
 
 // /json: short names, temperature in the display unit
-void m_json_display(EGJson& j, bool diag);
+void m_json_display(EGJson& j, bool diag, uint8_t output = M_OUT_JSON);
 
 // id is PROGMEM, temps in celsius. 0 and "" when absent
 size_t m_text(const char* id, uint8_t output, char* buf, size_t cap);

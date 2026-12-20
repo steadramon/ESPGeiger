@@ -1059,31 +1059,17 @@ void corium::WebPortal::hOutputs(EGHttpRequest& req, EGHttpResponse& res, void*)
 void corium::WebPortal::hVars(EGHttpRequest& req, EGHttpResponse& res, void*) {
   (void)req;
   res.beginChunked(200, FPSTR(HTTP_CT_JSON));
-  res.sendChunk(F("{"));
-  bool first = true;
-  for (corium::MeasureIter it(corium::M_OUT_VARS); it.next(); ) {
-    const corium::Measure& m = it.row();
-    char raw[64];
-    if (corium::m_format_display(m, it.value(), raw, sizeof(raw)) == 0) continue;
-    bool str = m.kind == corium::M_STR;
-    const char* shown = raw;
-    char esc[6 * (sizeof(raw) - 1) + 1];   // escaped worst case
-    if (str) {
-      egesc_json(esc, sizeof(esc), raw);
-      shown = esc;
-    }
-    char head[40];
-    int n = snprintf_P(head, sizeof(head),
-                       str ? PSTR("%s\"%s\":\"") : PSTR("%s\"%s\":"),
-                       first ? PSTR("") : PSTR(","), m.id);
-    if (n <= 0 || (size_t)n >= sizeof(head)) continue;
-    res.sendChunk(head, (size_t)n);
-    res.sendChunk(shown, strlen(shown));
-    if (str) res.sendChunk(F("\""));
-    first = false;
-  }
-  res.sendChunk(F("}"));
+  char buf[256];
+  EGJson j(buf, sizeof(buf), sendPart, &res);
+  j.map_begin();
+  corium::m_json_display(j, false, corium::M_OUT_VARS);
+  j.map_end();
+  j.flush();
   res.endChunked();
+}
+
+void corium::WebPortal::sendPart(void* res, const char* s, size_t n) {
+  static_cast<EGHttpResponse*>(res)->sendChunk(s, n);
 }
 
 // a line past buf goes again on the heap, never dropped

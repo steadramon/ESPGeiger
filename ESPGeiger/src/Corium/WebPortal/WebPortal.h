@@ -57,6 +57,7 @@ class WebPortal {
     static void on(EGHttpServer& http, const WebRoute* rows, size_t n);
     static void infoRow(EGHttpResponse& res, PGM_P key, PGM_P fmt, ...);   // key, fmt in flash
     static void sendf(EGHttpResponse& res, PGM_P fmt, ...);   // one chunk, any length
+    static void sendPart(void* res, const char* s, size_t n);   // an EGJson sink
 
     static constexpr uint32_t RESTART_MS = 1500;
 #ifdef ESP8266

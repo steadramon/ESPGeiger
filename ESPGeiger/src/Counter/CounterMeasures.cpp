@@ -51,13 +51,14 @@ static bool m_problem(corium::MValue* v) { v->b = (health().live() & H_TUBE_MASK
 // In App/Health.h bit order
 static const char HEALTH_NAMES[] PROGMEM = "silent\0storm\0chatter\0no_input\0hv_low\0hv_high\0hv_fb\0";
 static const char DEV_NAMES[] PROGMEM = CORIUM_DEV_NAMES;
+static_assert(sizeof(HEALTH_NAMES) + sizeof(DEV_NAMES) <= HEALTH_TEXT, "all the words fit");
 
 size_t health_text(char* buf, size_t cap, uint16_t bits) {
   return corium::StatusWord::text(buf, cap, bits, HEALTH_NAMES, DEV_NAMES);
 }
 
 static bool m_health(corium::MValue* v) {
-  static char s[40];
+  static char s[HEALTH_TEXT];
   health_text(s, sizeof(s), health().live());
   v->s = s;
   return true;
@@ -226,7 +227,7 @@ static bool m_refused(corium::MValue* v) { v->u = gw_refused(); return true; }
 static constexpr uint8_t JV = corium::M_OUT_JSON | corium::M_OUT_VARS;
 
 static bool m_health(corium::MValue* v) {
-  static char s[40];
+  static char s[HEALTH_TEXT];
   health_text(s, sizeof(s), health().live());
   v->s = s;
   return true;

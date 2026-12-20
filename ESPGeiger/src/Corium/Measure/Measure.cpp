@@ -156,12 +156,12 @@ void corium::m_json_fields(uint8_t output, EGJson& j, bool diag) {
   for (corium::MeasureIter it(output, diag); it.next(); ) json_field(j, it.row().id, it.row(), it.value());
 }
 
-void corium::m_json_display(EGJson& j, bool diag) {
-  for (corium::MeasureIter it(corium::M_OUT_JSON, diag); it.next(); ) {
+void corium::m_json_display(EGJson& j, bool diag, uint8_t output) {
+  for (corium::MeasureIter it(output, diag); it.next(); ) {
     const corium::Measure& m = it.row();
     corium::MValue v = it.value();
     if (m.unit == corium::MU_CELSIUS) v.f = corium::m_celsius_to(v.f, corium::m_temp_unit());
-    json_field(j, corium::m_json_name(m), m, v);
+    json_field(j, output == corium::M_OUT_JSON ? corium::m_json_name(m) : m.id, m, v);
   }
 }
 
