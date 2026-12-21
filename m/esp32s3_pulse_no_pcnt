@@ -1,0 +1,11 @@
+fwm=1
+chan=stable
+seq=1797886025
+env=esp32s3_pulse_no_pcnt
+ver=0.15.0
+size=1303664
+sha=a4e83229aa7a378ca447b97aab057dc6357277b242cdc6bef6b0cd9b65030191
+pub=1797886025
+days=7
+state=live
+kid=1

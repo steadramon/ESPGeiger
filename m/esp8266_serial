@@ -1,0 +1,11 @@
+fwm=1
+chan=stable
+seq=1797886025
+env=esp8266_serial
+ver=0.15.0
+size=619456
+sha=4cd35f75a7534a60205ca9d2e9e28034d155775951f5be89d99801235ba3909a
+pub=1797886025
+days=7
+state=live
+kid=1

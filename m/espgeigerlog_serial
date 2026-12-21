@@ -1,0 +1,11 @@
+fwm=1
+chan=stable
+seq=1797886025
+env=espgeigerlog_serial
+ver=0.15.0
+size=666608
+sha=ced602d4687f17a77056af6e08a235e55f726f8a700cf12dd933fdfd8b55cefd
+pub=1797886025
+days=7
+state=live
+kid=1
