@@ -78,7 +78,7 @@ names the build you run; a **Warning** means it doesn't, and you can still
 upload if you are sure. A `_no_pcnt` device also accepts the plain
 `_pulse` file (see [Build Targets](/dev/buildtargets#pulse)).
 
-Boards that drive the tube's high voltage (`espgeigerhw`,
+Boards that drive the tube's high voltage (`espgeigerhw`, `espgeigerhw32`,
 `esp32_hv`, `esp8266_hv`, `esp8266oled_hv`) only take their own build:
 another build would leave the HV pin floating or drive it wrong, so the page
 says **Refused** and the device turns it down too. To move such a board to

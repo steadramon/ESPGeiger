@@ -21,7 +21,7 @@ Sent in CPM readings mode:
 | `c`   | float32 | Current CPM |
 | `u`   | float32 | Microsieverts per hour |
 | `hb`  | uint    | Health bits, omitted while all fine: 1 no counts (dead tube or input, so `c`/`u` are not a real reading), 2 input storm, 4 chatter, 8 input not reporting, 16 HV low, 32 HV high, 64 HV feedback. Device states (crash, clock, save, heap) are not sent. Add-only. |
-| `hv`  | int     | HV tube reading in volts (builds with HV feedback: ESPGeiger-HW, `*_hv`) |
+| `hv`  | int     | HV tube reading in volts (builds with HV feedback: ESPGeiger-HW, ESPGeiger-HW32, `*_hv`) |
 | `t`   | float32 | Temperature in °C ([environment sensor](/configuration/env) only) |
 | `h`   | float32 | Humidity in % (BME280 / AHT family only) |
 | `p`   | float32 | Pressure in hPa (BME280 / BMP280 only) |
@@ -53,7 +53,8 @@ Sent once per hour and on first boot or reset:
 | `pk`  | string  | Device public key, base64 (ECC secp192r1, 64 chars) |
 | `ci`  | string  | Device chip ID (hex). The server looks up or creates a station for this chip and returns the numeric `id` the device quotes in later posts. |
 | `v`   | string  | Release version and the git revision it was built from, `version/git` (e.g. `0.14.0/7a2407d`, `devel/7a2407d`). Just the version when the revision is unknown. |
-| `bd`  | string  | Board name on ESPGeiger kits (e.g. `ESPG-HW`), else the chip model (e.g. `ESP8266`, `ESP32-C3`) |
+| `bd`  | string  | Board name on ESPGeiger kits (e.g. `ESPG-HW`, `ESPG-HW32`), else the chip model (e.g. `ESP8266`, `ESP32-C3`) |
+| `bn`  | string  | Board revision, only on kits that report one |
 | `gm`  | string  | PlatformIO build environment name (e.g. `espgeigerlog_serial`) |
 | `gc`  | string  | Geiger counter model: auto-detected on Serial builds, user-set on Pulse builds |
 | `td`  | uint32  | Tube detection bitmask: bit 0 = α, bit 1 = β, bit 2 = γ. `0` = unknown / not set. Bits 3-7 reserved. |

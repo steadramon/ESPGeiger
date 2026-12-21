@@ -62,12 +62,12 @@ This doesn't work on ESPGeiger Log, where the serial RX pin is the push button. 
 
 ### 3. Hardware button factory reset
 
-On builds with a push button (such as ESPGeiger-HW and ESPGeiger Log):
+On builds with a push button (such as ESPGeiger-HW, ESPGeiger-HW32 and ESPGeiger Log):
 
 1. Power off the device.
 2. **Hold the push button.**
 3. Power on while still holding.
-4. Keep holding for **at least 5 seconds** (the display counts down; on ESP8266 builds the status LED blinks once a second), then release. Holding on for 15 seconds cancels it and the device boots as normal.
+4. Keep holding for **at least 5 seconds** (the display counts down; on ESP8266 builds and the HW32 the status LED blinks once a second), then release. Holding on for 15 seconds cancels it and the device boots as normal.
 
 On a plain ESP32, S2, S3 or C3 dev board the push button is the board's own **BOOT** button. Held while powering on, BOOT starts the chip's download mode and ESPGeiger never runs, so power on first and press BOOT **a moment after**, then keep holding. The serial console shows `BOOT: button held` once it has been seen; if nothing happens, power-cycle and press a little later.
 

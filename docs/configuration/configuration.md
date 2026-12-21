@@ -13,7 +13,7 @@ Most settings are available from the ESPGeiger [Web Portal](/output/webportal) -
 Specialised pages with their own UI:
 
 * **Network Config** - Wi-Fi, static IP, time zone and NTP server. See [Time and NTP](/configuration/ntp).
-* **HV Config** - high-voltage tuning on ESPGeiger-HW and the `*_hv` builds. See [HV Configuration](/configuration/hv).
+* **HV Config** - high-voltage tuning on ESPGeiger-HW, ESPGeiger-HW32 and the `*_hv` builds. See [HV Configuration](/configuration/hv).
 
 Settings changed on the Config page take effect immediately (or on next submission cycle for output modules). Pin and serial type changes require a restart.
 
@@ -25,7 +25,7 @@ Pin settings take `-1` (off) or a GPIO number, but some pins are refused. The sa
 
 * Pins wired to the flash, PSRAM or the USB port, and pins the chip doesn't have.
 * Input-only pins (ESP32 GPIO 34-39) for an output.
-* Each kit's fixed pins, such as the SD card, button, blip LED, I2S audio and HV.
+* Each kit's fixed pins, such as the SD card, button, blip LED, buzzer, I2S audio and HV.
 * A pin another pin setting already uses, for example `in use: led.pin`. To swap two pins, set one to `-1` first. A backup import is not checked this way, as it moves several pins at once.
 
 Some pins save with a warning shown after the save:
@@ -71,7 +71,7 @@ Its own box on the **System** tab. **Find location** opens a map and fills both.
 
 ### Config import / export
 
-On the **Backup** tab, **Export** copies every setting that differs from its default into the text box. The export also holds the passwords and keys of your outputs (MQTT, Radmon, ThingSpeak, uRADMonitor, Webhook) and your GMC account and counter IDs, so keep it private. Settings that belong to this device stay out of it: the web password, static IP settings, the advanced Wi-Fi tunables, `sys.cpu_mhz` and the lifetime totals. Paste a saved export and click **Import** to restore it: every other setting goes back to its default first, then the export is applied and the device restarts. If the flash can't take all of it, nothing changes. WiFi credentials and the device-only settings are kept. An export names the board it came from. Imported on a different board (an ESPGeiger-HW backup on an `esp8266_hv` build, say), the HV generator and HV pin settings are skipped and this board's own stay, as the other board's calibration would read the tube voltage wrong; the import page lists them as refused. A setting left at its default isn't in the export, so on another firmware version it takes that version's default. If a stored setting didn't load (this firmware refused it), Export and Import both refuse and name it, so a backup never drops it: set it or reset its group first. In [safe mode](/configuration/safemode) Import still goes through when the backup replaces that group, so the refused value is gone. A device-only group (`net`, the Wi-Fi tunables, the lifetime totals) isn't in a backup, so it doesn't stop one.
+On the **Backup** tab, **Export** copies every setting that differs from its default into the text box. The export also holds the passwords and keys of your outputs (MQTT, Radmon, ThingSpeak, uRADMonitor, Webhook) and your GMC account and counter IDs, so keep it private. Settings that belong to this device stay out of it: the web password, static IP settings, the advanced Wi-Fi tunables, `sys.cpu_mhz` and the lifetime totals. Paste a saved export and click **Import** to restore it: every other setting goes back to its default first, then the export is applied and the device restarts. If the flash can't take all of it, nothing changes. WiFi credentials and the device-only settings are kept. An export names the board it came from. Imported on a different board (an ESPGeiger-HW backup on an HW32, say), the HV generator and HV pin settings are skipped and this board's own stay, as the other board's calibration would read the tube voltage wrong; the import page lists them as refused. A setting left at its default isn't in the export, so on another firmware version it takes that version's default. If a stored setting didn't load (this firmware refused it), Export and Import both refuse and name it, so a backup never drops it: set it or reset its group first. In [safe mode](/configuration/safemode) Import still goes through when the backup replaces that group, so the refused value is gone. A device-only group (`net`, the Wi-Fi tunables, the lifetime totals) isn't in a backup, so it doesn't stop one.
 
 ### A setting that didn't load
 

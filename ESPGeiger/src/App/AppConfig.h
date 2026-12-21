@@ -130,6 +130,10 @@ extern const char APP_NAME[];   // THING_NAME, PROGMEM, App/AppKeys.cpp
 // Proto or v1, read at boot
 #ifdef ESPGEIGER_HW32
 #define CORIUM_BOARD_NAME
+// its first table: md5, app0, app1, fs
+#define CORIUM_LAYOUT_FROM_MORE \
+  {{0xae, 0x57, 0x66, 0x12, 0xe4, 0x52, 0xbf, 0xd5, 0xdd, 0xba, 0xf7, 0x10, 0xc2, 0xbb, 0x36, 0x64}, \
+   0x10000, 0x1A0000, 0x1B0000, 0x1A0000, 0x350000, 0xA0000},
 #endif
 
 // lowest free block per post, test posts only

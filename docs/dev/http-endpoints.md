@@ -32,7 +32,7 @@ The HTTP endpoints of the web portal, for integration, scripting or linking from
 | `/ps` | The main loop's speed, memory, and each module's priority, longest recent loop, slow loops and what holds it up, as JSON |
 | `/network` | WiFi + static IP + NTP configuration - see [/network page](/output/webportal#network-page) |
 | `/outputs` | Whether each enabled upload service is working, as JSON |
-| `/hv` | High-voltage tuning page (ESPGeiger-HW and `*_hv` builds) |
+| `/hv` | High-voltage tuning page (ESPGeiger-HW, ESPGeiger-HW32 and `*_hv` builds) |
 | `/cpm?v=N` | Set target CPM on test geiger builds - see [Test build CPM setter](/dev#test-build-cpm-setter) |
 | `/sd` | SD card logs: list and download the CSV files (SD card builds) - see [SD Output](/output/sdcard) |
 | `/screen` | Live display preview (OLED and MAX7219/TM1637 builds) - see [OLED](/output/oled#browser-screen-viewer) |
@@ -71,8 +71,9 @@ The live readings as one JSON object. For example `http://192.168.1.100/json` re
 | `warn` | `1` when CPM is above the warning threshold (`counter.warn`) |
 | `alert` | `1` when CPM is above the alert threshold (`counter.alert`) |
 | `health` | `ok`, or what is wrong, comma split: `silent` (no counts), `storm` (an input flood, parked), `chatter` (the input rings, check tube/HV/wiring), `no_input` (serial or UDP source not reporting), `hv_low`, `hv_high`, `hv_fb` (HV builds). The device's own: `crashed` (this boot follows a crash), `power` (this boot follows a brownout), `noclock` (clock not synced 10 minutes after boot, with WiFi on), `savefail` (the last settings save failed), `lowheap` (free heap under 4 KB on ESP8266, 16 KB on ESP32). Names are cut to whole ones if too many are on. |
-| `hv` | HV reading in whole volts (builds with HV feedback: ESPGeiger-HW, `*_hv`) |
-| `hv_fault` | `1` while HV is held off: over the voltage limit (same builds) |
+| `hv` | HV reading in whole volts (builds with HV feedback: ESPGeiger-HW, ESPGeiger-HW32, `*_hv`) |
+| `hv_fault` | `1` while HV is held off: over the voltage limit, or HW32's feedback fault (same builds) |
+| `count_ok` | ESPGeiger-HW32: `1` when the boot self-test saw its own pulse on the counter pin, `0` when it didn't (counting can't be trusted) |
 
 ### Environmental sensor
 
@@ -170,7 +171,7 @@ In safe mode only the core routes exist: `/json`, `/status`, `/hist` and `/webcm
 | `git` | Short git commit the firmware was built from |
 | `env` | PlatformIO build environment name (e.g. `espgeigerlog`, `esp32_pulse`) |
 | `date` | Build timestamp (compile-time `__DATE__ __TIME__`) |
-| `chip` | Board name on ESPGeiger kits (`ESPG-HW`, `ESPG-LOG`, `ESPG-LT`), else the chip model reported by the framework (`ESP8266` / `ESP32` / `ESP32-S2` etc.) |
+| `chip` | Board name on ESPGeiger kits (`ESPG-HW`, `ESPG-HW32`, `ESPG-LOG`, `ESPG-LT`), else the chip model reported by the framework (`ESP8266` / `ESP32` / `ESP32-S2` etc.) |
 | `flash` | Flash chip as booted: JEDEC id (ESP8266 only), mode and clock from the image header |
 | `mac` | Device MAC address |
 | `host` | Configured hostname |
@@ -321,7 +322,7 @@ geiger_pulse_interval_seconds_count{chipid="d5536d"} 1845231
 | `device_free_heap_bytes` | gauge | Free heap memory |
 | `device_wifi_rssi_dbm` | gauge | WiFi signal strength |
 | `device_hv_volts` | gauge | Tube high voltage (builds with HV feedback) |
-| `device_hv_fault` | gauge | `1` while HV is held off: over the voltage limit (builds with HV feedback) |
+| `device_hv_fault` | gauge | `1` while HV is held off: over the voltage limit, or HW32's feedback fault (builds with HV feedback) |
 | `env_temperature_celsius` | gauge | Temperature, always °C |
 | `env_humidity_percent` | gauge | Relative humidity |
 | `env_pressure_hpa` | gauge | Pressure in hPa, corrected to sea level when an elevation is set |

@@ -69,6 +69,7 @@ jobs:
           - "esp8266oled_pulse"
           - "esp8266oled_serial"
           - "espgeigerhw"
+          - "espgeigerhw32"
           - "espgeigerlite"
           - "espgeigerlog"
           - "espgeigerlog_serial"

@@ -10,7 +10,7 @@ nav_order: 17
 
 Where the hardware is supported, ESPGeiger is able to output information to a SD Card attached via SPI to the ESP MCU.
 
-Please note at this time only the [ESPGeiger Log](/hardware/espgeigerlog) hardware is supported, a Micro SD Card slot is included on the hardware board.
+Please note at this time only the [ESPGeiger Log](/hardware/espgeigerlog) and ESPGeiger-HW32 hardware are supported, a Micro SD Card slot is included on the hardware board.
 
 CSV files are written to a subdirectory of the SD Card, using the following format:
 

@@ -44,8 +44,8 @@ ESPGeiger submits a JSON payload via HTTP POST with `Content-Type: application/j
 | `sat` | integer | `1` when the count rate is close to the tube's dead-time limit |
 | `warn` | integer | `1` when CPM is above the warning threshold |
 | `alert` | integer | `1` when CPM is above the alert threshold |
-| `hv` | integer | High voltage reading in volts (builds with HV feedback: ESPGeiger-HW, `*_hv`) |
-| `hv_fault` | integer | `1` while HV is held off: over the voltage limit (same builds) |
+| `hv` | integer | High voltage reading in volts (builds with HV feedback: ESPGeiger-HW, ESPGeiger-HW32, `*_hv`) |
+| `hv_fault` | integer | `1` while HV is held off: over the voltage limit, or HW32's feedback fault (same builds) |
 | `t` | float | Temperature in °C ([environment sensor](/configuration/env) only) |
 | `h` | float | Relative humidity in % (BME280 / AHT family only) |
 | `p` | float | Atmospheric pressure in hPa (BME280 / BMP280 only) |
