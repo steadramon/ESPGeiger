@@ -88,8 +88,9 @@ void GeigerSerial::begin() {
 // Connected means a good line within this long, and no drain
 #define GEIGERSERIAL_OK_MS 60000
 
-// Sender quiet this long drops cpm to 0 and stops using cps
-#define GEIGERSERIAL_QUIET_MS 10000
+// cps lines further apart than this (show 5) use cpm, held for the gap plus some
+#define GEIGERSERIAL_CPS_GAP_MS 1500
+#define GEIGERSERIAL_SLACK_MS 5000
 
 inline __attribute__((always_inline)) void GeigerSerial::bad_line() {
   _bad_streak++;
@@ -168,7 +169,7 @@ void GeigerSerial::loop() {
   bool line = _line.fresh(now, GEIGERSERIAL_OK_MS);
   _ok = !_drain.fresh(now, GEIGERSERIAL_OK_MS) && line;
   if (_cpm <= 0) return;
-  if (corium::fastMillis() - _good_ms > GEIGERSERIAL_QUIET_MS) _cpm = 0;
+  if (corium::fastMillis() - _good_ms > _hold_ms) _cpm = 0;
 }
 
 // saturate, don't wrap
@@ -191,21 +192,22 @@ void GeigerSerial::restartAfterOTA() {
 void GeigerSerial::secondTicker() {
   // The sender can switch cps on and off
   if (_use_cps) {
-    int c = (int)_carry;
-    _carry = 0;
+    int c = max((int)_carry, 0);
+    if (_carry > 0) _carry = 0;   // below 0 the cpm counted too many
     setCounter(c, false);
     if (c > 0) Counter::on_pulse_batch(clamp_batch(c), (uint32_t)micros(), 1000000UL);
     _use_cps = false;
     return;
   }
   // A cps sender's line comes next tick
-  if (_cps_seen.fresh(corium::fastMillis(), GEIGERSERIAL_QUIET_MS)) return;
+  if (!_cps_slow && _cps_seen.fresh(corium::fastMillis(), GEIGERSERIAL_QUIET_MS)) return;
   // cpm/60 each second with the fraction carried over, multiply to avoid a soft-float divide
   static constexpr float INV_60 = 1.0f / 60.0f;
   _carry += (float)_cpm * INV_60;
   if (_carry >= 1.0f) {
     int full_clicks = (int)_carry;
     _carry -= full_clicks;
+    if (_late) _held -= full_clicks;   // the next line settles up if it's close
     setCounter(full_clicks, false);
     Counter::on_pulse_batch(clamp_batch(full_clicks), (uint32_t)micros(), 1000000UL);
   }
@@ -236,12 +238,26 @@ void GeigerSerial::handleSerial(char* input) {
   corium::Log::debug(PSTR("GeigerSerial: Loop - %d"), cpm);
   setLastBlip();
   _cpm = cpm;
-  _good_ms = corium::fastMillis();
+  uint32_t now = corium::fastMillis();
+  uint32_t gap = _good_ms ? now - _good_ms : 0;
+  _good_ms = now;
   if (cps >= 0) {
-    _carry += (float)cps;
-    _use_cps = true;
-    _cps_seen.mark(_good_ms);
+    _cps_slow = gap > GEIGERSERIAL_CPS_GAP_MS;
+    if (_cps_slow) {
+      int owed = _carry < 0 ? (int)floorf(_carry) : 0;   // the cpm counted too many
+      _carry -= owed;
+      _held = cps + owed;   // counts if the next is close: a stall, not a slow sender
+      _hold_ms = clamp<uint32_t>(gap + GEIGERSERIAL_SLACK_MS, GEIGERSERIAL_QUIET_MS,
+                                 GEIGERSERIAL_OK_MS + GEIGERSERIAL_SLACK_MS);
+    } else {
+      _carry += (float)cps;
+      if (_late) _carry += (float)_held;
+      _hold_ms = GEIGERSERIAL_QUIET_MS;
+      _use_cps = true;
+    }
+    _cps_seen.mark(now);
   }
+  _late = cps >= 0 && _cps_slow;
   _line.mark(_good_ms);
   // Each good line takes 3 off the bad streak
   _bad_streak = max((int)_bad_streak - 3, 0);
