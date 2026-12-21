@@ -23,6 +23,7 @@
 #include <Arduino.h>
 #include "App/AppConfig.h"
 #include "Corium/Util/Attr.h"
+#include "Corium/Util/StringUtil.h"
 
 // Bytes of values a group gets if it doesn't set its own, keys not counted
 #ifndef CORIUM_PREFS_GROUP_DEFAULT
@@ -55,7 +56,7 @@
 #define CORIUM_HHMM_MAX       5
 #define CORIUM_U32_MAX_LEN    10    // 4294967295
 #define CORIUM_PREFS_FROZEN_MAX (3 * CORIUM_PREF_ID_MAX + 32)   // frozen()'s text, with the nul
-#define CORIUM_PREF_PATTERN_MAX 127  // regex or enum options
+#define CORIUM_PREF_PATTERN_MAX 135  // regex or enum options
 
 #define STR_(x) #x
 #define STR(x)  STR_(x)
@@ -175,9 +176,11 @@ struct PrefGroup {
   const char*     enableKey;   // on/off badge, nullptr = none
   Flash<uint16_t> maxBytes;  // its values, 0 = CORIUM_PREFS_GROUP_DEFAULT
 
+#if __cplusplus < 202002L
   // No copies, byte reads from flash fault
   PrefGroup(const PrefGroup&) = delete;
   PrefGroup& operator=(const PrefGroup&) = delete;
+#endif   // c++20 aggregates can't have them
 };
 
 // Shared keys
@@ -191,6 +194,7 @@ extern const char K_IP[];
 extern const char K_LAT[];
 extern const char K_LON[];
 extern const char K_ORIGIN[];
+extern const char K_ROAM[];
 extern const char K_SCL[];
 extern const char K_SDA[];
 extern const char K_SERVER[];
@@ -237,6 +241,11 @@ class Prefs {
 public:
   // Call once modules are registered
   static void begin();
+#ifdef CORIUM_PREFS_ALSO   // how many
+  // Prefs for a module with no slot of its own: listed after its owner's group,
+  // skipped and quarantined with it. Before begin()
+  static bool also(class Module* m, class Module* owner);
+#endif
 
   // module in SRAM, key in SRAM or PROGMEM. Unknown gives "" or 0
   static const char* getString(const char* module, const char* key);
@@ -260,6 +269,11 @@ public:
   CORIUM_NODISCARD static bool commitSoon(uint32_t now_ms);
   // why the last commit left a group out, else 0
   static size_t frozen(char* out, size_t cap);
+  // After a failed commit, frozen()'s text or else WRITE_FAILED
+  static void whyNotSaved(char* out, size_t cap) {
+    if (frozen(out, cap)) return;
+    flashToRam(WRITE_FAILED, out, cap);
+  }
   // Same, for any group an export would leave out
   static size_t anyFrozen(char* out, size_t cap);
   static void flush(uint32_t now_ms);   // at wake or shutdown
@@ -276,6 +290,8 @@ public:
   static bool restartPending();  // a commit since boot changed a P_REBOOT row
   // false = no saved file, running on defaults
   static bool stored(const char* module);
+  // true = no group has a saved file: a fresh flash, or after a factory reset
+  static bool blank();
   // true if nothing is waiting to write and nothing was refused at load
   static bool landed(const char* module);
   // false = refused at load so the default stands. If two or more in a group were refused, every row reads false

@@ -20,7 +20,6 @@
 #include <EGFormat.h>
 #include <EGEscape.h>
 #include "GMC.h"
-#include "Counter/CounterMaths.h"
 #include "Corium/Logger/Logger.h"
 #include "Corium/Util/Words.h"
 #include "Corium/Module/Registry.h"
@@ -30,6 +29,7 @@
 #include "App/FeatureBits.h"
 #include "App/MeasureIds.h"
 #include "Counter/Counter.h"
+#include "Counter/CounterMaths.h"
 
 CORIUM_PSTR(K_AID,  "aid");
 CORIUM_PSTR(K_GCID, "gcid");

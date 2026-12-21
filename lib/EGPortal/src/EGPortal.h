@@ -51,8 +51,9 @@ class EGPortal {
 
     // blocks for one sync scan, then AP + dns + http on 80
     // false = the AP or dns didn't start, end() still owed
+    // apPassword nullptr = open, else a WPA2 key (passOk, not empty) or no AP at all
     __attribute__((warn_unused_result))
-    bool begin(const char* apSsid, const char* apPassword = nullptr);   // nullptr = open
+    bool begin(const char* apSsid, const char* apPassword = nullptr);
     void loop();   // every loop while active, handlers run from here
     void end();
 

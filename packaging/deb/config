@@ -1,0 +1,62 @@
+#!/bin/sh
+set -e
+. /usr/share/debconf/confmodule
+
+# a whole number from MIN to MAX, no leading 0
+valid() {
+    case "$1" in
+    0) [ "$2" = 0 ] ;;
+    ""|0*|*[!0-9]*) return 1 ;;
+    *) [ "$1" -ge "$2" ] 2>/dev/null && [ "$1" -le "$3" ] 2>/dev/null ;;
+    esac
+}
+
+# ask Q MIN MAX [blank]: repeat till in range
+ask_num() {
+    while :; do
+        db_input high "$1" && asked=1 || asked=
+        db_go || true
+        db_get "$1"
+        if valid "$RET" "$2" "$3" || { [ -z "$RET" ] && [ "$4" = blank ]; } || [ -z "$asked" ]; then
+            break
+        fi
+        db_fset "$1" seen false
+    done
+}
+
+# CH340 plugged in (a GMC's): default to GMC on USB
+db_fget espgeiger/input seen
+if [ "$RET" = false ]; then
+    for d in /sys/bus/usb/devices/*; do
+        if [ "$(cat "$d/idVendor" 2>/dev/null)" = 1a86 ] && [ "$(cat "$d/idProduct" 2>/dev/null)" = 7523 ]; then
+            db_set espgeiger/input gmc
+        fi
+    done
+fi
+
+db_input high espgeiger/input || true
+db_go || true
+
+db_get espgeiger/input
+case "$RET" in
+serial)
+    db_input high espgeiger/serialtype || true
+    db_go || true
+    # stable names; none plugged in, not asked
+    ports=
+    for p in /dev/serial/by-id/* /dev/serial0; do
+        [ -e "$p" ] || continue
+        ports="${ports:+$ports, }$(echo "$p" | sed 's/,/\\,/g')"
+    done
+    if [ -n "$ports" ]; then
+        db_subst espgeiger/serialport ports "$ports"
+        db_input high espgeiger/serialport || true
+        db_go || true
+    fi
+    ;;
+gpio)
+    ask_num espgeiger/gpioline 0 1023 blank
+    ;;
+esac
+
+ask_num espgeiger/port 1 65535 blank

@@ -35,6 +35,8 @@ static inline void advancePos(size_t& pos, int n, size_t cap) {
 // Copies PROGMEM fp to dst, cut at cap. null fp = ""
 const char* flashToRam(const char* fp, char* dst, size_t cap);
 
+// 0-15 for a hex digit of either case, -1 for anything else
+int hexVal(char c);
 // writes 2n chars, no NUL
 void hexEncode(char* out, const uint8_t* in, size_t n);
 // exactly 2n hex chars, anything else is false and out untouched

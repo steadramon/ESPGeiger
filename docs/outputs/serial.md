@@ -3,7 +3,7 @@ layout: page
 title: Serial Output
 permalink: /output/serial
 parent: Outputs
-nav_order: 10
+nav_order: 14
 ---
 
 # Serial Output
@@ -39,10 +39,11 @@ Serial commands are __disabled__ on ESPGeiger-Lite and ESPGeiger-Log builds: the
 | `show cpm` | Toggle CPM line inclusion in periodic output | `show cpm` |
 | `show cps` | Toggle CPS on periodic output | |
 | `show usv` | Toggle µSv on periodic output | |
-| `show hv` | Toggle HV on periodic output (builds with HV feedback: ESPGeiger-HW, `*_hv`) | |
+| `show hv` | Toggle HV on periodic output (builds with HV feedback: ESPGeiger-HW, ESPGeiger-HW32, `*_hv`) | |
 | `hv` | Return current live HV value (builds with HV feedback) | |
 | `target` | Set target CPM value for Test builds only | `target 1234` |
 | `layout` | ESP32: show the flash layout. `layout migrate` starts the [table move](/install/ota#esp32-4-mb-table-move) now | `layout migrate` |
+| `play <name or tune>` | Play a sound by name, or a tune, to try it (builds with a buzzer) | |
 
 The console also answers while the setup portal is up and while it joins WiFi at boot. Until the device has finished booting only the commands from `reboot` to `reset` above run; the others answer `after boot`. In [safe mode](/configuration/safemode) they answer `off in safe mode`.
 
@@ -54,7 +55,7 @@ The console also answers while the setup portal is up and while it joins WiFi at
 
 `set wifi.mode 2` makes the device start its own Wi-Fi hotspot each boot instead of joining a network. The hotspot is named after the hostname (e.g. `ESPGeiger-a1b2c3`), and the whole web UI is at `http://192.168.4.1` on it. Uploads and network time need the internet, so they stay off.
 
-* With a web password of 8 characters or more, the hotspot uses it as its Wi-Fi password. A shorter web password, or none, leaves the hotspot open, but the pages still ask for the web password if one is set.
+* With a web password of 8 characters or more, the hotspot uses it as its Wi-Fi password. A shorter web password, or none, leaves the hotspot open, but the pages still ask for the web password if one is set. This hotspot does not use the [setup code](/install/setup#setup-code), a known limit.
 * `set wifi.ap_hide 1` hides the hotspot's name; you then join it by typing the name.
 * Until the time is set, the **Network Config** page shows *Clock not set* with a **Set from this browser** button. Press it and SD card rows are dated from then on.
 
@@ -192,9 +193,9 @@ cpm=30|cps=0.53|usv=0.17
 | `{sat}` | 1 when the rate is near the tube's dead-time limit |
 | `{warn}` | 1 while CPM is over the warning level |
 | `{alert}` | 1 while CPM is over the alert level |
-| `{health}` | `ok`, or what is wrong: `silent`, `storm`, `chatter`, `no_input`, `hv_low`, `hv_high`, `hv_fb`, `crashed`, `noclock`, `savefail`, `lowheap` |
+| `{health}` | `ok`, or what is wrong: `silent`, `storm`, `chatter`, `no_input`, `hv_low`, `hv_high`, `hv_fb`, `crashed`, `noclock`, `savefail`, `lowheap`, `power` |
 | `{hv}` | Measured HV in volts (HV ADC builds only) |
-| `{hv_fault}` | 1 while HV is held off (over the limit; HV ADC builds only) |
+| `{hv_fault}` | 1 while HV is held off (over the limit, or HW32's feedback fault; HV ADC builds only) |
 | `{t}` | Temperature in user-preferred unit (env.unit) |
 | `{h}` | Relative humidity % |
 | `{p}` | Pressure in hPa |
@@ -234,7 +235,7 @@ If you leave off the trailing newline the firmware adds one for you. Multi-line 
 
 ## Baud rate
 
-Set `sout.baud` to override the serial baud rate while lines stream. The change applies immediately on ESP8266 and classic ESP32 builds, which have a real UART. With streaming off (`show 0`) the console stays at 115200, so the recovery commands always work there; the log says `Serial: N baud` just before each switch. On ESP32-S2, ESP32-S3 and ESP32-C3 builds the console is native USB and the baud setting does nothing.
+Set `sout.baud` to override the serial baud rate while lines stream. The change applies immediately on ESP8266 and classic ESP32 builds, which have a real UART. With streaming off (`show 0`) the console stays at 115200, so the recovery commands always work there; the log says `Serial: N baud` just before each switch. On ESP32-S2, ESP32-S3 and ESP32-C3 builds, ESPGeiger-HW32 included, the console is native USB and the baud setting does nothing.
 
 | `set sout.baud N` | Effect |
 |---|---|

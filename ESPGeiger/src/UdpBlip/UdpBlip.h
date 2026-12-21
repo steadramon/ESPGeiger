@@ -22,11 +22,17 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "Corium/Platform/Flash.h"
+#include "Corium/Platform/Chip.h"
 #include <IPAddress.h>
 #include "Corium/Module/Module.h"
 #include "BlipPacket.h"
 
+#if CORIUM_ARDUINO3
+class NetworkUDP;
+typedef NetworkUDP WiFiUDP;   // arduino 3.x
+#else
 class WiFiUDP;
+#endif
 
 #ifndef UDPBLIP_DEFAULT_GROUP
 #define UDPBLIP_DEFAULT_GROUP "239.255.86.86"
@@ -54,6 +60,10 @@ class WiFiUDP;
 #endif
 #ifndef UDPBLIP_CLICK_BURST_TOKENS
 #define UDPBLIP_CLICK_BURST_TOKENS 5
+#endif
+// most of the running second sent ahead of the committed count, the rest goes with the next second
+#ifndef UDPBLIP_LIVE_MAX
+#define UDPBLIP_LIVE_MAX (UDPBLIP_CLICK_BURST_TOKENS + 1000 / (UDPBLIP_CLICK_MIN_INTERVAL_MS ? UDPBLIP_CLICK_MIN_INTERVAL_MS : 1))
 #endif
 
 // OSC over udp: clicks as they come, rad/hv/sys/env stats each cycle

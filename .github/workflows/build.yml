@@ -19,6 +19,9 @@ on:
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
+permissions:
+  contents: read
+
 jobs:
   build:
     strategy:
@@ -66,6 +69,7 @@ jobs:
           - "esp8266oled_pulse"
           - "esp8266oled_serial"
           - "espgeigerhw"
+          - "espgeigerhw32"
           - "espgeigerlite"
           - "espgeigerlog"
           - "espgeigerlog_serial"
@@ -81,10 +85,26 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+      - name: Platform family
+        id: family
+        run: |
+          case "${{ matrix.environments }}" in
+            esp32c3_*) echo "name=riscv" >> "$GITHUB_OUTPUT" ;;
+            esp32_*|esp32s2_*|esp32s3_*|xh_s3e_*) echo "name=xtensa" >> "$GITHUB_OUTPUT" ;;
+            *) echo "name=esp8266" >> "$GITHUB_OUTPUT" ;;
+          esac
+      - name: Cache PlatformIO
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.platformio/.cache
+            ~/.platformio/packages
+            ~/.platformio/platforms
+          key: pio-${{ steps.family.outputs.name }}-${{ runner.os }}-pio6.2.0-${{ hashFiles('platformio.ini', 'environments.ini') }}
       - name: Install platformio
         run: |
           python -m pip install --upgrade pip
-          pip install 'platformio==6.1.9' 'intelhex==2.3.0'
+          pip install 'platformio==6.2.0' 'intelhex==2.3.0'
       - name: Run PlatformIO
         run: platformio run -e ${{ matrix.environments }}
       - name: Upload Assets
@@ -117,11 +137,110 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+      - name: Platform family
+        id: family
+        run: |
+          case "${{ matrix.environment }}" in
+            esp32c3_*) echo "name=riscv" >> "$GITHUB_OUTPUT" ;;
+            esp32_*|esp32s2_*|esp32s3_*|xh_s3e_*) echo "name=xtensa" >> "$GITHUB_OUTPUT" ;;
+            *) echo "name=esp8266" >> "$GITHUB_OUTPUT" ;;
+          esac
+      - name: Cache PlatformIO
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.platformio/.cache
+            ~/.platformio/packages
+            ~/.platformio/platforms
+          key: pio-${{ steps.family.outputs.name }}-${{ runner.os }}-pio6.2.0-${{ hashFiles('platformio.ini', 'environments.ini') }}
       - name: Install platformio
         run: |
           python -m pip install --upgrade pip
-          pip install 'platformio==6.1.9' 'intelhex==2.3.0'
+          pip install 'platformio==6.2.0' 'intelhex==2.3.0'
       - name: Run PlatformIO
         run: platformio run -e ${{ matrix.environment }}
         env:
           PLATFORMIO_BUILD_FLAGS: ${{ matrix.flags }}
+
+  # the Linux program, linux.ini: no extra packages, the runner's gcc builds it
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        environments:
+          - "linux"
+          - "linux_test"
+          - "linux_testpulseint"
+          - "linux_gateway"
+        arch: ["amd64", "arm64"]
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    name: Build Linux with PlatformIO
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Cache PlatformIO
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.platformio/.cache
+            ~/.platformio/packages
+            ~/.platformio/platforms
+          key: pio-linux-${{ runner.os }}-${{ runner.arch }}-pio6.2.0-${{ hashFiles('platformio.ini', 'environments.ini', 'linux.ini') }}
+      - name: Install platformio
+        run: |
+          python -m pip install --upgrade pip
+          pip install 'platformio==6.2.0'
+      - name: Run PlatformIO
+        run: platformio run -c linux.ini -e ${{ matrix.environments }}
+      - name: Upload Assets
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.environments }}-${{ matrix.arch }}
+          path: .pio/build/${{ matrix.environments }}/program
+          retention-days: 7
+
+  # the .deb as release.yml makes it, not published
+  deb:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container: debian:bookworm
+    name: Build .deb ${{ matrix.arch }}
+    steps:
+      - name: Install packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential ca-certificates git python3-pip python-is-python3
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Install platformio
+        run: pip install --break-system-packages --root-user-action=ignore --no-cache-dir 'platformio==6.2.0'
+      - name: Run PlatformIO
+        run: platformio run -c linux.ini -e linux
+      - name: Make the .deb
+        run: |
+          sh packaging/deb/mkdeb.sh .pio/build/linux/program 0.0.0-ci ${{ matrix.arch }} debs
+          dpkg-deb -I debs/*.deb
+      - uses: actions/upload-artifact@v7
+        with:
+          name: deb-${{ matrix.arch }}
+          path: debs/*.deb
+          if-no-files-found: error
+          retention-days: 7

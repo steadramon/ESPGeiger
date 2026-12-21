@@ -118,6 +118,13 @@ struct Refusal {
   const char* note;                   // PROGMEM
 };
 
+static void param_refuse(const char* name, const char* why, Refusal& r) {
+  if (r.why[0]) return;
+  strncpy(r.name, name, sizeof(r.name) - 1);
+  r.name[sizeof(r.name) - 1] = '\0';
+  strncpy_P(r.why, why, sizeof(r.why) - 1);
+}
+
 static void param_put(const char* mid, const char* id, const char* name,
                       const char* v, Refusal& r) {
   if (corium::Prefs::put(mid, id, v)) {
@@ -126,10 +133,7 @@ static void param_put(const char* mid, const char* id, const char* name,
     r.note = corium::Prefs::warned();
     return;
   }
-  if (r.why[0]) return;
-  strncpy(r.name, name, sizeof(r.name) - 1);
-  r.name[sizeof(r.name) - 1] = '\0';
-  strncpy_P(r.why, corium::Prefs::refused() ? corium::Prefs::refused() : W_BAD_VALUE, sizeof(r.why) - 1);
+  param_refuse(name, corium::Prefs::refused() ? corium::Prefs::refused() : W_BAD_VALUE, r);
 }
 
 static void param_save_pref(const char* mid, const corium::Pref& p,
@@ -143,6 +147,11 @@ static void param_save_pref(const char* mid, const corium::Pref& p,
   snprintf_P(name, sizeof(name), W_FMT_DOT, mid, id);
 
   const char* v = EGHttpRequest::decodeArg(body, len, name, field, sizeof(field));
+  // in the form but too long, a NUL or a bad %xx
+  if (!v && eghttp_form_has(body, len, name)) {
+    param_refuse(name, W_BAD_VALUE, r);
+    return;
+  }
   if (p.type == corium::P_BOOL) {
     v = v ? "1" : "0";
   } else if (!v) {

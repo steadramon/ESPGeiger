@@ -3,7 +3,7 @@ layout: page
 title: MQTT
 permalink: /output/mqtt
 parent: Outputs
-nav_order: 10
+nav_order: 3
 ---
 
 # MQTT Output
@@ -42,7 +42,7 @@ Planned for removal in a future release - prefer consuming `tele/sensor` JSON in
 | `ESPGeiger-<device_id>/stat/CPM15` | `29.10` | 60 s |
 | `ESPGeiger-<device_id>/stat/uSv` | `0.20` | 60 s |
 | `ESPGeiger-<device_id>/stat/CPS` | `0.50` | 60 s |
-| `ESPGeiger-<device_id>/stat/HV` | `412.00` | 60 s (builds with HV feedback: ESPGeiger-HW, `*_hv`) |
+| `ESPGeiger-<device_id>/stat/HV` | `412.00` | 60 s (builds with HV feedback: ESPGeiger-HW, ESPGeiger-HW32, `*_hv`) |
 | `ESPGeiger-<device_id>/stat/T` | `22.40` | 60 s (when an [environment sensor](/configuration/env) is present) |
 | `ESPGeiger-<device_id>/stat/H` | `45.60` | 60 s (BME280 / AHT family only) |
 | `ESPGeiger-<device_id>/stat/P` | `1013.20` | 60 s (BME280 / BMP280 only) |
@@ -60,8 +60,8 @@ Planned for removal in a future release - prefer consuming `tele/sensor` JSON in
 | `cpm15` | 15-minute smoothed CPM |
 | `usv` | uSv/h (cpm / ratio) |
 | `cps` | Counts per second |
-| `hv` | HV reading in whole volts (builds with HV feedback: ESPGeiger-HW, `*_hv`) |
-| `hv_fault` | `1` while HV is held off: over the voltage limit (same builds) |
+| `hv` | HV reading in whole volts (builds with HV feedback: ESPGeiger-HW, ESPGeiger-HW32, `*_hv`) |
+| `hv_fault` | `1` while HV is held off: over the voltage limit, or HW32's feedback fault (same builds) |
 | `t` | Temperature in °C ([environment sensor](/configuration/env) only) |
 | `h` | Humidity in % (BME280 / AHT family only) |
 | `p` | Pressure in hPa (BME280 / BMP280 only) |
@@ -70,7 +70,7 @@ Planned for removal in a future release - prefer consuming `tele/sensor` JSON in
 | `warn` | `1` when CPM is above configured warning threshold |
 | `alert` | `1` when CPM is above configured alert threshold |
 | `health` | `ok`, or what is wrong, comma split (see [the JSON fields](/output/integrations)). Home Assistant's **Health** reads this. |
-| `problem` | `1` while a tube or HV word is on in `health` (not the device's `crashed`, `noclock`, `savefail`, `lowheap`). Home Assistant's **Tube Problem** reads this. |
+| `problem` | `1` while a tube or HV word is on in `health` (not the device's `crashed`, `noclock`, `savefail`, `lowheap`, `power`). Home Assistant's **Tube Problem** reads this. |
 
 ## Example `tele/status` JSON
 

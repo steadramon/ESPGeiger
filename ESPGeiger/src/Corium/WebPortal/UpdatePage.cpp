@@ -24,21 +24,17 @@
 #include "Corium/Util/Bytes.h"
 #include "Corium/Util/Words.h"
 #include "Corium/System/Lifecycle.h"
+#include "Corium/System/UpdateTrial.h"
 #include "Corium/Logger/Logger.h"
+#include "Corium/WebPortal/FwPage.h"
+#include "Corium/WebPortal/UpdateWriter.h"
 
 #ifndef ESP8266
   #include <Update.h>
 #endif
 
-// The esp8266 copies the new image over at boot, so it takes longer
-#ifdef ESP8266
-#define FLASH_COUNTDOWN_SECS 20
-#else
-#define FLASH_COUNTDOWN_SECS 10
-#endif
-
 static const char UPDATE_FORM_BODY[] PROGMEM = R"HTML(
-<p>Upload a firmware <code>.bin</code> built for this board. The device will restart when the upload completes.</p>
+<div class=card><h2>Upload firmware</h2>
 <form id=uf>
 <input type=file id=uf_file accept=".bin,application/octet-stream" required>
 <div id=uf_check class=a style=display:none></div>
@@ -46,6 +42,7 @@ static const char UPDATE_FORM_BODY[] PROGMEM = R"HTML(
 </form>
 <progress id=uf_p style="width:100%;margin-top:.6em;display:none" value=0 max=1></progress>
 <p id=uf_st style="margin-top:.6em"></p>
+<p class=muted id=uf_ct>A <code>.bin</code> built for this board. It restarts when the upload is done.</p>
 )HTML";
 
 // normal mode script, served gzipped at /updatejs
@@ -74,31 +71,16 @@ P.style.display='block';P.value=0;
 var x=new XMLHttpRequest();
 x.open('POST','/update',!0);
 x.setRequestHeader('Content-Type','application/octet-stream');
-var dv=0;
-x.upload.onload=function(){if(!dv){P.removeAttribute('value');S.textContent='Sent, device still writing...'}};
-var pt=setInterval(function(){
-fetch('/update/progress',{cache:'no-store'}).then(r=>r.json()).then(j=>{if(j.total){dv=1;P.value=j.done/j.total}}).catch(()=>{});
-},1000);
-x.onloadend=function(){clearInterval(pt)};
+var on=1,pt,pw=function(){
+fetch('/update/progress',{cache:'no-store',signal:AbortSignal.timeout(1500)}).then(r=>r.json()).then(j=>{if(on&&j.total){P.value=j.done/j.total;S.textContent='Installing, '+Math.floor(j.done*100/j.total)+'%.'}}).catch(()=>{}).then(()=>{if(on)pt=setTimeout(pw,1000)});
+};
+pt=setTimeout(pw,1000);
+x.onloadend=function(){on=0;clearTimeout(pt)};
 x.onload=function(){
 if(x.status===200){
 P.value=1;
-var R=x.responseText;
-var n=D.rs;
-function sh(t){S.innerHTML='<b style="color:#0a0"></b><br>'+t;S.firstChild.textContent=R}
-sh('Keep it powered, reloading in '+n+'s...');
-var pa=null,T=setTimeout;
-function pn(){
-if(document.hidden){T(pn,1000);return}
-if(pa)pa.abort();
-var b=pa=new AbortController();
-T(()=>b.abort(),1000);
-fetch('/ping',{cache:'no-store',signal:b.signal}).then(r=>location.href='/').catch(()=>T(pn,500));
-}
-var iv=setInterval(function(){
-if(--n>0)sh('Keep it powered, reloading in '+n+'s...');
-else{clearInterval(iv);sh('Checking...');pn()}
-},1000);
+S.textContent='Installed.';
+waitBack(D.rs,'Keep it powered, reloading in ',t=>byID('uf_ct').textContent=t);
 }else fl(x.responseText);
 };
 function fl(t){B.disabled=false;S.innerHTML='<b style="color:#c0392b"></b>';S.firstChild.textContent=t?'Upload failed: '+t:'Upload error (connection lost?)'}
@@ -111,10 +93,10 @@ x.send(f);
 )JS";
 #endif
 
-// Safe mode script, sent inline. The device still checks the image
+// safe mode script, inline, sendf format: FLASH_SECS. Device still checks the image
 static const char UPDATE_SAFE_JS[] PROGMEM = R"JS(<script>
 byID('uf_btn').disabled=false;
-byID('uf').onsubmit=function(e){e.preventDefault();var f=byID('uf_file').files[0];if(!f)return;var B=byID('uf_btn'),S=byID('uf_st');B.disabled=true;S.textContent='Uploading '+f.size+' bytes...';var A=byID('ua'),x=new XMLHttpRequest();x.open('POST','/update'+(A&&A.checked?'?any=1':''));x.setRequestHeader('Content-Type','application/octet-stream');x.onload=function(){S.textContent=x.responseText||'Done';if(x.status==200)setTimeout(function(){location.href='/'},3000)};x.onerror=function(){B.disabled=false;S.textContent='Upload failed'};x.send(f)};
+byID('uf').onsubmit=function(e){e.preventDefault();var f=byID('uf_file').files[0];if(!f)return;var B=byID('uf_btn'),S=byID('uf_st');B.disabled=true;S.textContent='Uploading '+f.size+' bytes...';var A=byID('ua'),x=new XMLHttpRequest();x.open('POST','/update'+(A&&A.checked?'?any=1':''));x.setRequestHeader('Content-Type','application/octet-stream');x.onload=function(){if(x.status!=200)return S.textContent=x.responseText||'Done';S.textContent='Installed.';waitBack(%u,'Keep it powered, reloading in ',function(t){byID('uf_ct').textContent=t})};x.onerror=function(){B.disabled=false;S.textContent='Upload failed'};x.send(f)};
 </script>)JS";
 
 // BUILD_ENV on its own would match other variants too, so it's wrapped
@@ -131,16 +113,22 @@ static const char UPDATE_SAFE_ANY[] PROGMEM = "<p><label><input type=checkbox id
 
 void corium::WebPortal::hUpdateForm(EGHttpRequest& req, EGHttpResponse& res, void*) {
   corium::WebPortal::beginPage(res, FPSTR(W_UPDATE));
-  res.sendChunk(FPSTR(UPDATE_FORM_BODY));
-  if (corium::BootGuard::safeMode()) {
-#ifdef CORIUM_OTA_SAME_ENV
-    res.sendChunk(FPSTR(UPDATE_SAFE_ANY));
+#if CORIUM_FW_UPDATE
+  corium::fwPageOpened();
+  corium::sendFwPage(res);
 #endif
-    res.sendChunk(FPSTR(UPDATE_SAFE_JS));
+  res.sendChunk(FPSTR(UPDATE_FORM_BODY));
+  bool safe = corium::BootGuard::safeMode();
+#ifdef CORIUM_OTA_SAME_ENV
+  if (safe) res.sendChunk(FPSTR(UPDATE_SAFE_ANY));
+#endif
+  res.sendChunk(F("</div>"));   // the Upload card
+  if (safe) {
+    sendf(res, UPDATE_SAFE_JS, (unsigned)corium::WebPortal::FLASH_SECS);
   } else {
     sendf(res, PSTR("<script>window._dev={env:\"" BUILD_ENV "\",tag:\"%s\",rs:%u" OTA_OWN "};</script>"
                     "<script src=/updatejs" CORIUM_CACHE_BUST "></script>"),
-      EG_ENV_TAG, (unsigned)FLASH_COUNTDOWN_SECS);
+      EG_ENV_TAG, (unsigned)corium::WebPortal::FLASH_SECS);
   }
   corium::WebPortal::endPage(res);
 }
@@ -166,6 +154,7 @@ static struct {
   uint8_t last = 0;        // held back until the checks at the end
   uint32_t len = 0;        // 8266 only, the length the image itself gives
   bool    started = false; // OTA_START went out, so OTA_FAILED is owed on a failure
+  bool    end = false;     // the image is in, the restart is asked
   PGM_P   why = nullptr;   // reason shown on the page
 } s_ota;
 
@@ -198,6 +187,7 @@ static void ota_begin(size_t expected) {
   s_ota.tag_n       = 0;
   s_ota.len         = 0;
   s_ota.started     = false;
+  s_ota.end         = false;
   s_ota.why         = nullptr;
   // A restart from a save would cut the upload off
   if (corium::Lifecycle::restartPending()) {
@@ -210,6 +200,11 @@ static void ota_begin(size_t expected) {
     return;
   }
 #endif
+  PGM_P why = corium::UpdateTrial::refuses(nullptr, 0, (uint32_t)expected);
+  if (why) {
+    ota_fail(why);
+    return;
+  }
   // with no length given use the free space less one 4 KB sector, sector aligned
   uint32_t room = (corium::DeviceInfo::freeSketch() - 0x1000) & 0xFFFFF000;
   if (!Update.begin(s_ota.expected ? s_ota.expected : room)) {
@@ -323,6 +318,13 @@ static void ota_data(const char* chunk, size_t len) {
     const uint8_t* h = s_ota.head;
     uint32_t entry = rdLe32(h + 4);   // image header bytes 4-7
     // refuse what end() would refuse, before a byte is written
+    PGM_P why = corium::UpdateTrial::refuses(h, sizeof(s_ota.head), 0);
+    if (why) {
+      corium::Log::console(PSTR("OTA: REFUSING, %s"), why);
+      Update.end(false);
+      ota_fail(why);
+      return;
+    }
     if (h[0] != IMAGE_MAGIC || !ota_entry_ok(entry)) {
       corium::Log::console(PSTR("OTA: REFUSING bin (magic=0x%02x entry=0x%08x)"),
                            (unsigned)h[0], (unsigned)entry);
@@ -380,6 +382,7 @@ static void ota_end() {
   if (Update.end()) {
     corium::Log::console(PSTR("OTA: Success (%u bytes), restarting"),
                          (unsigned)s_ota.delivered);
+    s_ota.end = true;
     // restart from here too, the reply may never go out
     corium::WebPortal::requestRestart();
   } else {
@@ -395,9 +398,14 @@ static void ota_abort() {
                        (unsigned)s_ota.delivered, (unsigned)s_ota.expected);
 }
 
+// Another update owns the writer: this upload is turned away and never touches it
+static PGM_P s_deny = nullptr;
+
 bool corium::WebPortal::hUpdateBody(EGHttpRequest& req, EGHttpServer::BodyEvent ev,
                              const char* chunk, size_t len, void*) {
   // Runs on the main loop, so flash writes are fine here
+  if (ev == EGHttpServer::BODY_BEGIN) s_deny = corium::otaInProgress ? PSTR("another update is running") : nullptr;
+  if (s_deny) return false;
   switch (ev) {
     case EGHttpServer::BODY_BEGIN:
 #ifdef CORIUM_OTA_SAME_ENV
@@ -414,6 +422,10 @@ bool corium::WebPortal::hUpdateBody(EGHttpRequest& req, EGHttpServer::BodyEvent 
 }
 
 void corium::WebPortal::hUpdateDone(EGHttpRequest& req, EGHttpResponse& res, void*) {
+  if (s_deny) {
+    res.send(500, FPSTR(HTTP_CT_PLAIN), FPSTR(s_deny));
+    return;
+  }
   if (s_ota.write_error || Update.hasError()) {
     char msg[96];
     snprintf_P(msg, sizeof(msg),
@@ -428,12 +440,41 @@ void corium::WebPortal::hUpdateDone(EGHttpRequest& req, EGHttpResponse& res, voi
   corium::WebPortal::requestRestart();
 }
 
-// Bytes written on the device, total is 0 when idle. err is set after a refused upload
+// bytes written, total 0 = idle. end = in, restart asked. err set after a refused upload
 void corium::WebPortal::hUpdateProgress(EGHttpRequest& req, EGHttpResponse& res, void*) {
-  char buf[80];
-  snprintf_P(buf, sizeof(buf), PSTR("{\"done\":%u,\"total\":%u,\"err\":\"%s\"}"),
-             (unsigned)s_ota.delivered, (unsigned)(s_ota.started ? s_ota.expected : 0),
+  char buf[128];
+  snprintf_P(buf, sizeof(buf), PSTR("{\"done\":%u,\"total\":%u,\"end\":%u,\"err\":\"%s\"}"),
+             (unsigned)s_ota.delivered, (unsigned)(s_ota.started ? s_ota.expected : 0), (unsigned)s_ota.end,
              s_ota.why ? s_ota.why : PSTR(""));
   res.addHeader(FPSTR(HTTP_H_CACHE), F("no-store"));
   res.send(200, FPSTR(HTTP_CT_JSON), buf);
 }
+
+#if CORIUM_FW_UPDATE
+// A download through the same writer, one chunk at a time
+PGM_P corium::UpdateWriter::begin(size_t size) {
+  if (corium::otaInProgress) return PSTR("another update is running");   // the upload's state is not touched
+  s_ota.any = false;
+  ota_begin(size);
+  return s_ota.write_error ? s_ota.why : nullptr;
+}
+
+bool corium::UpdateWriter::put(const uint8_t* p, size_t n) {
+  ota_data((const char*)p, n);
+  return !s_ota.write_error;
+}
+
+bool corium::UpdateWriter::done() {
+  ota_end();
+  if (!s_ota.write_error) return true;
+  ota_failed();
+  return false;
+}
+
+void corium::UpdateWriter::drop() {
+  ota_abort();
+  ota_failed();
+}
+
+PGM_P corium::UpdateWriter::why() { return s_ota.why; }
+#endif

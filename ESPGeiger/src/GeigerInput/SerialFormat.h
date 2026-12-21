@@ -27,6 +27,16 @@
 #define GEIGER_STYPE_MIGHTYOHM  3
 #define GEIGER_STYPE_ESPGEIGER  4
 #define GEIGER_STYPE_TEMPLATE   5
+#ifdef CORIUM_LINUX
+#define GEIGER_STYPE_GMC        6   // a USB serial unit that is asked, Linux only
+#endif
+
+// the last one this build has
+#ifdef CORIUM_LINUX
+#define GEIGER_STYPE_MAX        GEIGER_STYPE_GMC
+#else
+#define GEIGER_STYPE_MAX        GEIGER_STYPE_TEMPLATE
+#endif
 
 namespace SerialFormat {
 

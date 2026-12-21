@@ -32,7 +32,7 @@ class GRNG
     void begin();
     // Called from loop
     static void mix(uint32_t bits);
-    // Stirs hw random into the pool and reseeds random()
+    // Stirs hw random into the pool and seeds rand()
     static uint32_t stir();
     // for keys and passwords
     static void extract(uint8_t* out, size_t n);
@@ -41,6 +41,11 @@ class GRNG
     static void extract_fast(uint8_t* out, size_t n);
     // no modulo bias
     static void pick(char* out, size_t n, PGM_P set, uint8_t set_len);
+    template <size_t N> static void pick(char* out, size_t n, const char (&set)[N]) {
+      static_assert(N >= 2 && N - 1 <= 255, "pick set 1..255 chars");
+      pick(out, n, set, N - 1);
+    }
+    static uint32_t below(uint32_t n);
 };
 
 namespace GRNGRoutes {

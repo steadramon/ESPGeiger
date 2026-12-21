@@ -3,7 +3,7 @@ layout: page
 title: Configuration
 permalink: /configuration
 has_children: true
-nav_order: 4
+nav_order: 3
 ---
 
 # Configuration
@@ -13,7 +13,7 @@ Most settings are available from the ESPGeiger [Web Portal](/output/webportal) -
 Specialised pages with their own UI:
 
 * **Network Config** - Wi-Fi, static IP, time zone and NTP server. See [Time and NTP](/configuration/ntp).
-* **HV Config** - high-voltage tuning on ESPGeiger-HW and the `*_hv` builds. See [HV Configuration](/configuration/hv).
+* **HV Config** - high-voltage tuning on ESPGeiger-HW, ESPGeiger-HW32 and the `*_hv` builds. See [HV Configuration](/configuration/hv).
 
 Settings changed on the Config page take effect immediately (or on next submission cycle for output modules). Pin and serial type changes require a restart.
 
@@ -25,7 +25,7 @@ Pin settings take `-1` (off) or a GPIO number, but some pins are refused. The sa
 
 * Pins wired to the flash, PSRAM or the USB port, and pins the chip doesn't have.
 * Input-only pins (ESP32 GPIO 34-39) for an output.
-* Each kit's fixed pins, such as the SD card, button, blip LED, I2S audio and HV.
+* Each kit's fixed pins, such as the SD card, button, blip LED, buzzer, I2S audio and HV.
 * A pin another pin setting already uses, for example `in use: led.pin`. To swap two pins, set one to `-1` first. A backup import is not checked this way, as it moves several pins at once.
 
 Some pins save with a warning shown after the save:
@@ -38,18 +38,23 @@ Some pins save with a warning shown after the save:
 
 <!-- gen:prefs sys hidden=origin -->
 
-| Setting | Key | Type | Default | Description |
-|---|---|---|---|---|
-| Friendly name | `sys.name` | String (32) | (empty) | Optional human label shown in the web UI title and `/about`. Blank falls back to the hostname (e.g. `ESPGeiger-a1b2c3`). |
-| Web password | `sys.web_pass` | String (32) | (empty) | Optional HTTP Basic Auth password (user is `admin`), 8 or more characters; a shorter one set before keeps working. Blank disables auth. Sensitive. Restart to apply. |
-| Arduino OTA | `sys.espota` | Boolean | `0` off | Firmware uploads from PlatformIO (espota) or the Arduino IDE network port. The Update page works without it. Restart to apply. |
-| Origin check | `sys.origin` | Boolean | `1` on | Refuse saves sent from other websites. |
+| Setting | Key | Type | Default | Builds | Description |
+|---|---|---|---|---|---|
+| Friendly name | `sys.name` | String (32) | (empty) | all | Optional human label shown in the web UI title and `/about`. Blank falls back to the hostname (e.g. `ESPGeiger-a1b2c3`). |
+| Web password | `sys.web_pass` | String (32) | (empty) | all | Optional HTTP Basic Auth password (user is `admin`), 8 or more characters; a shorter one set before keeps working. Blank disables auth. Sensitive. Restart to apply. |
+| Hotspot code | `sys.ap_lock` | Boolean | `1` on | OLED builds | Lock the setup hotspot with a code shown on the screen (see [Setup code](/install/setup#setup-code)). A web password of 8+ chars is used instead. No screen, no code. Changing it does not touch a hotspot that is already up, it applies from the next hotspot start |
+| Arduino OTA | `sys.espota` | Boolean | `0` off | all | Firmware uploads from PlatformIO (espota) or the Arduino IDE network port. The Update page works without it. Restart to apply. |
+| Origin check | `sys.origin` | Boolean | `1` on | all | Refuse saves sent from other websites, and requests under a name that isn't the device's. |
 
 <!-- /gen -->
 
-**Origin check** refuses a save whose page came from another website, so a page you open elsewhere can't change the device through your browser. curl, Home Assistant and scripts send no origin and aren't affected, nor are the device's own pages. Behind a reverse proxy that changes the host name, saves come back 403 Forbidden: turn it off there.
+**Origin check** refuses a save whose page came from another website, so a page you open elsewhere can't change the device through your browser. curl, Home Assistant and scripts send no origin and aren't affected, nor are the device's own pages. It also refuses a request whose Host is a name other than the device's: an IP address always passes, and so does the host name on its own or followed by names that end in `.local`, `.lan` or `.home`. That stops a page from pointing its own web name at the device (DNS rebinding). Behind a reverse proxy that changes the host name, or reached by any other name, requests come back 403 Forbidden. It has no checkbox: open the device by its IP address and type `set sys.origin 0` in the web console, or on the serial port.
 
-A new web password works for the web pages at once; [espota](/install/ota#via-espotapy-arduinoota) only reads it at boot, so it takes the new one after a restart. A new friendly name shows in the web UI at once and reaches mDNS (the `fname` record) after a restart.
+A new web password works for the web pages at once; [espota](/dev/ota-commands#via-espotapy-arduinoota) only reads it at boot, so it takes the new one after a restart. A new friendly name shows in the web UI at once and reaches mDNS (the `fname` record) after a restart.
+
+### Firmware update
+
+The **Firmware update** box on the **System** tab has the automatic install settings: **Install updates automatically** (`fw.auto`), and the hours the install window opens (`fw.start`, default `2`) and closes (`fw.end`, default `5`), in the device's own time. See [Update from the Update page](/install/ota#update-from-the-update-page). Not on the Linux build.
 
 ### Location
 
@@ -66,7 +71,7 @@ Its own box on the **System** tab. **Find location** opens a map and fills both.
 
 ### Config import / export
 
-On the **Backup** tab, **Export** copies every setting that differs from its default into the text box. The export also holds the passwords and keys of your outputs (MQTT, Radmon, ThingSpeak, Webhook) and your GMC account and counter IDs, so keep it private. Settings that belong to this device stay out of it: the web password, static IP settings, the advanced Wi-Fi tunables, `sys.cpu_mhz` and the lifetime totals. Paste a saved export and click **Import** to restore it: every other setting goes back to its default first, then the export is applied and the device restarts. If the flash can't take all of it, nothing changes. WiFi credentials and the device-only settings are kept. An export names the board it came from. Imported on a different board (an ESPGeiger-HW backup on an `esp8266_hv` build, say), the HV generator and HV pin settings are skipped and this board's own stay, as the other board's calibration would read the tube voltage wrong; the import page lists them as refused. A setting left at its default isn't in the export, so on another firmware version it takes that version's default. If a stored setting didn't load (this firmware refused it), Export and Import both refuse and name it, so a backup never drops it: set it or reset its group first. In [safe mode](/configuration/safemode) Import still goes through when the backup replaces that group, so the refused value is gone. A device-only group (`net`, the Wi-Fi tunables, the lifetime totals) isn't in a backup, so it doesn't stop one.
+On the **Backup** tab, **Export** copies every setting that differs from its default into the text box. The export also holds the passwords and keys of your outputs (MQTT, Radmon, ThingSpeak, uRADMonitor, Webhook) and your GMC account and counter IDs, so keep it private. Settings that belong to this device stay out of it: the web password, static IP settings, the advanced Wi-Fi tunables, `sys.cpu_mhz` and the lifetime totals. Paste a saved export and click **Import** to restore it: every other setting goes back to its default first, then the export is applied and the device restarts. If the flash can't take all of it, nothing changes. WiFi credentials and the device-only settings are kept. An export names the board it came from. Imported on a different board (an ESPGeiger-HW backup on an HW32, say), the HV generator and HV pin settings are skipped and this board's own stay, as the other board's calibration would read the tube voltage wrong; the import page lists them as refused. A setting left at its default isn't in the export, so on another firmware version it takes that version's default. If a stored setting didn't load (this firmware refused it), Export and Import both refuse and name it, so a backup never drops it: set it or reset its group first. In [safe mode](/configuration/safemode) Import still goes through when the backup replaces that group, so the refused value is gone. A device-only group (`net`, the Wi-Fi tunables, the lifetime totals) isn't in a backup, so it doesn't stop one.
 
 ### A setting that didn't load
 
@@ -89,17 +94,23 @@ On the **Input** tab. Some settings only appear on specific builds. Pin, Count w
 | α Alpha | `counter.tube_alpha` | Boolean | `0` off | not test builds | The tube detects alpha radiation. Informational; passed to upstream aggregators. |
 | β Beta | `counter.tube_beta` | Boolean | `0` off | not test builds | The tube detects beta radiation. Informational. |
 | γ Gamma | `counter.tube_gamma` | Boolean | `0` off | not test builds | The tube detects gamma radiation. Informational. |
-| Serial type | `counter.serial_type` | `1` GC10, `2` GC10Next, `3` MightyOhm, `4` ESPGeiger, `5` Template | `1` GC10 | serial builds | Serial counter protocol, see [Serial Counters](/hardware/serial). Reboot required. |
-| RX pin | `counter.rx_pin` | Int -1 to max GPIO | varies by build | boards without fixed pins | Geiger counter input pin. Reboot required. |
+| Counts from | `counter.input` | `0` Not chosen, `1` Serial, `2` UDP receiver, `3` GPIO line | `0` Not chosen | the Linux build | Nothing counts or is shared until one is chosen |
+| Serial type | `counter.serial_type` | `1` GC10, `2` GC10Next, `3` MightyOhm, `4` ESPGeiger, `5` Template | `1` GC10 | serial builds | Serial counter protocol, see [Serial Counters](/hardware/serial). The Linux build also has `6` GMC, see [GQ GMC Counters](/hardware/serial#gq-gmc-counters). Reboot required. |
+| Serial port | `counter.tty` | String (128) | (empty) | serial builds, the Linux build | A name in /dev/serial/by-id. Blank = the --geiger-tty option, else the one port udev links in /dev/espgeiger |
+| Baud | `counter.baud` | Int 0-4000000 | `0` | serial builds, the Linux build | 0 = the serial type's own |
+| RX pin | `counter.rx_pin` | Int -1 to max GPIO | varies by build | boards without fixed pins | Geiger counter input pin. On the Linux build it is shown as GPIO line when the input is GPIO line: a BCM number on a Pi, -1 = off. `--geiger-gpio LINE` fills it, and chip, edge and pull, on the first start only; after that the settings rule. Reboot required. |
+| GPIO chip | `counter.gpio_chip` | String (47) | (empty) | the Linux build, GPIO line input | Blank = a Pi's own (the RP1 chip on a Pi 5, else the BCM one), else the first gpiochip. A number (4), gpiochip4, a /dev path, or part of its label. Needs Linux 5.10 or newer. Reboot required. |
+| GPIO edge | `counter.gpio_edge` | `0` Falling, `1` Rising, `2` Both | `0` Falling | the Linux build, GPIO line input | Falling like the chips. Both counts every pulse twice. Reboot required. |
+| GPIO pull | `counter.gpio_pull` | `0` As the board has it, `1` Pull-up, `2` Pull-down | `0` As the board has it | the Linux build, GPIO line input | Pull on the line. Reboot required. |
 | TX pin | `counter.tx_pin` | Int -1 to max GPIO | varies by build | builds with a TX pin | Transmit pin. Reboot required. |
 | Dose ratio | `counter.ratio` | Float 1-100000 | `151.0` | all | CPM to uSv/h conversion factor |
 | Warning CPM | `counter.warn` | Int 0-9999 | `50` | all | CPM threshold for warning state |
 | Alert CPM | `counter.alert` | Int 0-9999 | `100` | all | CPM threshold for alert state |
 | Track lifetime | `counter.life_en` | Boolean | `1` on | all | Persist total clicks + first-boot timestamp + tracked seconds across reboots. Tracked seconds advance only over spans where clicks were persisted, so the lifetime CPM on `/hist` stays accurate across crashes. Toggling off pauses the counter without losing the saved value. View totals and reset from `/hist`. |
-| Background (uSv/h) | `counter.bg_usvh` | Float 0-1 | `0.1` | all | Usual here, 0.1 if unsure |
-| No count warning after (min) | `counter.quiet_min` | Int 5-360 | `30` | all | Slow tubes need longer |
+| Background (uSv/h) | `counter.bg_usvh` | Float 0-1 | `0.1` | all | Typical background here, 0.01-1. Use 0.1 if unsure. |
+| No count warning after (min) | `counter.quiet_min` | Int 5-360 | `30` | all | At least this long with no counts. Slow tubes need more. |
 | Count with | `counter.count_mode` | `0` Hardware, `1` Interrupt | varies by build | ESP32 / ESP32-S2 / ESP32-S3 pulse builds | Hardware uses the chip's pulse counter. Interrupt counts in software, with the Debounce filter. Reboot. |
-| PCNT filter | `counter.pcnt_filter` | Int 0-1023 | `200` | ESP32 PCNT builds | Glitch filter threshold. `0` disables. See [PCNT Filter](/hardware/esphardware#pcnt-filter). |
+| PCNT filter | `counter.pcnt_filter` | Int 0-1023 | `200` | ESP32 PCNT builds | Glitch filter threshold. `0` disables. See [PCNT Filter](/dev/counting#pcnt-filter). |
 | PCNT pull | `counter.pcnt_pull` | `0` None, `1` Pull-up, `2` Pull-down | `0` None, unless the board sets a pull | ESP32 PCNT builds | PCNT input pin pull. None suits modules that drive the line both ways; a pull-up can hold some (the Cajoe IOT-GM v1.1) high so no pulse counts. Pull-up is for open-drain outputs, and keeps an unconnected pin quiet. Pull-down is for active-high modules without their own idle pull. |
 | Debounce (us) | `counter.debounce` | Int 0-10000 | `200` | pulse builds (interrupt counting) | Software interrupt debounce in microseconds. Filters electrical noise; 100-300 is typical. |
 | Pulse width | `counter.pulse_width_us` | Int 10-2000 | `500` | `test`, `testpulse` | Width of the simulated pulse on the TX pin, in microseconds. |
@@ -109,7 +120,7 @@ On the **Input** tab. Some settings only appear on specific builds. Pin, Count w
 
 <!-- /gen -->
 
-**Count with** is on the ESP32, ESP32-S2 and ESP32-S3 pulse builds. Hardware shows PCNT filter and PCNT pull, Interrupt shows Debounce. See [PCNT](/hardware/esphardware#pcnt).
+**Count with** is on the ESP32, ESP32-S2 and ESP32-S3 pulse builds. Hardware shows PCNT filter and PCNT pull, Interrupt shows Debounce. See [PCNT](/dev/counting#pcnt).
 
 ## Blip LED Settings
 
@@ -141,7 +152,7 @@ UDP-Receiver builds (`*_udp` targets) listen for [Local Broadcast](/output/udp) 
 | Source chip ID | `counter.udprx_chipid` | String (6) | (empty) | 6-hex chip ID of the producer to lock to. Only used in Source Mode `0`. Blank = auto-latch. |
 | Group / listen IP | `counter.udprx_group` | String (15) | `239.255.86.86` | 239.x = multicast, else unicast listen. |
 | Port | `counter.udprx_port` | Int 1-65535 | `57340` | UDP port. Must match the producer. |
-| RX sleep | `counter.udprx_rxmode` | `0` Light (low power), `1` Modem (balanced), `2` None (always on) | varies by build | WiFi sleep while receiving. Modem suits most networks; the original ESP32 defaults to None. See [Reliability and tuning](/output/udp#reliability-and-tuning). |
+| RX sleep | `counter.udprx_rxmode` | `0` Light (low power), `1` Modem (balanced), `2` None (always on) | varies by build | WiFi sleep while receiving. None on ESP32, Modem on ESP8266. See [Reliability and tuning](/output/udp#reliability-and-tuning). |
 
 <!-- /gen -->
 
@@ -215,6 +226,18 @@ UDP-Receiver builds (`*_udp` targets) listen for [Local Broadcast](/output/udp) 
 
 <!-- /gen -->
 
+## uRADMonitor Configuration
+
+On the **Upload** tab. Not on the test builds or the Linux gateway. See [uRADMonitor](/output/uradmonitor).
+
+| Setting | Key | Type | Default | Description |
+|---|---|---|---|---|
+| Enable | `uradmon.send` | Boolean | `0` off | Upload to uRADMonitor |
+| User ID | `uradmon.user_id` | String (16) | (empty) | From the uRADMonitor dashboard |
+| User key | `uradmon.user_hash` | String (64) | (empty) | From the uRADMonitor dashboard (sensitive) |
+| Device ID | `uradmon.device_id` | 8 hex digits | (empty) | Empty gets one from uRADMonitor. Not in an export |
+| Interval | `uradmon.interval` | Int 60-1800 | `60` | Send interval in seconds |
+
 ## SD Card Settings (SD-enabled builds)
 
 <!-- gen:prefs sdcard -->
@@ -244,10 +267,10 @@ One bus for the OLED, the [environment sensor](/configuration/env) and an [RTC c
 
 | Setting | Key | Type | Default | Builds | Description |
 |---|---|---|---|---|---|
-| Display type | `display.type` | `0` SSD1306, `1` SH1106 (1.3in), `2` SSD1309, `3` Tiny SSD1306, `4` Tiny SH1106, `5` 7-Seg (MAX7219), `6` Round (Mottram MAX7219), `7` Matrix (MAX7219), `8` 7-Seg (TM1637), `9` 128x32 | `0` SSD1306 | builds with more than one display type | OLED panel, or an LED display on builds with MAX7219 support: `3` Tiny SSD1306 and `4` Tiny SH1106 (ESP32), `5` 7-Seg (MAX7219), `6` Round (Mottram MAX7219), `7` Matrix (MAX7219), `8` 7-Seg (TM1637), `9` 128x32 SSD1306 (every OLED build). A build can pick its own with `-DDISPLAY_TYPES`, a bitmask of type numbers (`0x201` = SSD1306 + 128x32). Restart to apply. |
-| Brightness | `display.brightness` | Int 0-100 | `25` | all | Display brightness |
-| Reset pin | `display.rst` | Int 0-255 | `255` | boards without fixed pins | GPIO toggled at boot to reset the OLED, 255 = off. Restart to apply. |
-| Flip 180° | `display.flip` | Boolean | varies by build | all | Restart to apply |
+| Display type | `display.type` | `0` SSD1306, `1` SH1106 (1.3in), `2` SSD1309, `3` Tiny SSD1306, `4` Tiny SH1106, `5` 7-Seg (MAX7219), `6` Round (Mottram MAX7219), `7` Matrix (MAX7219), `8` 7-Seg (TM1637), `9` 128x32, `10` LCD 2004 | `0` SSD1306 | builds with more than one display type | OLED panel or LCD, or an LED display on builds with MAX7219 support: `3` Tiny SSD1306 and `4` Tiny SH1106 (ESP32), `5` 7-Seg (MAX7219), `6` Round (Mottram MAX7219), `7` Matrix (MAX7219), `8` 7-Seg (TM1637), `9` 128x32 SSD1306 (every OLED build), `10` LCD 2004 (every OLED build with free I2C pins). A build can pick its own with `-DDISPLAY_TYPES`, a bitmask of type numbers (`0x201` = SSD1306 + 128x32). Restart to apply. |
+| Brightness | `display.brightness` | Int 0-100 | `25` | all | Display brightness. On the LCD 2004, `0` is backlight off and any other value is on. |
+| Reset pin | `display.rst` | Int 0-255 | `255` | boards without fixed pins | GPIO toggled at boot to reset the OLED, 255 = off. Not for the LED displays or the LCD 2004. Restart to apply. |
+| Flip 180° | `display.flip` | Boolean | varies by build | all | Restart to apply. Not for the LED displays or the LCD 2004. |
 | Idle time (s) | `display.timeout` | Int 0-99999 | `120` | push-button builds | Display turns off after this many seconds of inactivity. `0` falls back to On Time / Off Time below. |
 | On time | `display.on_time` | Time HH:MM | (empty) | all | Display on-time. On push-button builds, only takes effect when Timeout is `0`. Blank means always on. |
 | Off time | `display.off_time` | Time HH:MM | (empty) | all | Display off-time. Same rules as On Time. Window crosses midnight if `from > to`. |
@@ -329,16 +352,19 @@ Most take effect on the next restart. `wifi.sleep` applies at once; `wifi.down_m
 
 <!-- gen:prefs wifi hidden -->
 
-| Setting | Key | Type | Default | Description |
-|---|---|---|---|---|
-| `sleep` | `wifi.sleep` | Int 0-2 | `1` | Wi-Fi radio power save. `0` = light sleep (lowest power, ping varies the most), `1` = modem sleep (DTIM aligned, balanced), `2` = none (radio always on, snappiest ping, around 30 mA more current). USB-powered ESP32 devices benefit from `2`; battery builds usually prefer `1`. UDP-Receiver builds use the **RX sleep** setting on the Input tab instead of this one. |
-| `tx_power` | `wifi.tx_power` | Int 0-20 | `0` | Transmit power in dBm. `0` keeps the platform default (typically around 20 dBm). Lower values can reduce coupling with sensitive analogue circuitry on the same board and save power on battery builds, at the cost of effective range. |
-| `country` | `wifi.country` | String (3) | (empty) | ISO 2-letter country code (for example `GB`, `US`, `DE`, `JP`). Empty uses the platform default, which restricts channels in some regions. Set this if your router is on channel 12 or 13 (EU) or 14 (JP) and the device cannot see or connect to it. |
-| `phy_mode` | `wifi.phy_mode` | Int 0-3 | `0` | Wi-Fi PHY lock-down. `0` lets the device negotiate (recommended). `1` = 802.11b only, `2` = b/g, `3` = b/g/n. Use this only as a workaround for routers that fail to negotiate higher rates cleanly. |
-| `mode` | `wifi.mode` | Int 0-2 | `0` | `0` = join the saved network, `1` = no Wi-Fi at all, `2` = its own hotspot with the web UI (see [Serial](/output/serial#its-own-hotspot)). |
-| `ap_hide` | `wifi.ap_hide` | Boolean | `0` off | Hide the hotspot name in `wifi.mode` `2`. |
-| `down_max` | `wifi.down_max` | Int 0-1440 | `60` | Minutes the saved network can be gone before the device restarts to try again. It keeps retrying every 30 s meanwhile. `0` never restarts for an outage. |
-| `hs_hold` | `wifi.hs_hold` | Int 0-1440 | `10` | Minutes the setup hotspot stays up with no phone or laptop on it, after the saved network fails. Then the hotspot turns off and the device keeps counting offline. `0` keeps the hotspot up. |
+| Setting | Key | Type | Default | Builds | Description |
+|---|---|---|---|---|---|
+| `sleep` | `wifi.sleep` | Int 0-2 | `1` | all | Wi-Fi radio power save. `0` = light sleep (lowest power, ping varies the most), `1` = modem sleep (DTIM aligned, balanced), `2` = none (radio always on, snappiest ping, around 30 mA more current). USB-powered ESP32 devices benefit from `2`; battery builds usually prefer `1`. UDP-Receiver builds use the **RX sleep** setting on the Input tab instead of this one. |
+| `tx_power` | `wifi.tx_power` | Int 0-20 | `0` | all | Transmit power in dBm. `0` keeps the platform default (typically around 20 dBm). Lower values can reduce coupling with sensitive analogue circuitry on the same board and save power on battery builds, at the cost of effective range. |
+| `country` | `wifi.country` | String (3) | (empty) | all | ISO 2-letter country code (for example `GB`, `US`, `DE`, `JP`). Empty uses the platform default, which restricts channels in some regions. Set this if your router is on channel 12 or 13 (EU) or 14 (JP) and the device cannot see or connect to it. |
+| `phy_mode` | `wifi.phy_mode` | Int 0-3 | `0` | all | Wi-Fi PHY lock-down. `0` lets the device negotiate (recommended). `1` = 802.11b only, `2` = b/g, `3` = b/g/n. Use this only as a workaround for routers that fail to negotiate higher rates cleanly. |
+| `mcast_wait` | `wifi.mcast_wait` | Int 0-500 | `100` | ESP32 builds on the IDF 5 core | Milliseconds the radio stays awake for multicast after a beacon while Wi-Fi sleep is on. `0` keeps the SDK's own 15. The default `100` keeps a sleeping device reachable for multicast, such as UDP clicks or mDNS lookups. |
+| `mode` | `wifi.mode` | Int 0-2 | `0` | all | `0` = join the saved network, `1` = no Wi-Fi at all, `2` = its own hotspot with the web UI (see [Serial](/output/serial#its-own-hotspot)). |
+| `ap_hide` | `wifi.ap_hide` | Boolean | `0` off | all | Hide the hotspot name in `wifi.mode` `2`. |
+| `down_max` | `wifi.down_max` | Int 0-1440 | `60` | all | Minutes the saved network can be gone before the device restarts to try again. It keeps retrying every 30 s meanwhile. `0` never restarts for an outage. |
+| `roam` | `wifi.roam` | Boolean | `1` on | all | Move to another access point of the same network when the one it is on keeps losing the device's sends (timeouts, judged after about 30 minutes; the loss shows as **Send loss** on the Info page). It never moves to one with weaker security (an open copy of the name). `0` stays on whichever the router gives. A restart forgets the move. |
+| `hs_hold` | `wifi.hs_hold` | Int 0-1440 | `10` | all | Minutes the setup hotspot stays up with no phone or laptop on it, after the saved network fails. Then the hotspot turns off and the device keeps counting offline. `0` keeps the hotspot up. |
+| `ap_code` | `wifi.ap_code` | String (32) | (empty) | OLED builds | The [setup code](/install/setup#setup-code) the setup hotspot is locked with. Made on the device, kept, never shown here, left out of an export. `reset wifi.ap_code` makes a new one at the next setup network. |
 
 <!-- /gen -->
 
@@ -359,7 +385,7 @@ reboot
 
 ## Upload backoff
 
-Radmon, GMC, ThingSpeak and Webhook back off when a send fails: after two failures in a row the next interval is skipped, then three, doubling up to <!-- gen:const sys.backoff s -->5 minutes<!-- /gen --> between tries. One good send goes back to every interval; saving that upload's settings (a fixed password, say) or a restart tries again at the next interval. Hidden `sys.backoff` sets the longest wait in seconds (default <!-- gen:const sys.backoff code -->`300`<!-- /gen -->, `0` = try every interval):
+Radmon, GMC, ThingSpeak, uRADMonitor and Webhook back off when a send fails: after two failures in a row the next interval is skipped, then three, doubling up to <!-- gen:const sys.backoff s -->5 minutes<!-- /gen --> between tries. One good send goes back to every interval; saving that upload's settings (a fixed password, say) or a restart tries again at the next interval. Hidden `sys.backoff` sets the longest wait in seconds (default <!-- gen:const sys.backoff code -->`300`<!-- /gen -->, `0` = try every interval):
 
 ```
 set sys.backoff 900

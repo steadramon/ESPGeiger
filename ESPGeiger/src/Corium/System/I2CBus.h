@@ -21,6 +21,7 @@
 
 #include <stdint.h>
 #include "App/AppConfig.h"
+#include "Corium/System/Retry.h"
 #include "Corium/Util/Attr.h"
 
 // i2c.sda/scl defaults, the app's if it sets them, else per chip
@@ -49,6 +50,20 @@ namespace corium {
 namespace I2CBus {
   void pins(uint8_t sda, uint8_t scl);   // Called by whoever owns the pin prefs, no effect once the bus is up
   CORIUM_NODISCARD bool begin();   // The first user starts it, a remap later would freeze the others
+  // After begin(). One transfer at that clock, false = it didn't ack
+  CORIUM_NODISCARD bool write(uint8_t addr, const uint8_t* bytes, uint8_t n, uint32_t clock_hz);
+  CORIUM_NODISCARD bool probe(uint8_t addr);   // an address and no data
+
+  // After 3 bad transfers in a row nothing goes out, apart from one try a minute
+  struct Gate {
+    enum Edge : uint8_t { SAME, LOST, BACK };
+    static constexpr uint8_t FAILS = 3;
+    static constexpr uint32_t RETRY_MS = 60000;
+    Retry retry;
+    bool lost() const { return retry.fails >= FAILS; }
+    bool skip(uint32_t now) const { return lost() && !retry.due(now); }   // true = don't send, now is fastMillis()
+    Edge result(bool ok, uint32_t now);   // LOST on the 3rd bad one, BACK on a good one after
+  };
 }
 }  // namespace corium
 

@@ -25,6 +25,7 @@
 #include "Corium/Measure/Measure.h"
 #include "Counter/CounterMeasures.h"
 #include "Counter/CounterUpload.h"
+#include "Corium/Util/Scratch.h"
 #include "Corium/Util/Words.h"
 #include <EGEscape.h>
 #include <EGJson.h>
@@ -40,7 +41,7 @@ CORIUM_PSTR(WH_H_EN,  "Send to the webhook");
 CORIUM_PSTR(WH_L_URL, "URL");
 CORIUM_PSTR(WH_H_URL, "Webhook endpoint (http only)");
 // URL chars minus ' # [ ], escaped for the browser's v flag
-CORIUM_PSTR(WH_P_URL, "https?://[A-Za-z0-9.:_~%?=&+,;!$*@\\(\\)\\/\\-]+");
+CORIUM_PSTR(WH_P_URL, "http://[A-Za-z0-9.:_~%?=&+,;!$*@\\(\\)\\/\\-]+");
 CORIUM_PSTR(WH_L_KEY, "Key");
 CORIUM_PSTR(WH_H_KEY, "Optional shared secret sent as \"key\"");
 
@@ -128,20 +129,19 @@ bool Webhook::prepare(char* url, size_t cap, const char** body) {
   // URL as typed, the client refuses what it can't do (https)
   if (!urlFits((int)strlcpy(url, raw, cap), cap)) return false;
 
-  // post() frees it once sent
-  char* buf = (char*)malloc(WEBHOOK_BUF_SIZE);
-  if (!buf) {
-    corium::Log::console(PSTR("Webhook: malloc(%u) failed"), (unsigned)WEBHOOK_BUF_SIZE);
+  corium::Scratch buf(WEBHOOK_BUF_SIZE);
+  if (!buf.p) {
+    corium::Log::console(W_NO_MEM, logTag());
     notePublish(false);
     return false;
   }
-  if (!build_body(buf, key)) {
-    free(buf);
+  if (!build_body(buf.text(), key)) {
     corium::Log::console(PSTR("Webhook: Body too long, not sent"));
     notePublish(false);
     return false;
   }
-  *body = buf;
+  // post() frees it once sent
+  *body = (char*)buf.give();
   return true;
 }
 #endif

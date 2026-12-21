@@ -16,6 +16,8 @@
   You should have received a copy of the GNU General Public License
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
+#include "App/MeasureIds.h"
+#if M_HAS_COUNTER
 #include "GeigerInput.h"
 #include "Counter/Counter.h"
 #include "Corium/Logger/Logger.h"
@@ -43,24 +45,17 @@ void GeigerInput::begin() {
 }
 
 void GeigerInput::set_rx_pin(int pin) {
-  const char* why = nullptr;
 #ifdef ESP8266
-  if (pin == 16) why = PSTR("no interrupt on GPIO16");
-#endif
-  if (!why) why = corium::PinSafety::claimInput(pin, PSTR("RX"));
-  if (why) {
-    corium::Log::console(PSTR("Counter: rx_pin=%d unsafe (%s) - disabled"), pin, why);
+  if (pin == 16) {
+    corium::Log::console(PSTR("RX: pin=16 unsafe (no interrupt on GPIO16)"));
     pin = -1;
   }
-  _rx_pin = pin;
+#endif
+  _rx_pin = corium::PinSafety::take(pin, corium::PinSafety::USE_IN, PSTR("RX"));
 }
 
 void GeigerInput::set_tx_pin(int pin) {
-  if (const char* why = corium::PinSafety::claimOutput(pin, PSTR("TX"))) {
-    corium::Log::console(PSTR("Counter: tx_pin=%d unsafe (%s) - disabled"), pin, why);
-    pin = -1;
-  }
-  _tx_pin = pin;
+  _tx_pin = corium::PinSafety::take(pin, corium::PinSafety::USE_OUT, PSTR("TX"));
 }
 
 int GeigerInput::collect() {
@@ -83,7 +78,7 @@ void GeigerInput::setLastBlip()  {
 // Forced inline so the ISR stays one IRAM function
 static inline __attribute__((always_inline)) void count_at(unsigned long us) {
   s_isr_entries++;
-  if (us - _last_blip < _debounce) {
+  if ((uint32_t)(us - _last_blip) < _debounce) {   // linux: 32-bit micros in a 64-bit long
     return;
   }
   corium::IsrLock::enterIsr(timerMux);
@@ -159,3 +154,4 @@ void GeigerInput::setCounter(int val, bool update) {
     _last_blip = micros();
   }
 }
+#endif

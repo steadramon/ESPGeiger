@@ -95,6 +95,9 @@
   // esp32 only, lwIP drops SYNs past this; the 8266 keeps EGTcp's backlog
   #define EGHTTP_MAX_INFLIGHT 10
 #endif
+#ifndef EGHTTP_ORIGIN_ROUTES
+  #define EGHTTP_ORIGIN_ROUTES 0   // 1 = onSameSite(), a route that is always checked
+#endif
 // EGHTTP_DEBUG traces to Serial
 
 class EGHttpServer;
@@ -196,6 +199,10 @@ class EGHttpServer {
     // before begin(), first match wins; handlers run in tick()
     bool on(const __FlashStringHelper* path, EGHttpRequest::Method method, Handler h, void* user = nullptr);
     bool onUpload(const __FlashStringHelper* path, BodyHandler bh, void* user = nullptr);
+#if EGHTTP_ORIGIN_ROUTES
+    // As on(), and a POST from another site is refused here whatever setSameOrigin says
+    bool onSameSite(const __FlashStringHelper* path, EGHttpRequest::Method method, Handler h, void* user = nullptr);
+#endif
     void onNotFound(Handler h, void* user = nullptr);   // default a plain 404
 
     // empty = no auth, user:password up to EGHTTP_AUTH_MAX
@@ -203,6 +210,10 @@ class EGHttpServer {
                       const __FlashStringHelper* realm = nullptr);
     // text/plain body for a 401, PROGMEM. nullptr = empty
     void setAuthHelp(PGM_P text);
+    // Host the owner refuses gets 403, any method, before login.
+    // name without :port. No Host header passes, nullptr = any
+    using HostFn = bool(*)(const char* host, size_t n);
+    void setHostCheck(HostFn fn);
     // For every server, a POST whose Origin isn't its Host gets a 403. No Origin passes
     static void setSameOrigin(bool on) { s_sameOrigin = on; }
     // For every server. After EGHTTP_BRAKE_TRIES wrong logins every login gets a 401 for EGHTTP_BRAKE_MS, the right one too
@@ -267,22 +278,25 @@ class EGHttpServer {
       EGHttpRequest::Method method;
       Handler handler;
       void* user;
+#if EGHTTP_ORIGIN_ROUTES
+      bool site;
+#endif
     };
     struct Upload {
       uint8_t route;
       BodyHandler handler;
       void* user;
     };
+    // the scalars first: a byte load reaches 255 bytes in, the arrays go last
     Route* _routes = nullptr;
     uint8_t _routeCount = 0;
     uint8_t _routeCap = 0;
-    Upload _uploads[EGHTTP_MAX_UPLOADS];
     uint8_t _uploadCount = 0;
     Handler _notFound = nullptr;
+    HostFn _hostOk = nullptr;
     void* _notFoundUser = nullptr;
 
     EGTcpServer* _server = nullptr;
-    Slot _slots[EGHTTP_MAX_CLIENTS];
     uint8_t _maxClients = EGHTTP_MAX_CLIENTS;
 
     // Stream buffer holds one TCP window
@@ -303,9 +317,11 @@ class EGHttpServer {
 #endif
 
     bool _authEnabled = false;
+    PGM_P _authHelp = nullptr;
+    Upload _uploads[EGHTTP_MAX_UPLOADS];
+    Slot _slots[EGHTTP_MAX_CLIENTS];
     char _authValue[EGB64_LEN(EGHTTP_AUTH_MAX) + 1] = {};   // base64, past "Basic "
     char _authRealm[40] = {};
-    PGM_P _authHelp = nullptr;
 
     Slot* allocSlot(EGTcpClient* c);
     Slot* shareSlot(EGTcpClient* c);
@@ -332,7 +348,7 @@ class EGHttpServer {
     inline void receiveHeaders(Slot* s, const uint8_t* data, size_t len);
     inline void beginStream(Slot* s, size_t len);
     void releaseStream();
-    void identifyRoute(Slot* s);
+    bool identifyRoute(Slot* s);
     void drainStream(Slot* s);
     bool deliverBodyEvent(Slot* s, BodyEvent ev, const char* chunk, size_t len);
     void refuseStream(Slot* s);
@@ -347,6 +363,7 @@ class EGHttpServer {
     bool readRequest(Slot* s, EGHttpRequest& req);
     inline bool authorized(const Slot* s, const char* p) const;
     inline bool loginOk(const Slot* s) const;
+    inline bool badHost(const Slot* s) const;
     inline bool crossSite(const Slot* s) const;
     inline bool argsFit(const Slot* s, const EGHttpRequest& req) const;
     uint16_t refusal(const Slot* s, const EGHttpRequest& req) const;   // 0, 403, 401 or 400

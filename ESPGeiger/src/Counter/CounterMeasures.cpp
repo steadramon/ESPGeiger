@@ -17,6 +17,8 @@
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+#include "App/MeasureIds.h"
+#if M_HAS_COUNTER
 #include "Corium/Measure/Measure.h"
 #include "Corium/Measure/DeviceMeasures.h"
 #include "App/Units.h"
@@ -191,3 +193,73 @@ bool upload_warm() { return gcounter.is_warm(); }
 void upload_testmode(const char* tag) {
   if (gcounter.is_warm()) corium::Log::console(PSTR("%s: Testmode"), tag);
 }
+#else
+// A gateway has no Counter: device rows only
+#include "Corium/Measure/Measure.h"
+#include "Corium/Measure/DeviceMeasures.h"
+#include "App/Health.h"
+#include "CounterMeasures.h"
+#include "Corium/System/BootGuard.h"
+#include "Gateway/GwApp.h"
+
+static const char MP_NODES[]   PROGMEM = "gateway_nodes";
+static const char MH_NODES[]   PROGMEM = "Known nodes heard lately";
+static const char MP_FRAMES[]  PROGMEM = "gateway_frames_taken_total";
+static const char MH_FRAMES[]  PROGMEM = "Frames taken";
+static const char MP_REFUSED[] PROGMEM = "gateway_frames_refused_total";
+static const char MH_REFUSED[] PROGMEM = "Frames refused, any reason";
+
+enum : uint8_t { P_UT = 1, P_MEM, P_RSSI, P_NODES, P_FRAMES, P_REFUSED };
+static const corium::MProm CORE_PROM[] PROGMEM = {
+  CORIUM_M_PROM_UT,
+  CORIUM_M_PROM_MEM,
+  CORIUM_M_PROM_RSSI,
+  {MP_NODES, nullptr, MH_NODES},
+  {MP_FRAMES, nullptr, MH_FRAMES},
+  {MP_REFUSED, nullptr, MH_REFUSED},
+};
+
+static bool m_nodes(corium::MValue* v)   { v->u = gw_nodes(); return true; }
+static bool m_frames(corium::MValue* v)  { v->u = gw_frames(); return true; }
+static bool m_refused(corium::MValue* v) { v->u = gw_refused(); return true; }
+
+static constexpr uint8_t JV = corium::M_OUT_JSON | corium::M_OUT_VARS;
+
+static bool m_health(corium::MValue* v) {
+  static char s[40];
+  health_text(s, sizeof(s), health().live());
+  v->s = s;
+  return true;
+}
+
+static const corium::MRow CORE[] PROGMEM = {
+  CORIUM_M_ROW_UPTIME(JV, P_UT),
+  CORIUM_M_ROW_MEM(JV, P_MEM),
+  CORIUM_M_ROW_MEM_RAW(corium::M_OUT_JSON | corium::M_OUT_PS),
+  CORIUM_M_ROW_RSSI(JV, P_RSSI),
+  CORIUM_M_PROW("nodes",    "nl",  m_nodes,   corium::M_U32,  0, corium::MU_NONE,    JV | EGM_OUT_MQTT, 0, P_NODES),
+  CORIUM_M_PROW("frames",   "",    m_frames,  corium::M_U32,  0, corium::MU_NONE,    JV | EGM_OUT_MQTT, corium::M_COUNTER, P_FRAMES),
+  CORIUM_M_PROW("refused",  "",    m_refused, corium::M_U32,  0, corium::MU_NONE,    JV | EGM_OUT_MQTT, corium::M_COUNTER, P_REFUSED),
+  CORIUM_M_ROW_ID(corium::M_OUT_VARS),
+  CORIUM_M_ROW_NAME(corium::M_OUT_VARS),
+  CORIUM_M_ROW("health",    "",    m_health,  corium::M_STR,  0, corium::MU_NONE,    JV | EGM_OUT_MQTT, 0),
+  CORIUM_M_ROW_TICK(corium::M_OUT_JSON),
+  CORIUM_M_ROW_T_MAX(corium::M_OUT_JSON),
+  CORIUM_M_ROW_LPS(corium::M_OUT_JSON),
+  CORIUM_M_ROW_FRAG(corium::M_OUT_JSON | corium::M_OUT_PS),
+  CORIUM_M_ROW_LFB(corium::M_OUT_JSON | corium::M_OUT_PS),
+  CORIUM_M_ROW_LFBLOW(corium::M_OUT_JSON | corium::M_OUT_PS),
+};
+
+void measures_begin() {
+  corium::m_sources(corium::MeasureRows(CORE, CORE_PROM), nullptr);
+  corium::m_hold(corium::BootGuard::safeMode());
+}
+
+// The input bit and the device's. A gateway's no_input = no frames are coming in
+size_t health_text(char* buf, size_t cap, uint16_t bits) {
+  static const char GW_NAMES[] PROGMEM = "silent\0storm\0chatter\0no_input\0feed\0nogroup\0";
+  static const char DEV_NAMES[] PROGMEM = CORIUM_DEV_NAMES;
+  return corium::StatusWord::text(buf, cap, bits, GW_NAMES, DEV_NAMES);
+}
+#endif

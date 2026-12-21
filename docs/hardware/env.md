@@ -3,7 +3,7 @@ layout: page
 title: Environment Sensors
 permalink: /hardware/env
 parent: Hardware
-nav_order: 6
+nav_order: 7
 ---
 
 # Environment Sensors

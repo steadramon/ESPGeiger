@@ -25,7 +25,37 @@
 
 void EGLed::setClock(MillisFn fn) { EGClock::set(fn); }
 
-#ifdef ESP32
+#ifdef EGLED_LEDC3
+
+namespace {
+  constexpr uint32_t LED_HZ   = 5000;
+  constexpr uint8_t  LED_BITS = 8;
+  // Classic esp32 keeps hv alone in the high speed group, the rest take the low speed one
+#ifdef SOC_LEDC_SUPPORT_HS_MODE
+  constexpr uint8_t FIRST_CHANNEL = SOC_LEDC_CHANNEL_NUM;
+  constexpr uint8_t END_CHANNEL   = SOC_LEDC_CHANNEL_NUM * 2;
+#else
+  constexpr uint8_t FIRST_CHANNEL = EGLED_HV_CHANNEL + 1;
+  constexpr uint8_t END_CHANNEL   = SOC_LEDC_CHANNEL_NUM;
+#endif
+  uint8_t s_next_chan = FIRST_CHANNEL;
+#if EGLED_APB_CLK
+  bool    s_clk_set   = false;
+#endif
+}  // namespace
+
+uint8_t EGLed::nextChannel() {
+#if EGLED_APB_CLK
+  // global, refused once any channel is attached, so before the first attach of any user
+  if (!s_clk_set) {
+    s_clk_set = true;
+    ledcSetClockSource(LEDC_USE_APB_CLK);
+  }
+#endif
+  return s_next_chan < END_CHANNEL ? s_next_chan++ : 255;
+}
+
+#elif defined(ESP32)
 
 namespace {
   constexpr uint8_t LED_CHANNELS = SOC_LEDC_CHANNEL_NUM;
@@ -76,7 +106,9 @@ namespace {
 
 EGLed::EGLed(uint8_t pin, bool low_active)
     : _pin(NO_PIN), _low_active(low_active) {
-#ifdef ESP32
+#ifdef EGLED_LEDC3
+  _chan = nextChannel();
+#elif defined(ESP32)
   ensure_timer();
   _chan = next_chan();
 #endif
@@ -86,7 +118,11 @@ EGLed::EGLed(uint8_t pin, bool low_active)
 void EGLed::attach(uint8_t pin, bool low_active) {
   if (pin == NO_PIN) return;
   _low_active = low_active;
-#ifdef ESP32
+#ifdef EGLED_LEDC3
+  if (_pin != NO_PIN) ledcDetach(_pin);
+  _pin = NO_PIN;
+  if (!ledcAttachChannel(pin, LED_HZ, LED_BITS, _chan)) return;   // dark
+#elif defined(ESP32)
   ledc_channel_config_t cfg = {};
   cfg.gpio_num   = pin;
   cfg.speed_mode = LEDC_LOW_SPEED_MODE;
@@ -116,6 +152,8 @@ void EGLed::writeDuty(uint8_t duty) {
   else if (out == 255) d = 1023;
   else                 d = ((uint16_t)out << 2) + 3;
   analogWrite(_pin, d);
+#elif defined(EGLED_LEDC3)
+  ledcWrite(_pin, out);   // not ledcWriteChannel, it breaks on 8..15
 #elif defined(ESP32)
   // 256 = 100%, 255 leaves one low tick
   const uint32_t d = (out == 255) ? 256u : out;

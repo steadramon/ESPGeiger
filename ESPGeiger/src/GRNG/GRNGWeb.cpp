@@ -28,6 +28,13 @@
 
 static const char PW_CHARS[] PROGMEM = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
+// a process has no tube timing, only the counts it is given
+#ifdef CORIUM_LINUX
+#define GRNG_SOURCE "Mixed from the counter's events and this machine's random source."
+#else
+#define GRNG_SOURCE "Mixed from the counter's events and this board's random source."
+#endif
+
 static const char RANDOM_PAGE_BODY[] PROGMEM = R"HTML(
 <style>
 .rg th{text-align:right;color:var(--muted);font-weight:normal;padding:.3em .7em .3em 0}
@@ -39,7 +46,7 @@ static const char RANDOM_PAGE_BODY[] PROGMEM = R"HTML(
 @keyframes rgf{0%{background:var(--accent);color:#fff}100%{background:var(--card);color:inherit}}
 </style>
 <table class=rg id=rg></table>
-<p class=muted>Powered by accumulated radiation events.</p>
+<p class=muted>)HTML" GRNG_SOURCE R"HTML(</p>
 <script src=/rndjs)HTML" CORIUM_CACHE_BUST R"HTML(></script>
 )HTML";
 
@@ -135,10 +142,7 @@ static size_t random_dice(EGHttpRequest& req, char* out, size_t cap) {
   parseI32(req.arg(F("sides")), &sides);
   if (sides < 2)     sides = 6;
   if (sides > 10000) sides = 10000;
-  uint8_t bytes[4];
-  GRNG::extract(bytes, 4);
-  uint32_t r = rdBe32(bytes);
-  long roll = (long)(r % (uint32_t)sides) + 1;
+  long roll = (long)GRNG::below((uint32_t)sides) + 1;
   return snprintf_P(out, cap, W_FMT_LD, roll);
 }
 
@@ -148,7 +152,7 @@ static size_t random_password(EGHttpRequest& req, char* out) {
   parseI32(req.arg(F("len")), &len);
   if (len < 4)  len = 16;
   if (len > 64) len = 64;
-  GRNG::pick(out, len, PW_CHARS, sizeof(PW_CHARS) - 1);
+  GRNG::pick(out, len, PW_CHARS);
   return len;
 }
 

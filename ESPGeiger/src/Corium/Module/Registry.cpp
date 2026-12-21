@@ -299,6 +299,8 @@ void corium::Registry::logActivityAndReset() {
     uint8_t ok = s->takePublishOk();
     uint8_t err = s->takePublishErr();
     if (ok == 0 && err == 0) continue;
+    if (CORIUM_ACTIVITY_OK_ONCE && err == 0 && s->loggedOk) continue;
+    s->loggedOk = (err == 0);
     any = true;
     PGM_P sep = pos ? PSTR(" ") : PSTR("");
     int n;
@@ -311,6 +313,16 @@ void corium::Registry::logActivityAndReset() {
     pos += n;
   }
   if (any) corium::Log::console(PSTR("Activity: %s"), buf);
+}
+
+// statusJson says 0 when it's off
+bool corium::Registry::anySending() {
+  char b[1];
+  for (uint8_t i = 0; i < _count; i++) {
+    corium::Module* m = _slots[i].module;
+    if (m->sender() && !quarantined(m) && m->statusJson(b, sizeof(b))) return true;
+  }
+  return false;
 }
 
 corium::Registry::Slot* corium::Registry::slot_of(corium::Module* m) {

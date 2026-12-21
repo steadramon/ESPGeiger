@@ -29,6 +29,7 @@
 #include "Corium/System/BootGuard.h"
 #include "Corium/Net/Wifi.h"
 #include "Corium/Net/WifiInfo.h"
+#include "Corium/Util/Scratch.h"
 #include "Corium/Util/StringUtil.h"
 #include "Corium/Util/Words.h"
 #include "Corium/System/Lifecycle.h"
@@ -40,10 +41,13 @@
 #include "Corium/System/Clock.h"
 #include "Corium/System/AppHooks.h"
 
+#ifdef CORIUM_LINUX
+#include <unistd.h>
+#endif
+
 #include "STYLE_CSS.gz.h"
 #include "THEME_JS.gz.h"
 
-#define CACHE_1D "public, max-age=86400"
 #define CACHE_7D "public, max-age=604800"
 extern const char wifiAdvancedHTML[] PROGMEM;
 #ifdef APP_OFFLINE_OK
@@ -197,12 +201,18 @@ static void send_safe_banner(EGHttpResponse& res) {
 // Shown after the app's own menu
 static const corium::MenuEntry WEBPORTAL_TOP_MENU[] PROGMEM = {
   {"/param",   "Config"},
+#ifdef CORIUM_LINUX
+  {"/network", "Time"},   // the OS has the network
+#else
   {"/network", "Network Config"},
+#endif
   {"", ""}
 };
 static const corium::MenuEntry WEBPORTAL_BOTTOM_MENU[] PROGMEM = {
   {"/info",    "Info"},
-  {"/update",  "Update"},
+#ifndef CORIUM_LINUX
+  {"/update",  "Update"},   // the package manager updates a host
+#endif
   {"", ""}
 };
 
@@ -287,6 +297,7 @@ static const char R_NETWORK[]  PROGMEM = "/network";
 static const char R_SCAN[]     PROGMEM = "/wifiscan";
 static const char R_SAVE[]     PROGMEM = "/wifisave";
 static const char R_EXPORT[]   PROGMEM = "/export";
+#ifndef CORIUM_LINUX
 static const char R_CLOCK[]    PROGMEM = "/clock";
 
 // Sets the clock from the browser, only while nothing else has set it
@@ -298,6 +309,7 @@ static void hClock(EGHttpRequest& req, EGHttpResponse& res, void*) {
   }
   res.send(200, FPSTR(HTTP_CT_PLAIN), FPSTR(W_OK_TEXT));
 }
+#endif
 
 void corium::WebPortal::on(EGHttpServer& http, const corium::WebRoute* rows, size_t n) {
   for (size_t i = 0; i < n; i++) {
@@ -318,7 +330,9 @@ void corium::WebPortal::begin(uint16_t port) {
     {P_RESTART,  &corium::WebPortal::hRestart,        R::GET},
     {R_GUARD,    &corium::WebPortal::hGuard,          R::GET},
     {R_RESET,    &corium::WebPortal::hReset,          R::POST},
+#ifndef CORIUM_LINUX
     {R_ERASE,    &corium::WebPortal::hEraseWifi,      R::POST},
+#endif
     {R_INFO,     &corium::WebPortal::hInfo,           R::GET},
     {R_ABOUT,    &corium::WebPortal::hAbout,          R::GET},
     {R_PS,       &corium::WebPortal::hPs,             R::GET},
@@ -329,16 +343,22 @@ void corium::WebPortal::begin(uint16_t port) {
     {P_PARAM,    &corium::WebPortal::hParam,          R::GET},
     {P_PARAM,    &corium::WebPortal::hParam,          R::POST},
     {R_PARAMJS,  &corium::WebPortal::hParamJs,        R::GET},
+#ifndef CORIUM_LINUX
     {P_UPDATE,   &corium::WebPortal::hUpdateForm,     R::GET},
     {R_UPDATEJS, &corium::WebPortal::hUpdateJs,       R::GET},
     {P_UPDATE,   &corium::WebPortal::hUpdateDone,     R::POST},
     {R_PROGRESS, &corium::WebPortal::hUpdateProgress, R::GET},
+#endif
     {R_NETWORK,  &corium::WebPortal::hWifi,           R::GET},
+#ifndef CORIUM_LINUX
     {R_SCAN,     &corium::WebPortal::hWifiScan,       R::GET},
     {R_SAVE,     &corium::WebPortal::hWifiSave,       R::POST},
+#endif
     {R_EXPORT,   &corium::WebPortal::hExport,         R::GET},
     {P_IMPORT,   &corium::WebPortal::hImport,         R::POST},
+#ifndef CORIUM_LINUX
     {R_CLOCK,    hClock,                      R::POST},
+#endif
   };
   _http.on(F("/"), R::GET, &corium::WebPortal::hRoot, this);
   on(_http, ROUTES, sizeof(ROUTES) / sizeof(ROUTES[0]));
@@ -346,7 +366,9 @@ void corium::WebPortal::begin(uint16_t port) {
   if (safe) _http.setMaxClients(SAFE_HTTP_CLIENTS);
   else _http.on(F("/webcmd"), R::POST, &corium::WebPortal::hWebCmd, nullptr);
   _http.onUpload(FPSTR(P_PARAM), &corium::WebPortal::hParamBody, nullptr);
+#ifndef CORIUM_LINUX
   _http.onUpload(FPSTR(P_UPDATE), &corium::WebPortal::hUpdateBody, nullptr);
+#endif
   _http.onUpload(FPSTR(P_IMPORT), &corium::WebPortal::hImportBody, nullptr);
 #ifdef APP_OFFLINE_OK
   _http.onNotFound(hNotFound, nullptr);
@@ -374,6 +396,56 @@ bool corium::WebPortal::busy() {
 }
 #endif
 
+// How a home name ends
+static const char HOME_END[] PROGMEM = ".local\0.lan\0.home\0";
+
+// me, then nothing or dotted whole labels ending like a home name. Trailing dot = same name
+static bool name_ours(const char* h, size_t n, const char* me) {
+  if (n && h[n - 1] == '.') n--;
+  size_t m = strlen(me);
+  if (!m || n < m || strncasecmp(h, me, m) != 0) return false;
+  h += m;
+  n -= m;
+  if (!n) return true;
+  if (h[0] != '.') return false;
+  for (size_t i = 0; i < n; i++) {
+    if (h[i] == '.' && (i + 1 == n || h[i + 1] == '.')) return false;   // an empty label
+  }
+  for (PGM_P p = HOME_END; pgm_read_byte(p); p += strlen_P(p) + 1) {
+    size_t k = strlen_P(p);
+    if (k <= n && strncasecmp_P(h + n - k, p, k) == 0) return true;
+  }
+  return false;
+}
+
+// a.b.c.d, 1-3 digits each, no leading zero
+static bool ipv4_literal(const char* h, size_t n) {
+  size_t i = 0;
+  for (uint8_t k = 0; k < 4; k++) {
+    if (k && (i >= n || h[i++] != '.')) return false;
+    size_t at = i;
+    unsigned x = 0;
+    while (i < n && i - at < 3 && h[i] >= '0' && h[i] <= '9') x = x * 10 + (h[i++] - '0');
+    if (i == at || x > 255 || (h[at] == '0' && i - at > 1)) return false;
+  }
+  return i == n;
+}
+
+// Host without port. A rebinding page uses a name, never a bare address
+bool corium::WebPortal::hostOk(const char* h, size_t n) {
+  // the hotspot's DNS answers every name with the board, and the phones' probes bring their own
+  if (corium::Wifi::state() == corium::Wifi::HOTSPOT) return true;
+  if (ipv4_literal(h, n)) return true;
+  if (name_ours(h, n, corium::DeviceInfo::hostname())) return true;
+#ifdef CORIUM_LINUX
+  if (n == 9 && strncasecmp(h, "localhost", 9) == 0) return true;
+  char os[64];
+  return gethostname(os, sizeof(os)) == 0 && name_ours(h, n, os);
+#else
+  return false;
+#endif
+}
+
 void corium::WebPortal::applyAuthFromPrefs() {
   corium::WebPortal* p = s_portal;
   if (!p || !p->_active) return;
@@ -383,7 +455,9 @@ void corium::WebPortal::applyAuthFromPrefs() {
                 "admin:pass must fit EGHTTP_AUTH_MAX or auth switches off");
   p->_http.setBasicAuth(FPSTR(W_ADMIN), cur, FPSTR(APP_NAME));
   p->_http.setAuthHelp(corium::AUTH_HELP);
-  p->_http.setSameOrigin(corium::Prefs::getBool("sys", corium::K_ORIGIN));
+  bool site = corium::Prefs::getBool("sys", corium::K_ORIGIN);
+  p->_http.setSameOrigin(site);
+  p->_http.setHostCheck(site ? &corium::WebPortal::hostOk : nullptr);
   p->_http.setBrake(corium::Prefs::getBool("sys", corium::K_BRAKE));
   static int8_t s_auth = -1;
   int8_t auth = *cur ? 1 : 0;
@@ -535,6 +609,15 @@ go=()=>{var c=new AbortController(),x=setTimeout(()=>c.abort(),ms+5e3);
 fetch(typeof u=='function'?u():u,{cache:'no-store',signal:c.signal}).then(r=>r.ok?r.text():null).catch(()=>null).then(t=>{clearTimeout(x);L=Date.now();var w;try{w=fn(t)}catch(e){}k(w>=0?w:t==null?6e3:ms)})};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&L)k(Math.max(0,ms-(Date.now()-L)))});
 if(at>=0)k(at);return k};
+window.waitBack=(n,m,sh)=>{var a=null,T=setTimeout,
+p=()=>{if(document.hidden){T(p,1000);return}
+if(a)a.abort();
+var b=a=new AbortController();
+T(()=>b.abort(),1000);
+fetch('/ping',{cache:'no-store',signal:b.signal}).then(r=>location.href='/').catch(()=>T(p,500))},
+rl=()=>sh(m+n+'s...'),
+t=setInterval(()=>--n>0?rl():(clearInterval(t),sh('Checking...'),p()),1000);
+rl()};
 )JS";
 #endif
 
@@ -556,22 +639,17 @@ void corium::WebPortal::hThemeJs(EGHttpRequest& req, EGHttpResponse& res, void*)
 static const char RESTART_COUNTDOWN[] PROGMEM = R"HTML(
 <p class=muted id=ct></p>
 <script>
-var n=window._rs,c=byID('ct'),a=null,T=setTimeout,sh=t=>c.textContent=t,rl=()=>sh('Reloading in '+n+'s...');
-rl();
-function p(){
-if(document.hidden){T(p,1000);return}
-if(a)a.abort();
-var b=a=new AbortController();
-T(()=>b.abort(),1000);
-fetch('/ping',{cache:'no-store',signal:b.signal}).then(r=>location.href='/').catch(()=>T(p,500));
-}
-var t=setInterval(()=>--n>0?rl():(clearInterval(t),sh('Checking...'),p()),1000);
+waitBack(window._rs,'Reloading in ',t=>byID('ct').textContent=t);
 </script>
 )HTML";
 
-void corium::WebPortal::endRestartPage(EGHttpResponse& res, uint32_t delay_ms) {
+void corium::WebPortal::sendRestartCountdown(EGHttpResponse& res) {
   sendf(res, PSTR("<script>window._rs=%u;</script>"), (unsigned)RESTART_COUNTDOWN_SECS);
   res.sendChunk(FPSTR(RESTART_COUNTDOWN));
+}
+
+void corium::WebPortal::endRestartPage(EGHttpResponse& res, uint32_t delay_ms) {
+  sendRestartCountdown(res);
   endPage(res);
   requestRestart(delay_ms);
 }
@@ -580,8 +658,8 @@ void corium::WebPortal::endRestartPage(EGHttpResponse& res, uint32_t delay_ms) {
 void corium::WebPortal::sendNotSaved(EGHttpResponse& res) {
   res.sendChunk(F("<div class='a ae'>Not saved: "));
   char why[CORIUM_PREFS_FROZEN_MAX];
-  if (corium::Prefs::frozen(why, sizeof(why))) res.sendChunk(why);
-  else res.sendChunk(FPSTR(corium::WRITE_FAILED));
+  corium::Prefs::whyNotSaved(why, sizeof(why));
+  res.sendChunk(why);
   res.sendChunk(F(".</div>"));
 }
 
@@ -589,6 +667,9 @@ static void not_saved_page(EGHttpResponse& res, const __FlashStringHelper* title
   corium::WebPortal::beginPage(res, title);
   corium::WebPortal::sendNotSaved(res);
   corium::WebPortal::endPage(res);
+  // a failed commit stays dirty, a later one would write it. Erase and save put these two
+  corium::Prefs::revert("net");
+  corium::Prefs::revert("wifi");
 }
 
 void corium::WebPortal::hRestart(EGHttpRequest& req, EGHttpResponse& res, void*) {
@@ -610,7 +691,11 @@ void corium::WebPortal::hGuard(EGHttpRequest& req, EGHttpResponse& res, void*) {
 void corium::WebPortal::hReset(EGHttpRequest& req, EGHttpResponse& res, void*) {
   s_factory_reset = true;
   corium::WebPortal::beginPage(res, FPSTR(W_FACTORY_RESET));
+#ifdef CORIUM_LINUX
+  res.sendChunk(F("<p>Clearing all settings. Restarting.</p>"));
+#else
   res.sendChunk(F("<p>Clearing all settings. Device is restarting into setup.</p>"));
+#endif
   corium::WebPortal::endRestartPage(res);
 }
 
@@ -634,6 +719,7 @@ void corium::WebPortal::hEraseWifi(EGHttpRequest& req, EGHttpResponse& res, void
 
 // /wifi + /wifisave
 
+#ifndef CORIUM_LINUX
 static const char WIFI_FORM_HEAD[] PROGMEM = R"HTML(
 <form method=POST action=/wifisave>
 <div style='display:flex;align-items:center;justify-content:space-between'>
@@ -685,6 +771,7 @@ static void wifi_render_static_ip(EGHttpResponse& res) {
                 PSTR("same as gateway"));
   res.sendChunk(FPSTR(W_DETAILS_END));
 }
+#endif
 
 #ifdef APP_OFFLINE_OK
 // While the hotspot is up any host or path redirects to /network, so the phone's setup popup opens it
@@ -702,12 +789,31 @@ static void hNotFound(EGHttpRequest&, EGHttpResponse& res, void*) {
 #endif
 
 // /status links to id=time
+#ifdef CORIUM_LINUX
+static const char CLOCK_SET[] PROGMEM = "<p id=time>Clock not set: this host's clock isn't synced</p>";
+#else
 static const char CLOCK_SET[] PROGMEM =
   "<p id=time>Clock not set <button type=button class='btn-sm btn-o' onclick=\"fetch('/clock',{method:'POST',"
   "body:new URLSearchParams({e:Math.floor(Date.now()/1e3)})}).then(()=>location.reload())\">"
   "Set from this browser</button></p>";
+#endif
+
+#ifdef CORIUM_LINUX
+// a host: the time and the factory reset, the OS has the network
+static const char TIME_ADVANCED[] PROGMEM = R"HTML(
+<details style='margin-top:1.5em'><summary>Advanced</summary>
+<p class=muted style=margin-top:1em>Factory reset: erase <b>all</b> settings and calibration, then restart.</p>
+<form method=POST action=/reset onsubmit="return confirm('Erase ALL settings and restart? This cannot be undone.')">
+<button type=submit class=danger>Factory reset</button>
+</form>
+</details>
+)HTML";
+#endif
 
 void corium::WebPortal::hWifi(EGHttpRequest& req, EGHttpResponse& res, void*) {
+#ifdef CORIUM_LINUX
+  corium::WebPortal::beginPage(res, F("Time"));
+#else
   corium::WebPortal::beginPage(res, F("Network"));
 
   char buf[corium::Wifi::LAST_TRY_MAX];   // holds the ssid first, then the last try text
@@ -719,6 +825,7 @@ void corium::WebPortal::hWifi(EGHttpRequest& req, EGHttpResponse& res, void*) {
   res.sendChunk(FPSTR(WIFI_FORM_HEAD));
   wifi_render_static_ip(res);
   res.sendChunk(FPSTR(WIFI_FORM_END));
+#endif
 
   if (!corium::Clock::synced) res.sendChunk(FPSTR(CLOCK_SET));
   if (!corium::Registry::quarantined(&ntpclient)) {
@@ -734,9 +841,13 @@ void corium::WebPortal::hWifi(EGHttpRequest& req, EGHttpResponse& res, void*) {
     res.sendChunk(FPSTR(W_DETAILS_END));
   }
 
+#ifdef CORIUM_LINUX
+  res.sendChunk(FPSTR(TIME_ADVANCED));
+#else
   // A scan takes the radio off channel for seconds: online it waits until the list is opened
   if (!corium::Wifi::isConnected()) res.sendChunk(F("<script>var wsAuto=1</script>"));
   res.sendChunk(FPSTR(wifiAdvancedHTML));
+#endif
   corium::WebPortal::endPage(res);
 }
 
@@ -765,7 +876,7 @@ static void send_aps(EGHttpResponse& res, const EGPortal::ScanEntry* aps, size_t
 }
 
 void corium::WebPortal::hWifiScan(EGHttpRequest& req, EGHttpResponse& res, void*) {
-  static constexpr uint32_t KEEP_MS = 60000;
+  static constexpr uint32_t KEEP_MS = corium::Wifi::SCAN_KEEP_MS;
   static constexpr uint32_t FORCE_MS = 10000;   // refresh needs no auth and takes the radio off channel, so limit it
   static corium::Stamp s_scan;
   static const char SCANNING[] PROGMEM = "{\"state\":\"scanning\"}";
@@ -783,8 +894,10 @@ void corium::WebPortal::hWifiScan(EGHttpRequest& req, EGHttpResponse& res, void*
   bool retry = status <= 0 && !s_scan.fresh(now, FORCE_MS);   // nothing found or failed, retry 10 s apart
   bool rescan = force || retry || stale;
   if (rescan) {
-    if (status != WIFI_SCAN_RUNNING) corium::Wifi::scanDelete();
-    corium::Wifi::scanNetworks(true /*async*/, false /*show_hidden*/);
+    bool idle = status != WIFI_SCAN_RUNNING;   // else the sdk says no, whoever's it is
+    if (idle) corium::Wifi::scanDelete();
+    int started = corium::Wifi::scanNetworks(true /*async*/, false /*show_hidden*/);
+    if (idle && started == WIFI_SCAN_RUNNING) corium::Wifi::pageScan().mark(now);
     s_scan.mark(now);
   }
   // Scan just started, or it failed and tries again in 10 s
@@ -796,6 +909,7 @@ void corium::WebPortal::hWifiScan(EGHttpRequest& req, EGHttpResponse& res, void*
   EGPortal::ScanEntry aps[12];
   size_t count = EGPortal::processScan(aps, 12, status);
   corium::Wifi::scanDelete();   // aps has a copy, a reload scans again
+  corium::Wifi::pageScan().clear();
   send_aps(res, aps, count);
 }
 
@@ -916,7 +1030,7 @@ void corium::WebPortal::hWifiSave(EGHttpRequest& req, EGHttpResponse& res, void*
   if (!wifi_held_ok(res, held)) return;
 
   bool put = put_net(static_on, has_ssid, ip, gw, sn, dns);
-  if (!corium::Prefs::commit() || !put) {
+  if (!put || !corium::Prefs::commit()) {
     if (has_ssid) corium::Wifi::dropHeld();
     not_saved_page(res, FPSTR(SAVING_WIFI));
     return;
@@ -984,16 +1098,15 @@ void corium::WebPortal::sendf(EGHttpResponse& res, PGM_P fmt, ...) {
     res.sendChunk(buf, (size_t)n);
     return;
   }
-  char* big = (char*)malloc((size_t)n + 1);
-  if (!big) {
-    corium::Log::console(PSTR("Web: %d B line not sent, no memory"), n);
+  corium::Scratch big((size_t)n + 1);
+  if (!big.p) {
+    corium::Log::console(W_NO_MEM, PSTR("Web"));
     return;
   }
   va_start(ap, fmt);
-  vsnprintf_P(big, (size_t)n + 1, fmt, ap);
+  vsnprintf_P(big.text(), (size_t)n + 1, fmt, ap);
   va_end(ap);
-  res.sendChunk(big, (size_t)n);
-  free(big);
+  res.sendChunk(big.text(), (size_t)n);
 }
 
 static void metrics_render_info(EGHttpResponse& res, const char* cid, const char* name) {
@@ -1030,11 +1143,38 @@ void corium::WebPortal::hMetrics(EGHttpRequest& req, EGHttpResponse& res, void*)
   res.endChunked();
 }
 
-// sends log lines idx to end-1, one per row
-static void send_log(EGHttpResponse& res, uint32_t idx, uint8_t end) {
-  char line[256];
-  size_t len;
-  while ((len = corium::Log::copySince(&idx, end, line, sizeof(line))) > 0) res.sendChunk(line, len);
+// log lines idx to end-1, a row each. fold = a run of the same text is one row,
+// "<stamp> <text> (xN to <stamp>)". keep = only the newest keep rows, 0 = all
+static void send_log(EGHttpResponse& res, uint16_t idx, uint16_t end, bool fold, uint16_t keep) {
+  corium::Log::Cursor c;
+  uint16_t skip = 0;
+  if (keep) {
+    uint16_t rows = 0;
+    corium::Log::seek(c, idx);
+    while (corium::Log::next(c, end)) rows += !c.l.same;
+    skip = rows > keep ? rows - keep : 0;
+  }
+  corium::Log::seek(c, idx);
+  while (corium::Log::next(c, end)) {
+    uint32_t t = c.l.t;
+    uint16_t n = 1;
+    while (fold && corium::Log::nextSame(c, end)) n++;
+    if (skip) {
+      skip--;
+      continue;
+    }
+    size_t len;
+    const char* row = corium::Log::row(c, t, len, '\n');
+    if (n == 1) {
+      if (!res.sendChunk(row, len + 1)) return;
+      continue;
+    }
+    char tail[40], last[LOG_STAMP_MAX];
+    corium::Log::stamp(last, c.l.k, c.l.t);
+    if (last[8] == ' ') last[8] = '\0';
+    snprintf_P(tail, sizeof(tail), PSTR(" (x%u to %s)\n"), (unsigned)n, last);
+    if (!res.sendChunk(row, len) || !res.sendChunk(tail)) return;
+  }
 }
 
 void corium::WebPortal::hWebCmd(EGHttpRequest& req, EGHttpResponse& res, void*) {
@@ -1044,26 +1184,27 @@ void corium::WebPortal::hWebCmd(EGHttpRequest& req, EGHttpResponse& res, void*) 
     return;
   }
   // The reply is whatever the command logged
-  uint32_t idx = (uint8_t)corium::Log::getLogIdx();
+  uint16_t idx = corium::Log::nextIdx();
   bool ok = corium::Console::run(body, req.bodyLen());
   res.beginChunked(ok ? 200 : 400, FPSTR(HTTP_CT_PLAIN));
-  send_log(res, idx, (uint8_t)corium::Log::getLogIdx());
+  send_log(res, idx, corium::Log::nextIdx(), false, 0);
   res.endChunked();
 }
 
 void corium::WebPortal::hConsoleStream(EGHttpRequest& req, EGHttpResponse& res, void*) {
-  // first line is "<idx>,<tz_min>", then the new log lines
+  // first line is "<idx>,<tz_min>", then the new log lines. c1=0 is a first load, the newest rows.
+  // full=1 is every line the ring holds
   int32_t c1 = 0;
   parseI32(req.arg(F("c1")), &c1);
-  uint32_t idx = (uint32_t)c1;
+  bool full = req.arg(F("full")) != nullptr;
 
   res.addHeader(FPSTR(HTTP_H_CACHE), F("no-store"));
   res.beginChunked(200, FPSTR(HTTP_CT_PLAIN));
 
   // Read the index once, sendChunk can yield
-  uint8_t end = (uint8_t)corium::Log::getLogIdx();
+  uint16_t end = corium::Log::nextIdx();
   corium::WebPortal::sendf(res, PSTR("%u,%d\n"), (unsigned)end, corium::Clock::tzOffsetMin);
-  send_log(res, idx, end);
+  if (c1 >= 0 && c1 <= 0xFFFF) send_log(res, (uint16_t)c1, end, !full, full || c1 ? 0 : LOG_FIRST_ROWS);
   res.endChunked();
 }
 

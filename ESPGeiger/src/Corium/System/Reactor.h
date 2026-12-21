@@ -27,6 +27,7 @@
 #include "Corium/System/FastMillis.h"
 #include "Corium/System/Lifecycle.h"
 #include "Corium/System/TickProfile.h"
+#include "Corium/System/Yield.h"
 #include "Corium/Module/Registry.h"
 #include "Corium/Output/LedSignal.h"
 #include "Corium/WebPortal/WebPortal.h"
@@ -83,7 +84,7 @@ namespace Reactor {
       if (reached(now, s_next_sec)) {
         s_next_sec += 1000;
         second();
-        esp_task_wdt_reset();
+        corium::wdtFeed();
 #if CONFIG_FREERTOS_UNICORE
         // single core (c3), give the idle task a turn
         vTaskDelay(1);
@@ -103,6 +104,9 @@ namespace Reactor {
       if (reached(now, portal.nextPollDue())) portal.poll(now);
       Registry::in(Registry::IN_NONE);
       if (Registry::due(now)) Registry::loopAll(now);
+#ifdef CORIUM_HOST_NAP
+      CORIUM_HOST_NAP();   // a host runs this loop on a thread: it gives its core back till the next ms
+#endif
     }
 #ifdef LOOP_PROFILE
     TickProfile::addLoopBody((uint32_t)(micros() - t0));

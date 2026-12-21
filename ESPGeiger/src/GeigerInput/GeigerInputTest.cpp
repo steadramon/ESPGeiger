@@ -16,11 +16,14 @@
   You should have received a copy of the GNU General Public License
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
+#include "App/MeasureIds.h"
+#if M_HAS_COUNTER
 #include "GeigerInputTest.h"
 #include "Corium/Logger/Logger.h"
 #include "Corium/System/DeviceInfo.h"
 #include "Corium/System/FastMillis.h"
 #include "Counter/CounterMaths.h"
+#include "Type/TestTimer.h"
 #include <EGHttpServer.h>
 
 void GeigerInputTest::appendClicksExtra(EGHttpResponse& res) {
@@ -64,6 +67,13 @@ void GeigerInputTest::drainTimerPulses() {
     _tp_tail.store(++t, std::memory_order_release);
   }
 }
+
+#if defined(CORIUM_LINUX) && GEIGER_IS_TEST(GEIGER_TYPE)
+void GeigerInputTest::runTimer() {
+  _polls = true;
+  _poll_at = corium::fastMillis() + TestTimer::run();
+}
+#endif
 
 int GeigerInputTest::collect() {
   countTimerPulses();
@@ -160,3 +170,4 @@ void GeigerInputTest::CPMAdjuster() {
   }
 #endif
 }
+#endif

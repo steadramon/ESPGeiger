@@ -23,6 +23,9 @@
 #if GEIGER_IS_UDPRX(GEIGER_TYPE)
 
 #include "Counter/Counter.h"
+#ifdef CORIUM_LINUX_STATION
+#include "Counter/Tube.h"
+#endif
 #include "App/Units.h"
 #include "Corium/Logger/Logger.h"
 #include "Corium/Prefs/Prefs.h"
@@ -35,6 +38,10 @@
 #include "Corium/Util/MathUtil.h"
 #include <WiFiUdp.h>
 #include <new>
+#ifdef CORIUM_LINUX
+#include "Corium/Platform/linux/LinuxLan.h"
+static bool s_off_said = false;   // a sender off the LAN, once a begin
+#endif
 #include <string.h>
 #include <ctype.h>
 
@@ -45,9 +52,11 @@ CORIUM_PSTR(ID_PAT, UDPRX_CHIPID_PAT);
 static constexpr const char PATH_PREFIX[]  = "/espg/";
 static constexpr const char TAG_II[]        = ",ii";
 static constexpr const char TAG_FFF[]       = ",fff";
-// the 4 byte "env" compare includes its NUL
+// the 4 byte compares include the NUL
 static constexpr const char SUFFIX_CLICK[]  = "click";
 static constexpr const char SUFFIX_ENV[]    = "env";
+static constexpr const char SUFFIX_RAD[]    = "rad";
+static constexpr const char SUFFIX_SYS[]    = "sys";
 // Quiet means over QUIET_MS, hence the + 1
 static constexpr uint32_t HEARD_MS = UDPRX_QUIET_MS + 1;
 
@@ -71,6 +80,12 @@ GeigerUdpRx::GeigerUdpRx() { s_rx = this; }
 GeigerUdpRx::~GeigerUdpRx() { s_rx = nullptr; teardownUdp(); }
 
 void GeigerUdpRx::begin() {
+#ifdef CORIUM_LINUX_STATION
+  Tube::set_model(UDPRX_MODEL);
+#endif
+#ifdef CORIUM_LINUX
+  s_off_said = false;
+#endif
   _start_at = corium::fastMillis();
   _poll_at = _start_at + UDPRX_POLL_MS;
   _polls = true;
@@ -83,7 +98,6 @@ void GeigerUdpRx::begin() {
 
 void GeigerUdpRx::readPrefs() {
   _mode = (uint8_t)corium::Prefs::getUInt("counter", EG_K_UDPRX_MODE);
-  if (_mode > RX_SUM) _mode = RX_ONE;   // legacy 2 = auto
   const char* id = corium::Prefs::getString("counter", EG_K_UDPRX_CHIPID);
   size_t n = strlen(id);
   if (n && n != BLIP_ID_LEN) {   // a short pin would match nothing
@@ -98,10 +112,8 @@ void GeigerUdpRx::readPrefs() {
   if (!g || !g[0] || !_group.fromString(g)) {
     _group.fromString(UDPRX_DEFAULT_GROUP);
   }
-  uint32_t p = corium::Prefs::getUInt("counter", EG_K_UDPRX_PORT);
-  _port = (p > 0 && p < 65536) ? (uint16_t)p : UDPRX_DEFAULT_PORT;
-  uint32_t rm = corium::Prefs::getUInt("counter", EG_K_UDPRX_RXMODE);
-  _rx_mode = (rm <= 2) ? (uint8_t)rm : 1;
+  _port = (uint16_t)corium::Prefs::getUInt("counter", EG_K_UDPRX_PORT);
+  _rx_mode = (uint8_t)corium::Prefs::getUInt("counter", EG_K_UDPRX_RXMODE);
 }
 
 void GeigerUdpRx::onPrefsSaved() {
@@ -214,14 +226,7 @@ GeigerUdpRx::ProducerRecord* GeigerUdpRx::producer(const char* chipid,
 
 // Rate limits the log so a flood can't log every packet
 bool GeigerUdpRx::logOk() {
-  uint32_t now = corium::fastMillis();
-  if (now - _log_at >= 60000UL) {
-    _log_at = now;
-    _log_left = UDPRX_LOG_MAX;
-  }
-  if (!_log_left) return false;
-  _log_left--;
-  return true;
+  return _log.take(corium::fastMillis(), 60000UL, UDPRX_LOG_MAX);
 }
 
 // A gap up to 1024 is credited now, up to 65535 is drained in, anything bigger is a resync
@@ -295,12 +300,18 @@ void GeigerUdpRx::creditClicks(uint32_t credit, uint32_t gap_credit, const Produ
   }
 }
 
-void GeigerUdpRx::processClick(const uint8_t* buf, size_t len, ProducerRecord* p, uint32_t now_ms) {
-  // ",ii\0" + 2 x int32
-  if (len < BLIP_CLICK_LEN) return;
-  if (buf[BLIP_SUFFIX_AT + 5] != '\0') return;
-  if (memcmp(buf + BLIP_ARGS_AT, TAG_II, 4) != 0) return;
+// ",ii\0" + 2 x int32, the suffix ends
+static bool click_whole(const uint8_t* buf, size_t len) {
+  return len >= BLIP_CLICK_LEN && buf[BLIP_SUFFIX_AT + 5] == '\0'
+      && memcmp(buf + BLIP_ARGS_AT, TAG_II, 4) == 0;
+}
 
+// ",fff" padded to 8 + 3 x f32
+static bool env_whole(const uint8_t* buf, size_t len) {
+  return len >= BLIP_ENV_LEN && memcmp(buf + BLIP_ARGS_AT, TAG_FFF, 4) == 0;
+}
+
+void GeigerUdpRx::processClick(const uint8_t* buf, ProducerRecord* p, uint32_t now_ms) {
   uint32_t count = rdBe32(buf + BLIP_CLICK_COUNT_AT);
   uint32_t ts_ms      = rdBe32(buf + BLIP_CLICK_MS_AT);
 
@@ -327,6 +338,23 @@ void GeigerUdpRx::processClick(const uint8_t* buf, size_t len, ProducerRecord* p
   }
 }
 
+static bool beat(const uint8_t* suffix) {
+  return memcmp(suffix, SUFFIX_RAD, 4) == 0 || memcmp(suffix, SUFFIX_SYS, 4) == 0;
+}
+
+// known names only, whole message first, nothing latches or counts on any other
+// a heartbeat only keeps a sender already here, never takes a slot or latches
+bool GeigerUdpRx::accepted(const uint8_t* buf, size_t len, const char* src, bool click, bool env) {
+  if (click) return click_whole(buf, len) && acceptChipid(src, true);
+  if (env) return env_whole(buf, len) && acceptChipid(src, false);
+  if (!beat(buf + BLIP_SUFFIX_AT)) return false;
+  if (!summing()) return acceptChipid(src, false);
+  for (uint8_t i = 0; i < _producers_seen; i++) {
+    if (memcmp(_producers[i].chipid, src, BLIP_ID_LEN) == 0) return true;
+  }
+  return false;
+}
+
 void GeigerUdpRx::processDatagram(uint8_t* buf, size_t len) {
   if (len < BLIP_ARGS_AT + 4) return;
   if (buf[BLIP_ID_AT + BLIP_ID_LEN] != '/') return;
@@ -340,7 +368,8 @@ void GeigerUdpRx::processDatagram(uint8_t* buf, size_t len) {
   if (memcmp(src, corium::DeviceInfo::chipId(), BLIP_ID_LEN) == 0) return;
   const uint8_t* suffix = buf + BLIP_SUFFIX_AT;
   bool click = memcmp(suffix, SUFFIX_CLICK, 5) == 0;
-  if (!acceptChipid(src, click)) return;
+  bool env = !click && memcmp(suffix, SUFFIX_ENV, 4) == 0;
+  if (!accepted(buf, len, src, click, env)) return;
 
   uint32_t now_ms = corium::fastMillis();
   ProducerRecord* p = producer(src, now_ms);
@@ -349,18 +378,14 @@ void GeigerUdpRx::processDatagram(uint8_t* buf, size_t len) {
   _any_packet = true;
   _heard.mark(now_ms);
 
-  // Other paths only keep the producer alive
   if (click) {
-    processClick(buf, len, p, now_ms);
-  } else if (memcmp(suffix, SUFFIX_ENV, 4) == 0) {
-    processEnv(buf, len);
+    processClick(buf, p, now_ms);
+  } else if (env) {
+    processEnv(buf);
   }
 }
 
-void GeigerUdpRx::processEnv(const uint8_t* buf, size_t len) {
-  // ",fff" padded to 8 + 3 x f32
-  if (len < BLIP_ENV_LEN) return;
-  if (memcmp(buf + BLIP_ARGS_AT, TAG_FFF, 4) != 0) return;
+void GeigerUdpRx::processEnv(const uint8_t* buf) {
   // Only the first env producer is used
   const char* src = (const char*)(buf + BLIP_ID_AT);
   if (_env_chipid[0] == '\0') {
@@ -387,7 +412,7 @@ void GeigerUdpRx::do_refresh() {
 }
 
 // Rebind after a wifi reconnect, the igmp join is lost
-bool GeigerUdpRx::ensureBound(uint32_t now) {
+bool GeigerUdpRx::ensureBound() {
   if (_udp && corium::Wifi::connectedAtMs == _bound_at_ms) return true;
   if (_udp) {
     corium::Log::console(PSTR("UdpRx: WiFi reconnect, rebinding multicast"));
@@ -395,7 +420,6 @@ bool GeigerUdpRx::ensureBound(uint32_t now) {
   }
   if (!ensureUdp()) return false;
   _bound_at_ms = corium::Wifi::connectedAtMs;
-  _igmp_ms = now;
   do_refresh();
   return true;
 }
@@ -431,7 +455,21 @@ void GeigerUdpRx::recover(uint32_t now) {
       break;
   }
   _recovery_steps++;
-  _igmp_ms = now;
+}
+
+// linux: a host can have a public address, counts come from the LAN only
+static bool from_lan(WiFiUDP& u) {
+#ifdef CORIUM_LINUX
+  IPAddress ip = u.remoteIP();
+  const uint8_t a[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, ip[0], ip[1], ip[2], ip[3]};
+  if (lx_lan_src(a)) return true;
+  if (!s_off_said) corium::Log::console(PSTR("UdpRx: %u.%u.%u.%u is not on the LAN, not counted"), ip[0], ip[1], ip[2], ip[3]);
+  s_off_said = true;
+  return false;
+#else
+  (void)u;
+  return true;
+#endif
 }
 
 void GeigerUdpRx::readDatagrams() {
@@ -439,7 +477,8 @@ void GeigerUdpRx::readDatagrams() {
   int sz;
   // capped so a flood can't hold loop()
   uint8_t budget = 32;
-  while (budget-- && (sz = _udp->parsePacket()) > 0) {
+  while (budget-- && (sz = corium::IgmpRefresh::take(*_udp)) > 0) {
+    if (!from_lan(*_udp)) continue;   // the next take drops it
     if ((size_t)sz > sizeof(buf)) {
       while (_udp->available()) _udp->read();
       continue;
@@ -468,7 +507,7 @@ void GeigerUdpRx::fireDueGapfills() {
 void GeigerUdpRx::loop() {
   uint32_t now = corium::fastMillis();
   _poll_at = now + UDPRX_POLL_MS;
-  if (!ensureBound(now)) return;
+  if (!ensureBound()) return;
 
   if (_ps_bounce.due(now)) {
     _ps_bounce.clear();
@@ -484,11 +523,6 @@ void GeigerUdpRx::loop() {
     }
     _recovery_steps = 0;
     _recovery_at_ms = 0;
-    // keep the router's subscription alive
-    if ((uint32_t)(now - _igmp_ms) > 300000UL) {
-      do_refresh();
-      _igmp_ms = now;
-    }
   }
   readDatagrams();
   if (_gapfill_count > 0) fireDueGapfills();

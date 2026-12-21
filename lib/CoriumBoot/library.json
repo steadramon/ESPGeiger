@@ -1,0 +1,9 @@
+{
+  "name": "CoriumBoot",
+  "version": "1.0.0",
+  "description": "ESP8266 A/B boot: the eboot fork and the config sectors the app shares with it",
+  "build": {
+    "extraScript": "boot.py",
+    "srcFilter": ["+<*>"]
+  }
+}

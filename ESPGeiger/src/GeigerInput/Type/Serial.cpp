@@ -19,7 +19,7 @@
 #include "Serial.h"
 #include "Corium/System/FastMillis.h"
 
-#if GEIGER_TYPE == GEIGER_TYPE_SERIAL
+#if GEIGER_IS_SERIAL(GEIGER_TYPE) && !GEIGER_IS_TEST(GEIGER_TYPE)
 
 #include "Corium/Logger/Logger.h"
 #include "Corium/Prefs/Prefs.h"
@@ -42,12 +42,28 @@ void GeigerSerial::begin() {
   const char* name = SerialFormat::name_for(_serial_type);
   if (baud == 0) baud = 9600;    // unknown pref
   _use_cps = false;
+#ifdef CORIUM_LINUX
+  _gmc_on = _serial_type == GEIGER_STYPE_GMC;
+#endif
   if (name && corium::Prefs::getString("counter", EG_K_GEIGER_MODEL)[0] == '\0') {
     Tube::set_model(name);
   }
+#ifdef CORIUM_LINUX
+  // the tty and its real baud are said when it opens
+  corium::Log::console(PSTR("GeigerSerial: %s (type %d) hasCPS=%d"),
+                       name ? name : PSTR("?"), _serial_type, SerialFormat::has_cps(_serial_type) ? 1 : 0);
+#else
   corium::Log::console(PSTR("GeigerSerial: %s (type %d) BAUD: %lu RXPIN: %d hasCPS=%d"),
                        name ? name : PSTR("?"), _serial_type, baud, _rx_pin,
                        SerialFormat::has_cps(_serial_type) ? 1 : 0);
+#endif
+#ifdef CORIUM_LINUX
+  if (_gmc_on) {   // it opens the port itself, again after a bad read
+    _gmc.begin(baud, _rx_pin, _tx_pin, corium::fastMillis());
+    _polls = true;
+    return;
+  }
+#endif
   // No line yet doesn't mean no input, the wait starts here. A port that won't open does
   if (!s_port.begin(baud, _rx_pin, _tx_pin)) {
     corium::Log::console(PSTR("GeigerSerial: ERROR port would not open"));
@@ -57,6 +73,9 @@ void GeigerSerial::begin() {
   }
   s_port.flush();
   _idle_ms = (uint8_t)clamp<uint32_t>(50000UL / baud, 1, 4);   // ~5 chars
+#ifdef CORIUM_LINUX
+  _idle_ms = 50;   // fd wakes the loop, this bounds the wait
+#endif
   _polls = true;
 }
 
@@ -112,7 +131,32 @@ void GeigerSerial::pullSerial() {
   if (got_any) _rx_ms = corium::fastMillis();
 }
 
+#ifdef CORIUM_LINUX
+static_assert(GMC_HOLD_CPS_MS == GEIGERSERIAL_QUIET_MS, "held 10 s as the text-line senders do");
+// cps = that second's clicks via _carry, as a cps line; cpm as any cpm sender
+void GeigerSerial::gmcLoop() {
+  uint32_t now = corium::fastMillis();
+  _gmc.loop(s_port, now);
+  bool fresh = _gmc.fresh_read();
+  if (fresh) setLastBlip();
+  if (fresh && _gmc.per_second()) {
+    _carry += (float)_gmc.value(now);
+    _use_cps = true;
+    _cps_seen.mark(now);
+  }
+  _cpm = _gmc.per_second() ? 0 : (int)_gmc.value(now);
+  _ok = _gmc.ok(now);
+  _poll_at = _gmc.wake(now);
+}
+#endif
+
 void GeigerSerial::loop() {
+#ifdef CORIUM_LINUX
+  if (_gmc_on) {
+    gmcLoop();
+    return;
+  }
+#endif
   // Time out a half line, else a stray byte polls every pass
   if ((_serial_idx != 0 || _discard) && (corium::fastMillis() - _rx_ms) > GEIGERSERIAL_LINE_TIMEOUT_MS) {
     clear_line();
@@ -170,9 +214,8 @@ void GeigerSerial::secondTicker() {
 void GeigerSerial::drainPort() {
   static const char DRAIN[] PROGMEM = "GeigerSerial: %u bad lines, draining port";
   unsigned long now = corium::fastMillis();
-  if (now - _last_drain_log > 60000UL) {
+  if (_drain_log.take(now, 60000UL, 1)) {
     corium::Log::console(DRAIN, _bad_streak);
-    _last_drain_log = now;
   } else {
     corium::Log::debug(DRAIN, _bad_streak);
   }

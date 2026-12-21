@@ -18,6 +18,7 @@
 */
 #include "BootGuardState.h"
 #include "DeviceInfo.h"
+#include "Corium/Util/Backoff.h"
 #include <string.h>
 
 namespace corium {
@@ -38,7 +39,7 @@ static constexpr uint8_t RETRY_DOUBLINGS = 5;
 static_assert((uint64_t)CORIUM_BOOTGUARD_RETRY_MS << RETRY_DOUBLINGS <= INT32_MAX, "retry doubling runs past reached()");
 
 uint32_t retryMs(uint8_t retries) {
-  return CORIUM_BOOTGUARD_RETRY_MS << (retries < RETRY_DOUBLINGS ? retries : RETRY_DOUBLINGS);
+  return corium::doubled(CORIUM_BOOTGUARD_RETRY_MS, retries, RETRY_DOUBLINGS);
 }
 
 void apply(State& s, uint32_t magic, uint32_t fw, Ending end) {

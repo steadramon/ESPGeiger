@@ -25,21 +25,26 @@
 #include "Corium/System/Uptime.h"
 #include "Corium/System/CrashDump.h"
 #include "Corium/System/BootGuard.h"
+#include "Corium/System/UpdateTrial.h"
 #include "Corium/System/Fs.h"
 #include "Corium/System/TickProfile.h"
 #include "Corium/Measure/Measure.h"
 #include "Corium/Net/Wifi.h"
 #include "Corium/Net/WifiInfo.h"
+#include "Corium/Net/WifiRoam.h"
 #include "Corium/Util/StringUtil.h"
 #include "Corium/Util/Words.h"
 #include <EGEscape.h>
 #include <EGJson.h>
 #include <EGPortal.h>
 #include "Corium/System/Clock.h"
+#include "Corium/NTP/NTP.h"
 #include "Corium/System/Rtc.h"
 #include "Corium/System/AppHooks.h"
+#ifdef CORIUM_LINUX
+#include "Corium/Platform/linux/LinuxInfo.h"
+#endif
 
-static const char IR_BYTES[] PROGMEM = "%u bytes";
 static const char IR_HEX[]   PROGMEM = "0x%08x";
 static const char IR_CODE_END[] PROGMEM = "</code></td></tr>";
 static const char IR_END[]   PROGMEM = "</table></details>";
@@ -97,7 +102,9 @@ static void info_collect_net(InfoNet& net) {
 static constexpr size_t FRAMES_MAX = corium::CrashDump::STACK_WORDS * 11 + 1;
 
 static void info_reset_head(EGHttpResponse& res) {
+#ifndef CORIUM_LINUX   // every start of a process is a start: nothing is kept to say why
   INFO_ROW("Restart reason", W_FMT_S, corium::DeviceInfo::resetText());
+#endif
   if (const char* in = corium::Registry::crashedIn()) INFO_ROW("Crashed in", W_FMT_S, in);
   if (corium::CrashDump::reset().damaged) INFO_ROW("Crash dump", PSTR("damaged"));
 }
@@ -185,12 +192,18 @@ static void info_render_reset(EGHttpResponse& res) {
     if (cd->wordCount) info_render_backtrace(res, cd);
   }
 }
+#else
+static void info_render_reset(EGHttpResponse& res) { info_reset_head(res); }
 #endif
 
 // Who set the clock, NTP isn't news
 static void info_time(EGHttpResponse& res) {
   PGM_P src = PSTR("not set");
+#ifdef CORIUM_LINUX
+  if (corium::Clock::source == corium::Clock::NTP)       src = PSTR("system clock");   // the OS keeps it right
+#else
   if (corium::Clock::source == corium::Clock::NTP)       src = W_NTP;
+#endif
   else if (corium::Clock::source == corium::Clock::KEPT) src = PSTR("kept over a restart");
   else if (corium::Clock::source == corium::Clock::WEB)  src = W_BROWSER;
 #ifdef CORIUM_RTC
@@ -203,18 +216,37 @@ static void info_time(EGHttpResponse& res) {
   if (corium::Clock::source != corium::Clock::NTP) INFO_ROW("Time", W_FMT_S, src);
 }
 
+#ifndef CORIUM_LINUX
+// What the next update gets, the room an image has to fit
+static uint32_t app_slot() {
+  uint32_t slot = corium::DeviceInfo::freeSketch();
+  return slot > corium::DeviceInfo::appMax() ? corium::DeviceInfo::appMax() : slot;
+}
+#endif
+
 static void info_render_system(EGHttpResponse& res) {
   res.sendChunk(F("<details open><summary>System</summary><table>"));
   corium::AppHooks::statusRows(res);
   INFO_ROW("Uptime", W_FMT_S, corium::DeviceInfo::uptimeString());
   info_time(res);
   INFO_ROW("Chip ID",       W_FMT_S, corium::DeviceInfo::chipId());   // udp pairing asks for it
+  char barhtml[BAR_MAX];
+#ifdef CORIUM_LINUX
+  // process: resident size vs its budget, disk its data is on, no fw slot
+  uint32_t res_b = lx_resident_bytes(), budget = corium::DeviceInfo::heapSize();
+  INFO_ROW("Memory",        PSTR("%u.%u MB of %u MB%s"), (unsigned)(res_b >> 20), (unsigned)((res_b & 0xFFFFF) * 10 >> 20),
+                            (unsigned)(budget >> 20), info_bar(barhtml, res_b, budget, false));
+  uint64_t d_used, d_total;
+  if (lx_disk(&d_used, &d_total)) {
+    INFO_ROW("Disk",        PSTR("%u MB of %u MB (%u%%)%s"), (unsigned)(d_used >> 20), (unsigned)(d_total >> 20),
+                            (unsigned)(d_used * 100 / d_total), info_bar(barhtml, (uint32_t)(d_used >> 20), (uint32_t)(d_total >> 20), true));
+  }
+  lx_info_rows(res);
+#else
   uint32_t heap = corium::DeviceInfo::freeHeap();
   uint32_t total = corium::DeviceInfo::heapSize();
   uint32_t sketch = corium::DeviceInfo::sketchSize();
-  uint32_t slot = corium::DeviceInfo::freeSketch();   // what the next update gets
-  if (slot > corium::DeviceInfo::appMax()) slot = corium::DeviceInfo::appMax();
-  char barhtml[BAR_MAX];
+  uint32_t slot = app_slot();
   // KB with one decimal, no float
   INFO_ROW("Free memory",   PSTR("%u.%u KB of %u KB%s"), (unsigned)(heap / 1024), (unsigned)(heap % 1024 * 10 / 1024),
                             (unsigned)(total / 1024), info_bar(barhtml, total > heap ? total - heap : 0, total, false));
@@ -232,6 +264,7 @@ static void info_render_system(EGHttpResponse& res) {
   float t = corium::DeviceInfo::chipTempC();
   if (!isnan(t)) INFO_ROW("Chip temperature", PSTR("%.1f &deg;C"), t);
 #endif
+#endif
 #ifdef ESP8266
   if (corium::DeviceInfo::flashSize() != corium::DeviceInfo::realFlash()) {
     INFO_ROW("Flash", PSTR("%u KB set, the chip has %u KB"), (unsigned)(corium::DeviceInfo::flashSize() / 1024),
@@ -241,29 +274,63 @@ static void info_render_system(EGHttpResponse& res) {
   info_render_reset(res);
   if (corium::BootGuard::safeMode()) INFO_ROW("Safe mode", PSTR("yes"));
   if (corium::BootGuard::crashStreak()) INFO_ROW("Crash boots in a row", W_FMT_U, (unsigned)corium::BootGuard::crashStreak());
+  if (corium::UpdateTrial::rolledFrom()) INFO_ROW("Rolled back from", PSTR("%08x"), (unsigned)corium::UpdateTrial::rolledFrom());
   if (corium::SystemPrefs::passRestored) corium::WebPortal::infoRow(res, corium::L_WEB_PASS, PSTR("restored from backup (settings lost)"));
   res.sendChunk(FPSTR(IR_END));
 }
 
+#ifndef CORIUM_LINUX
 // same sum as the status page
 static int rssi_pct(int r) {
   if (r <= -100) return 0;
   if (r >= -50) return 100;
   return 2 * (r + 100);
 }
+#endif
+
+// only with a sender on
+static void info_sent(EGHttpResponse& res) {
+  if (!corium::Registry::anySending()) return;
+  uint32_t n = corium::Sender::lastGood();
+  PGM_P fmt = PSTR("none yet");
+  if (n) {
+    n = (uint32_t)corium::Uptime::seconds() - n;
+    fmt = PSTR("%u s ago");
+    if (n >= 7200) { fmt = PSTR("%u h ago"); n /= 3600; }
+    else if (n >= 60) { fmt = PSTR("%u min ago"); n /= 60; }
+  }
+  INFO_ROW("Last good send", fmt, (unsigned)n);
+}
 
 static void info_render_wifi(EGHttpResponse& res, const InfoNet& net) {
+#ifdef CORIUM_LINUX   // the OS's link: an interface, no radio
+  res.sendChunk(F("<details open><summary>Network</summary><table>"));
+  if (net.ssid[0]) INFO_ROW("Interface", W_FMT_S, net.ssid);
+#else
   res.sendChunk(F("<details open><summary>WiFi</summary><table>"));
   if (net.ssid[0]) INFO_ROW("Network", PSTR("%s, channel %d"), net.ssid, (int)corium::Wifi::channel());
   char barhtml[BAR_MAX];
   if (corium::Wifi::isConnected()) {
     int pct = rssi_pct(corium::Wifi::rssi);
     INFO_ROW("Signal", PSTR("%d dBm (%d%%)%s"), (int)corium::Wifi::rssi, pct, info_bar(barhtml, pct, 100, false));
+    int lost = corium::Wifi::roamLoss();
+    if (lost >= 0) INFO_ROW("Send loss", PSTR("%d%%"), lost);
   }
+#endif
+  info_sent(res);
   INFO_ROW("IP",             W_FMT_S,     net.ip);
   INFO_ROW("Hostname",       W_FMT_S,     corium::DeviceInfo::hostname());
   INFO_ROW("MAC",            W_FMT_S,     net.mac);
+#ifdef CORIUM_LINUX   // each only when the OS has one
+  char gw[CORIUM_IPV4_MAX + 1], sn[CORIUM_IPV4_MAX + 1];
+  corium::Wifi::formatIP(gw, sizeof(gw), corium::Wifi::gatewayIP());
+  corium::Wifi::formatIP(sn, sizeof(sn), corium::Wifi::subnetMask());
+  if (strcmp(gw, "0.0.0.0")) INFO_ROW("Gateway", W_FMT_S, gw);
+  if (strcmp(sn, "0.0.0.0")) INFO_ROW("Netmask", W_FMT_S, sn);
+  if (strcmp(net.dns, "0.0.0.0")) INFO_ROW("DNS", W_FMT_S, net.dns);
+#else
   INFO_ROW("DNS",            W_FMT_S,     net.dns);
+#endif
   if (corium::Wifi::ap) {   // the esp32 keeps the AP ip with it off
     INFO_ROW("Hotspot SSID", W_FMT_S,     net.ap_ssid);
     INFO_ROW("Hotspot IP",   W_FMT_S,     net.ap_ip);
@@ -275,7 +342,7 @@ static void info_render_wifi(EGHttpResponse& res, const InfoNet& net) {
 static void info_render_about(EGHttpResponse& res) {
   res.sendChunk(F("<details open><summary>About</summary><table>"));
   INFO_ROW("Version", PSTR(RELEASE_VERSION " (" GIT_VERSION ", %s)"), corium::DeviceInfo::buildDate());
-  INFO_ROW("Build",   PSTR(BUILD_ENV));
+  INFO_ROW("Build",   PSTR(BUILD_NAME));
   corium::AppHooks::infoRows(res);
   res.sendChunk(FPSTR(IR_END));
 }
@@ -332,6 +399,8 @@ static void about_device(EGJson& j) {
   j.uint(PSTR("boot"), corium::DeviceInfo::bootVersion());
   j.uint(PSTR("fsize"), corium::DeviceInfo::flashSize());
   j.uint(PSTR("freal"), corium::DeviceInfo::realFlash());
+#elif defined(CORIUM_LINUX)
+  lx_about_json(j);
 #elif defined(ESP32)
   j.str(PSTR("model"), corium::DeviceInfo::chipModel());
   j.uint(PSTR("rev"), corium::DeviceInfo::chipRev());
@@ -342,6 +411,9 @@ static void about_device(EGJson& j) {
   else j.fixed(PSTR("temp"), t, 1);
 #endif
 
+#ifndef CORIUM_LINUX
+  j.uint(PSTR("slot"), app_slot());
+#endif
   // no gateway, mask or bssid: it gets pasted into bug reports
   j.uint(PSTR("mhz"), corium::DeviceInfo::cpuMHz());
   int q = corium::Wifi::txPowerQdbm();   // 0.25 dBm steps, -1 = unknown
@@ -373,6 +445,8 @@ void corium::WebPortal::hAbout(EGHttpRequest& req, EGHttpResponse& res, void*) {
   j.str(PSTR("mac"), hex);
   j.str(PSTR("host"), corium::DeviceInfo::hostname());
   about_device(j);
+  j.sint(PSTR("ntp_ppb"), ntpclient.drift.ppb);
+  j.sint(PSTR("ntp_off"), ntpclient.drift.miss);
   uint32_t wear;
   if (corium::Fs::wearPct100(&wear)) j.fixed(PSTR("wear"), wear / 100.0f, 2);
   if (uint32_t st = corium::DeviceInfo::stackFree()) j.uint(PSTR("stack"), st);

@@ -30,12 +30,13 @@ The following build flags can be added to your environment's `build_flags` to cu
 | `-D WEBAPIOUT` | Enable [ESPGeiger Stations](/output/webapi) (WebAPI) sharing. |
 | `-D GEIGER_SDCARD` | Enable SD card data logging. |
 | `-D SDCARD_EXTENDEDLOG` | Add extra columns (free memory) to the SD card CSV output. Requires `GEIGER_SDCARD`. |
-| `-D PULSE_OUT` | Enable Pulse Out (per-pulse GPIO for piezo, speaker, LED). Ships in every stock ESP build except `espgeigerhw`, `espgeigerlog`, `espgeigerlog_serial`, `espgeigerlog_test`, `espgeigerlog_udp` and `esp8266_pulsemin`. |
-| `-D ALERT_OUT` | Enable Alert Out (rising-edge alert GPIO). Ships in every stock ESP build except `espgeigerhw`, `espgeigerlog`, `espgeigerlog_serial`, `espgeigerlog_test`, `espgeigerlog_udp` and `esp8266_pulsemin`. |
+| `-D PULSE_OUT` | Enable Pulse Out (per-pulse GPIO for piezo, speaker, LED). Ships in every stock ESP build except `espgeigerhw`, `espgeigerhw32`, `espgeigerlog`, `espgeigerlog_serial`, `espgeigerlog_test`, `espgeigerlog_udp` and `esp8266_pulsemin`. |
+| `-D ALERT_OUT` | Enable Alert Out (rising-edge alert GPIO). Ships in every stock ESP build except `espgeigerhw`, `espgeigerhw32`, `espgeigerlog`, `espgeigerlog_serial`, `espgeigerlog_test`, `espgeigerlog_udp` and `esp8266_pulsemin`. |
 | `-D AUDIO_TICK` | Enable Audio Tick (synthesised click via I2S amplifier, ESP32 only). |
 | `-D AUDIO_TICK_BCLK=N`, `AUDIO_TICK_WS=N`, `AUDIO_TICK_DOUT=N` | Default I2S pins (`41`, `42`, `40`). |
 | `-D AUDIO_TICK_PINS_BLOCKED` | Fix the I2S pins: no pin settings on the Config page. |
 | `-D AUDIO_MUTE_PIN=N` | A button to GND that mutes and unmutes all audio (`0` on the XH-S3E). Default `-1`, none. |
+| `-D GEIGER_BUZZER=N` | Buzzer pin for clicks, alarms and sounds. ESPGeiger-HW32 only (the board code holds the coil limits); other builds stop with an error. |
 
 ### Display & LEDs
 
@@ -177,11 +178,11 @@ The HV codepath splits into two independent capabilities, gated separately so th
 | `-D ESPG_HV` | Enable PWM HV generator (module `hv`), `espghw.freq` / `espghw.duty` prefs, the `/hv` page. Set them from the console with `set espghw.freq 6000`. With `ESPG_HV_ADC` the `hv` console command prints the live reading. |
 | `-D EG_TIMER1_PWM` | EGTimer1 PWM output. ESP8266 `ESPG_HV` builds need it. |
 | `-D ESPG_HV_ADC` | Enable ADC HV feedback divider: `ratio`/`offset` calibration prefs, live HV readout on /hv, /info, /status, OLED and as the `hv` field on every output module (WebAPI, MQTT, Webhook, SerialOut). Requires `ESPG_HV`. |
-| `-D GEIGER_PWMPIN=N` | Set the HV PWM output pin. Default `12` on ESPGeiger-HW, otherwise `-1` (HV off until the pin is set). Requires `ESPG_HV`. |
-| `-D GEIGER_VFEEDBACKPIN=N` | Set the HV voltage feedback ADC pin (default `A0` on ESP8266, `36` on ESP32). Requires `ESPG_HV_ADC`. |
+| `-D GEIGER_PWMPIN=N` | Set the HV PWM output pin. Default `12` on ESPGeiger-HW, `7` on HW32, otherwise `-1` (HV off until the pin is set). Requires `ESPG_HV`. |
+| `-D GEIGER_VFEEDBACKPIN=N` | Set the HV voltage feedback ADC pin (default `A0` on ESP8266, `36` on ESP32, `4` on ESPGeiger-HW32). Requires `ESPG_HV_ADC`. |
 | `-D GEIGERHW_FREQ=N` | Set the default HV PWM frequency in Hz (default `6000`). Requires `ESPG_HV`. |
-| `-D GEIGERHW_DUTY=N` | Set the default HV PWM duty, out of 1023 (10-bit). Default `280`. Capped by `GEIGERHW_MAX_DUTY` (600 on ESPGeiger-HW). Requires `ESPG_HV`. |
-| `-D GEIGERHW_ADC_RATIO=N` | Set the ADC voltage divider ratio for HV reading (default `1035`). Requires `ESPG_HV_ADC`. |
+| `-D GEIGERHW_DUTY=N` | Set the default HV PWM duty, out of 1023 (10-bit). Default `280`, `215` on HW32. Capped by `GEIGERHW_MAX_DUTY` (600 on ESPGeiger-HW, 282 on HW32). Requires `ESPG_HV`. |
+| `-D GEIGERHW_ADC_RATIO=N` | Set the ADC voltage divider ratio for HV reading (default `1035`, `336` on ESPGeiger-HW32). Requires `ESPG_HV_ADC`. |
 | `-D GEIGERHW_ADC_OFFSET=N` | Set the ADC offset for HV reading calibration (default `0`). Requires `ESPG_HV_ADC`. |
 | `-D GEIGERHW_MAX_V=N` | Top of the HV target setting, in volts (default `700`; `500` on ESPGeiger-HW). |
 | `-D GEIGERHW_OV_V=N` | Over-voltage cut-off in volts: HV is held off above it (default `0`, off; `530` on ESPGeiger-HW). The hidden `espghw.ov_v` pref can lower a build's cut-off, and sets one where the build has none. Requires `ESPG_HV_ADC`. |
@@ -195,6 +196,7 @@ Identifies a specific product family. Implies a known set of capability flags as
 | Flag | Implies | Description |
 |---|---|---|
 | `-D ESPGEIGER_HW` | `ESPG_HV`, `ESPG_HV_ADC`, `GEIGER_BLIPLED=15` (unless `LED_SEND_RECEIVE` is set: counts then flash that LED), board name `ESPG-HW`; ESP8266 only, an ESP32 build stops with an error | ESPGeiger-HW kit (HV generator with real ADC feedback divider, count LED on GPIO15). Add `GEIGER_MODEL_FIXED` yourself if the tube is fixed. |
+| `-D ESPGEIGER_HW32` (with `ESPGEIGER_HW`) | board name `ESPG-HW32`, HV pins 7 / 4, 46 us on-time cap, 520 V cut-off | ESPGeiger-HW32 kit. The `espgeigerhw32` env adds the buzzer with `GEIGER_BUZZER`. |
 | `-D ESPGEIGER_LT` | board name `ESPG-LT` (`ESPG-LOG` with `GEIGER_SDCARD`) | Identify the build as an ESPGeiger Lite/Log device. |
 
 ### SD Card
@@ -202,7 +204,7 @@ Identifies a specific product family. Implies a known set of capability flags as
 | Flag | Description |
 |---|---|
 | `-D GEIGER_SDCARD_CS=N` | Set the SD card SPI chip select pin (default `16`). Requires `GEIGER_SDCARD`. |
-| `-D GEIGER_SDCARD_SCK=N` | SD card on its own SPI pins, with `GEIGER_SDCARD_MOSI=N` and `GEIGER_SDCARD_MISO=N` (ESP32 family). Without it the chip's default SPI pins are used. |
+| `-D GEIGER_SDCARD_SCK=N` | SD card on its own SPI pins, with `GEIGER_SDCARD_MOSI=N` and `GEIGER_SDCARD_MISO=N` (ESP32 family; HW32 uses 20 / 21 / 8). Without it the chip's default SPI pins are used. |
 | `-D SDCARD_LOG_UNIXTIME` | Write the CSV time column as Unix seconds instead of `YYYY-MM-DD hh:mm:ss`. |
 
 ### Miscellaneous
@@ -211,7 +213,7 @@ Identifies a specific product family. Implies a known set of capability flags as
 |---|---|
 | `-D DISABLE_BLIP` | Disable the LED blip on each detected pulse. |
 | `-D DISABLE_INTERNAL_BLIP` | Disable the internal status LED blip on each detected pulse. |
-| `-D NTP_SERVER="server"` | Set the default NTP server (default `pool.ntp.org`). |
+| `-D NTP_SERVER="server"` | Set the default NTP server (default `espgeiger.pool.ntp.org`). |
 | `-D NTP_TZ="tz"` | Default timezone as an Olson name, e.g. `Europe/London`. Default `Etc/UTC`; an unknown name runs as UTC. |
 | `-D RTC_CHIP` | Look for an RTC chip on the I2C bus on ESP8266 and classic ESP32 builds too (C3, S2 and S3 builds with the bus always do). |
 | `-D DISABLE_ENVSENSOR` | Leave out the environment sensor drivers. On builds without an OLED the I2C bus and RTC support go too, about 13 KB on an ESP8266. |
@@ -290,6 +292,7 @@ All ESP32 family envs below bundle SSD1306 OLED support (auto-detected at boot).
 | `esp8266_udp` | ESP8266 | UDP receiver | Tubeless receiver |
 | `esp8266oled_udp` | ESP8266 | UDP receiver | Tubeless receiver, OLED |
 | `espgeigerhw` | ESP8266 | Pulse | OLED, PushButton, HV control |
+| `espgeigerhw32` | ESP32-C3 | Pulse | OLED (SSD1306 or SH1106), PushButton, HV control, buzzer, SDCard |
 | `espgeigerlite` | ESP8266 | Pulse | OLED, NeoPixel, PushButton |
 | `espgeigerlog` | ESP8266 | Pulse | OLED, NeoPixel, PushButton, SDCard |
 | `espgeigerlog_serial` | ESP8266 | Serial | OLED, NeoPixel, PushButton, SDCard |

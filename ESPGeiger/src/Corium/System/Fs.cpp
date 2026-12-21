@@ -181,8 +181,12 @@ void corium::Fs::touch(const char* path) {
   wear_add(1);
 }
 
-// close() returns nothing and its flush can still fail, so the size is read back
 bool corium::Fs::writeWhole(const char* path, const void* buf, size_t len) {
+#ifdef CORIUM_LINUX
+  // LinuxFs syncs and renames at close, old file stands till then
+  bool ok = begin() && LittleFS.fs.writeFile(path, buf, len);
+#else
+  // close() returns nothing and its flush can still fail, so the size is read back
   File f = openW(path);
   if (!f) return false;
   size_t n = f.write((const uint8_t*)buf, len);
@@ -191,6 +195,7 @@ bool corium::Fs::writeWhole(const char* path, const void* buf, size_t len) {
   bool ok = n == len && r && r.size() == len;
   r.close();
   if (!ok) (void)remove(path);   // already returning false
+#endif
   wear_add((uint32_t)((len + fs_block() - 1) / fs_block()) + 1);
   return ok;
 }

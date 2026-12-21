@@ -22,7 +22,11 @@
 #include "Corium/System/StatusWord.h"
 
 // WebAPI sends the raw number, so only ever add bits. Counter sets 0-3, HV 4-6
-enum : uint8_t { H_SILENT, H_STORM, H_CHATTER, H_NO_INPUT, H_HV_LOW, H_HV_HIGH, H_HV_FB };
+enum : uint8_t { H_SILENT, H_STORM, H_CHATTER, H_NO_INPUT, H_HV_LOW, H_HV_HIGH, H_HV_FB, H_FEED = H_HV_LOW, H_NOGROUP = H_HV_HIGH };
+// gateway has no HV: bit 4 feed not bound, bit 5 group not joined. Sent as is
+#if defined(ESPG_GATEWAY) && defined(WEBAPIOUT)
+#error "a gateway sends no health word to WebAPI: its bits 4 and 5 are not hv_low and hv_high"
+#endif
 static const uint16_t H_TUBE_MASK = 0x00FF;   // 8-15 are the device's
 static const uint16_t H_COUNTER = 0x000F;
 static const uint16_t H_HV      = 0x0070;

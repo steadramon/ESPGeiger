@@ -26,6 +26,7 @@ extern "C" void* umm_last_fail_alloc_addr;   // the core's
 #endif
 #include "Corium/Net/Wifi.h"
 #include "Corium/System/BootGuard.h"
+#include "Corium/System/UpdateTrial.h"
 #include "Corium/System/Uptime.h"
 #include "Corium/System/Clock.h"
 #include "Corium/Logger/Logger.h"
@@ -91,6 +92,22 @@ void corium::Reactor::second() {
 #endif
 }
 
+// lived, and an image on trial kept at its own time
+static void lived_check() {
+  bool trial = corium::UpdateTrial::armed();
+  if (s_lived && !trial) return;
+  uint32_t up = corium::Uptime::since(corium::Uptime::start);
+  if (up < corium::BootGuard::LIVED_S && (!trial || up < corium::UpdateTrial::trialS())) return;
+  // Wifi turned off counts as up, else it could never mark lived
+  if (!corium::Wifi::stableFor(corium::BootGuard::STABLE_MS) && !corium::Wifi::disabled) return;
+  if (trial && up >= corium::UpdateTrial::trialS()) corium::UpdateTrial::proven();
+  if (!s_lived && up >= corium::BootGuard::LIVED_S) {
+    corium::BootGuard::markLived();
+    corium::UpdateTrial::lived();
+    s_lived = true;
+  }
+}
+
 void corium::Reactor::house() {
   corium::statusTick(s_up, corium::Clock::synced, !corium::Wifi::disabled, corium::DeviceInfo::heapNow());
   static uint16_t hour_s = 0;
@@ -98,6 +115,8 @@ void corium::Reactor::house() {
     hour_s = 0;
     corium::Registry::agePeaks();
   }
+  // the zone's changeover, whatever runs the clock
+  if (hour_s % 60 == 0 && corium::Clock::synced) corium::Clock::refreshTzOffsetMin();
 #ifdef ESP32
   corium::DeviceInfo::chipTempSample();
   corium::Clock::stamp();
@@ -106,16 +125,12 @@ void corium::Reactor::house() {
     corium::BootGuard::markDay();
     s_day_marked = true;
   }
-  // Wifi turned off counts as up, else it could never mark lived
-  if (!s_lived && corium::Uptime::since(corium::Uptime::start) >= corium::BootGuard::LIVED_S &&
-      (corium::Wifi::stableFor(corium::BootGuard::STABLE_MS) || corium::Wifi::disabled)) {
-    corium::BootGuard::markLived();
-    s_lived = true;
-  }
+  lived_check();
 }
 
 #ifdef ESP32
 uint32_t corium::Reactor::s_next_sec = 0;
+bool corium::loopWatched = false;
 #endif
 
 void corium::Reactor::begin(void (*app)(uint32_t up)) {
@@ -125,7 +140,8 @@ void corium::Reactor::begin(void (*app)(uint32_t up)) {
 #ifdef ESP32
   s_next_sec = corium::fastMillis() + 1000;
   // The tick in loop feeds it
-  esp_task_wdt_add(NULL);
+  corium::loopWatched = esp_task_wdt_add(NULL) == ESP_OK;
+  if (!corium::loopWatched) corium::Log::console(PSTR("Reactor: loop not on the task wdt"));
 #else
   every(&s_sec_timer, 1000, second);
 #endif

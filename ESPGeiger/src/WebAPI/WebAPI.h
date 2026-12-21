@@ -107,10 +107,12 @@ class WebAPI : public corium::Sender {
     uint8_t _pub[2 * WEBAPI_PRIV_LEN] = {};
     char _pub64[EGB64_LEN(2 * WEBAPI_PRIV_LEN) + 1] = {};  // base64, no padding
     static constexpr uint32_t PING_MS = (uint32_t)WEBAPI_INTERVAL * 1000UL;
-    uint32_t _ping_ms = 0;
+    static constexpr uint32_t MIN_MS = 60000UL;
+    uint32_t _ping_ms = 0;   // when the next ping is due, 0 = not set
     uint32_t _hs_at = 0;   // 0 = not set
     uint32_t _hs_backoff_ms = WEBAPI_BACKOFF_MS;
     void handshakeAt(uint32_t at);
+    void handshakeHourly();
     // claimed once, reused
     static constexpr uint32_t SLOT_UNSET = 0xFFFFFFFFu;
     uint32_t _hs_off = SLOT_UNSET;
@@ -123,12 +125,14 @@ class WebAPI : public corium::Sender {
     bool _exc_sent = false;
 #ifdef ESPGEIGER_ATTEST
     // WAIT = after the next good handshake, FETCH = burned but the blob is gone
-    enum Att : uint8_t { ATT_WAIT, ATT_DUE, ATT_SIGN, ATT_FETCH, ATT_DONE };
+    enum Att : uint8_t { ATT_WAIT, ATT_DUE, ATT_SIGN, ATT_SEND, ATT_FETCH, ATT_DONE };
     uint8_t _att = ATT_WAIT;
     uint8_t _nonce[ATT_NONCE];   // the challenge, signed and sent from loop()
-    bool takeSign();
-    void attestIfDue(bool sign);
-    void sendAttest(const uint8_t* nonce);
+    uint8_t* _hw_sig = nullptr;   // the chip's sign, sent the pass after
+    uint8_t takeSign();
+    bool attestIfDue(uint8_t step);
+    bool signAttest();
+    void sendAttest(const uint8_t* hw_sig);
     void onChallenge(int code, const uint8_t* r, size_t n);
     void onAttest(int code);
     void takeBlob();

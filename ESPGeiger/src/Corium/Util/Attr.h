@@ -19,8 +19,8 @@
 #ifndef CORIUM_ATTR_H
 #define CORIUM_ATTR_H
 
-// A dropped result warns. esp32 is gnu++11, so no [[nodiscard]]
-#define CORIUM_NODISCARD __attribute__((warn_unused_result))
+// A dropped result warns, (void) says it's on purpose
+#define CORIUM_NODISCARD [[nodiscard]]
 
 // The 1 s tick. esp32 runs it from iram with the helpers inlined,
 // the 8266 runs it from flash with the helpers out of line, so only real work fetches them

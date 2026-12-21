@@ -7,12 +7,18 @@ on:
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
+# release assets are what the signer trusts: the build never holds the write token
+permissions:
+  contents: read
+
 jobs:
-  build-upload:
+  build:
     runs-on: ubuntu-24.04
-    name: Build and upload Assets to Release
+    name: Build Assets
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false   # the build runs registry code
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
@@ -20,7 +26,7 @@ jobs:
       - name: Install platformio
         run: |
           python -m pip install --upgrade pip
-          pip install 'platformio==6.1.9' 'intelhex==2.3.0'
+          pip install 'platformio==6.2.0' 'intelhex==2.3.0'
       - name: Set version tag from git
         run: |
           TAG="${GITHUB_REF#refs/tags/}"
@@ -33,14 +39,109 @@ jobs:
         run: |
           sudo apt install rename
           bash ./scripts/prepare_deploy.sh ${GITHUB_REF#refs/tags/}
-      - name: Get upload url
-        id: release-id
-        run: |
-          RELEASE_ID=$(jq --raw-output '.release.id' $GITHUB_EVENT_PATH)
-          echo "release_upload_url=https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets{?name,label}" >> $GITHUB_ENV
-      - name: Upload Release Assets
-        uses: csexton/release-asset-action@v3
+      - uses: actions/upload-artifact@v7
         with:
-          pattern: "toDeploy/*"
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          release-url: ${{ env.release_upload_url }}
+          name: assets
+          path: toDeploy/*
+          if-no-files-found: error
+
+  upload:
+    needs: build
+    runs-on: ubuntu-24.04
+    name: Upload Assets to Release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: assets
+          path: toDeploy
+      - name: Upload Release Assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${GITHUB_REF#refs/tags/}" toDeploy/* --clobber --repo "$GITHUB_REPOSITORY"   # --clobber: a re-run replaces
+
+  # the Linux program as a .deb, built on bookworm so it runs on Debian 12 and newer
+  debs:
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container: debian:bookworm
+    name: Build .deb ${{ matrix.arch }}
+    steps:
+      - name: Install packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential ca-certificates git python3-pip python-is-python3
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false   # the build runs registry code
+      - name: Install platformio
+        run: pip install --break-system-packages --root-user-action=ignore --no-cache-dir 'platformio==6.2.0'
+      - name: Set version from git
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          TAG="${TAG#v}"
+          sed -i "s/RELEASE_VERSION \"devel\"/RELEASE_VERSION \"${TAG}\"/g" ESPGeiger/src/App/Version.h
+          grep -q "RELEASE_VERSION \"${TAG}\"" ESPGeiger/src/App/Version.h || { echo "Version.h was not stamped with ${TAG}"; exit 1; }
+      - name: Run PlatformIO
+        run: platformio run -c linux.ini -e linux
+      - name: Make the .deb
+        run: |
+          sh packaging/deb/mkdeb.sh .pio/build/linux/program "${GITHUB_REF#refs/tags/}" ${{ matrix.arch }} debs
+          dpkg-deb -I debs/*.deb
+          objdump -T .pio/build/linux/program | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: deb-${{ matrix.arch }}
+          path: debs/*.deb
+          if-no-files-found: error
+
+  upload-debs:
+    needs: debs
+    runs-on: ubuntu-24.04
+    name: Upload .debs to Release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: deb-*
+          merge-multiple: true
+          path: debs
+      - name: Upload Release Assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${GITHUB_REF#refs/tags/}" debs/*.deb --clobber --repo "$GITHUB_REPOSITORY"
+
+  # sums of what the build made, once both uploads are on the release
+  sums:
+    needs: [upload, upload-debs]
+    runs-on: ubuntu-24.04
+    name: Upload SHA256SUMS
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: assets
+          path: files
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: deb-*
+          merge-multiple: true
+          path: files
+      - name: Write SHA256SUMS
+        run: |
+          cd files
+          sha256sum -- * > ../SHA256SUMS
+          cat ../SHA256SUMS
+      - name: Upload SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${GITHUB_REF#refs/tags/}" SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"

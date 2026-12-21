@@ -45,6 +45,15 @@ extern const char M_HV[] PROGMEM;
 #else
 #define M_HAS_HV 0
 #endif
+// 1 when there is a Counter, 0 (a gateway) lets the code that reads it drop out
+#ifdef ESPG_GATEWAY
+#define M_HAS_COUNTER 0
+#else
+#define M_HAS_COUNTER 1
+#endif
+#if !M_HAS_COUNTER && GEIGER_TYPE
+#error "a gateway has no input type"
+#endif
 // Tube volts, false if there's no HV row
 inline bool m_hv_volts(int32_t* v) {
   corium::MeasureIter it(corium::M_OUT_ANY, false, M_HV);

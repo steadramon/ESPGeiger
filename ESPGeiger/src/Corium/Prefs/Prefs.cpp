@@ -21,11 +21,13 @@
 #include "PrefsStorage.h"
 #include "PrefPattern.h"
 #include "Corium/Module/Registry.h"
+#include "Corium/Util/Backoff.h"
 #include "Corium/Module/Module.h"
 #include "Corium/Logger/Logger.h"
 #include "Corium/System/PinSafety.h"
 #include "Corium/System/StatusWord.h"
 #include "Corium/Util/Bytes.h"
+#include "Corium/Util/Scratch.h"
 #include "Corium/Util/StringUtil.h"
 #include "Corium/Util/Words.h"
 #ifndef CORIUM_PREFS_NO_LEGACY
@@ -52,7 +54,7 @@ struct GroupShadow {
   const corium::PrefGroup* group;
   corium::Module*          module;
   const char**       values;    // heap copy or the default's pointer
-  uint32_t           heap_mask; // bit j = values[j] is malloc'd
+  corium::PrefsMask  heap_mask; // bit j = values[j] is malloc'd
   uint8_t            dirty;     // HELD = the write is being held back
   bool               stored;
   uint8_t            partial;   // row refused at load (row + 1, or MANY), file never written over
@@ -73,6 +75,7 @@ const char corium::K_IP[]           PROGMEM = "ip";
 const char corium::K_LAT[]          PROGMEM = "lat";
 const char corium::K_LON[]          PROGMEM = "lon";
 const char corium::K_ORIGIN[]       PROGMEM = "origin";
+const char corium::K_ROAM[]         PROGMEM = "roam";
 const char corium::K_SCL[]          PROGMEM = "scl";
 const char corium::K_SDA[]          PROGMEM = "sda";
 const char corium::K_SERVER[]       PROGMEM = "server";
@@ -93,6 +96,11 @@ const char corium::WRITE_FAILED[] PROGMEM = "flash write failed";
 const char corium::AUTH_HELP[] PROGMEM = APP_AUTH_HELP;
 
 static GroupShadow    s_groups[CORIUM_PREFS_MAX_GROUPS];
+#ifdef CORIUM_PREFS_ALSO
+// Modules that only keep prefs, with the module whose slot they ride
+static struct { corium::Module* m; corium::Module* owner; } s_also[CORIUM_PREFS_ALSO];
+static uint8_t        s_also_n = 0;
+#endif
 static size_t         s_group_count = 0;
 static bool           s_begun = false;
 static bool           s_restart_pending = false;
@@ -126,8 +134,8 @@ static bool shadow_set(GroupShadow& gs, size_t j, const char* val, size_t len) {
   }
   if (shadow_is_heap(gs, j)) free((void*)gs.values[j]);
   gs.values[j] = is_dv ? dv : copy;
-  if (copy) gs.heap_mask |=  (1u << j);
-  else      gs.heap_mask &= ~(1u << j);
+  if (copy) gs.heap_mask |=  ((corium::PrefsMask)1 << j);
+  else      gs.heap_mask &= ~((corium::PrefsMask)1 << j);
   return true;
 }
 
@@ -135,7 +143,7 @@ static void shadow_reset(GroupShadow& gs, size_t j) {
   if (shadow_is_heap(gs, j)) free((void*)gs.values[j]);
   const char* dv = gs.group->prefs.defaultVal(j);
   gs.values[j] = dv ? dv : "";
-  gs.heap_mask &= ~(1u << j);
+  gs.heap_mask &= ~((corium::PrefsMask)1 << j);
 }
 
 namespace {
@@ -186,6 +194,14 @@ const char* skipped_default(const char* module, const char* key) {
     int j = find_pref_index(g, key);
     return j < 0 ? nullptr : g->prefs.defaultVal(j);
   }
+#ifdef CORIUM_PREFS_ALSO
+  for (uint8_t i = 0; i < s_also_n; i++) {
+    const corium::PrefGroup* g = s_also[i].m->prefsGroup();
+    if (!g || strcmp(g->moduleId, module) != 0) continue;
+    int j = find_pref_index(g, key);
+    return j < 0 ? nullptr : g->prefs.defaultVal(j);
+  }
+#endif
   return nullptr;
 }
 
@@ -404,7 +420,8 @@ CORIUM_NODISCARD bool write_group(GroupShadow& gs, bool stage = false) {
     corium::Log::console(PSTR("Prefs: Group %s too large (%u)"), gs.group->moduleId, (unsigned)total);
     return false;
   }
-  uint8_t* buf = (uint8_t*)malloc(total);
+  corium::Scratch scratch(total);
+  uint8_t* buf = scratch.p;
   if (!buf) return false;
   corium::putMagic(buf);
   size_t pos = corium::PREFS_MAGIC_LEN;
@@ -421,7 +438,6 @@ CORIUM_NODISCARD bool write_group(GroupShadow& gs, bool stage = false) {
   corium::putTail(buf, pos);
   const char* id = gs.group->moduleId;
   bool ok = stage ? s_storage.stageGroup(id, buf, total) : s_storage.writeGroup(id, buf, total);
-  free(buf);
   if (ok && !stage) gs.stored = true;
   return ok;
 }
@@ -624,7 +640,7 @@ void load_group(GroupShadow& gs) {
 void add_group(corium::Module* m, const corium::PrefGroup* g) {
   s_storage.dropStaged(g->moduleId);   // power cut mid commit, the old file stands
   if (g->count.get() > MAX_ROWS) {
-    corium::Log::console(PSTR("prefs: %s has %u prefs, exceeds bitmap cap of 32 - skipped"),
+    corium::Log::console(PSTR("prefs: %s has %u prefs, exceeds bitmap cap of " CORIUM_PREFS_ROWS_TXT " - skipped"),
                          g->moduleId, (unsigned)g->count.get());
     s_skipped = true;
     return;
@@ -648,6 +664,14 @@ void add_group(corium::Module* m, const corium::PrefGroup* g) {
 
 } // anonymous namespace
 
+#ifdef CORIUM_PREFS_ALSO
+bool corium::Prefs::also(corium::Module* m, corium::Module* owner) {
+  if (s_also_n >= sizeof(s_also) / sizeof(s_also[0])) return false;
+  s_also[s_also_n++] = { m, owner };
+  return true;
+}
+#endif
+
 void corium::Prefs::begin() {
   if (s_begun) return;
   s_group_count = 0;
@@ -662,6 +686,14 @@ void corium::Prefs::begin() {
     corium::Module* m = corium::Registry::get(i);
     const corium::PrefGroup* g = m->prefsGroup();
     if (g) add_group(m, g);
+#ifdef CORIUM_PREFS_ALSO
+    for (uint8_t a = 0; a < s_also_n; a++) {
+      if (s_also[a].owner != m) continue;
+      corium::Registry::share(s_also[a].m, m);
+      const corium::PrefGroup* ag = s_also[a].m->prefsGroup();
+      if (ag && s_group_count < CORIUM_PREFS_MAX_GROUPS) add_group(s_also[a].m, ag);
+    }
+#endif
   }
 
   adopt_moved();    // current data before any legacy file
@@ -818,7 +850,7 @@ static size_t frozen_text(const GroupShadow& gs, char* out, size_t cap) {
 }
 
 size_t corium::Prefs::frozen(char* out, size_t cap) {
-  return s_frozen ? frozen_text(*s_frozen, out, cap) : 0;
+  return s_frozen && s_frozen->partial ? frozen_text(*s_frozen, out, cap) : 0;
 }
 
 // A group of only P_LOCAL rows isn't touched by an export or import
@@ -927,12 +959,12 @@ bool corium::Prefs::commit(bool fire_callbacks) {
     return false;
   }
   s_committing = true;
-  s_restart_pending |= s_reboot_put;   // stays set until the reboot
   s_frozen = nullptr;
   bool busy = false;
   bool all_ok = land_pass(stage_pass(busy), fire_callbacks, busy) && wipe_pass(fire_callbacks, busy);
   s_committing = false;
   if (all_ok) {
+    s_restart_pending |= s_reboot_put;   // stays set until the reboot
     s_reboot_put = false;
     s_fails = 0;
   } else {
@@ -975,7 +1007,7 @@ void corium::Prefs::flush(uint32_t now_ms) {
   if (!s_fails) corium::Log::console(PSTR("Prefs: Not saved"));
   if (s_fails < FAILS_MAX) s_fails++;
   s_waiting = true;
-  if (s_wake) s_wake(now_ms + ((uint32_t)CORIUM_PREFS_HOLD_MS << (s_fails - 1)));
+  if (s_wake) s_wake(now_ms + corium::doubled(CORIUM_PREFS_HOLD_MS, s_fails - 1, FAILS_MAX - 1));
 }
 
 void corium::Prefs::holdBy(void (*wake)(uint32_t at)) { s_wake = wake; }
@@ -1051,15 +1083,18 @@ void corium::Prefs::resetAll(bool keep_network) {
   drop_stale_legacy();
 }
 
+// nothing staged left, nothing wants the restart
 void corium::Prefs::revert() {
   for (size_t i = 0; i < s_group_count; i++) {
     if (s_groups[i].dirty != CLEAN) load_group(s_groups[i]);
   }
+  s_reboot_put = false;
 }
 
 void corium::Prefs::revert(const char* module) {
   GroupShadow* gs = find_group(module);
   if (gs && gs->dirty != CLEAN) load_group(*gs);
+  if (!any_dirty()) s_reboot_put = false;
 }
 
 bool corium::Prefs::groupEnabled(const corium::PrefGroup* g) {
@@ -1073,6 +1108,13 @@ bool corium::Prefs::restartPending() { return s_restart_pending; }
 bool corium::Prefs::stored(const char* module) {
   GroupShadow* gs = find_group(module);
   return gs && gs->stored;
+}
+
+bool corium::Prefs::blank() {
+  for (size_t i = 0; i < s_group_count; i++) {
+    if (s_groups[i].stored) return false;
+  }
+  return true;
 }
 
 bool corium::Prefs::landed(const char* module) {

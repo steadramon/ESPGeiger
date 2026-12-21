@@ -23,6 +23,16 @@
 #ifdef ESP32
 #include <sdkconfig.h>
 #include <soc/soc_caps.h>
+#if __has_include(<esp_arduino_version.h>)
+#include <esp_arduino_version.h>   // the host fakes don't have it
+#endif
+#endif
+
+// arduino-esp32 3.x on idf 5
+#if defined(ESP32) && ESP_ARDUINO_VERSION_MAJOR >= 3
+#define CORIUM_ARDUINO3 1
+#else
+#define CORIUM_ARDUINO3 0
 #endif
 
 // 8266 NMI timer, EGTimer1
@@ -44,6 +54,13 @@
 #define CORIUM_HAS_LEDC 1
 #else
 #define CORIUM_HAS_LEDC 0
+#endif
+
+// the original esp32, the one with the ledc high speed group
+#ifdef CONFIG_IDF_TARGET_ESP32
+#define CORIUM_ESP32_CLASSIC 1
+#else
+#define CORIUM_ESP32_CLASSIC 0
 #endif
 
 // pulse counter, not on the c3
@@ -74,8 +91,8 @@
 #define CORIUM_HAS_ADC_MV 0
 #endif
 
-// Hears multicast in modem sleep, the classic esp32 doesn't
-#ifdef CONFIG_IDF_TARGET_ESP32
+// hears multicast in modem sleep. Not esp32: idf 5 misses most on some APs
+#ifdef ESP32
 #define CORIUM_HAS_SLEEP_MCAST 0
 #else
 #define CORIUM_HAS_SLEEP_MCAST 1
@@ -86,6 +103,13 @@
 #define CORIUM_HAS_SLOT_ROOM 0
 #else
 #define CORIUM_HAS_SLOT_ROOM 1
+#endif
+
+// DeviceInfo::bootRamSet keeps something for the next boot. The 8266's is a no-op
+#ifdef ESP8266
+#define CORIUM_HAS_BOOT_RAM 0
+#else
+#define CORIUM_HAS_BOOT_RAM 1
 #endif
 
 #endif

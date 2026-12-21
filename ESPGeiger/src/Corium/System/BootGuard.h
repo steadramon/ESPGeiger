@@ -44,9 +44,11 @@ void requestPortal();   // Portal on the next boot if the saved wifi fails
 
 bool     safeMode();
 bool     entered();       // true on the first safe boot
+bool     crashed();       // this boot follows a crash, lived or not
 uint32_t retryAfterMs();
 uint8_t  crashStreak();
 bool     portalAsked();
+bool     newImage();      // this boot runs other firmware than the last, a restart kept the state
 
 }
 }  // namespace corium

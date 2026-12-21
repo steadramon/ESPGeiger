@@ -90,7 +90,7 @@ bool s_on = false;
 bool s_have = false;
 
 void send(uint32_t now, const Slice& sl) {
-  if (sl.op == EGTune::TONE) corium::Buzzer::tone(now, sl.hz, sl.n, sl.duty);
+  if (sl.op == EGTune::TONE) corium::Buzzer::beep(now, sl.hz, sl.n, sl.duty);
   else if (sl.op == EGTune::PULSE) corium::Buzzer::pulse(now, sl.n);
   else if (sl.op == EGTune::BURST) corium::Buzzer::burst(now, sl.hz, sl.n);
 }

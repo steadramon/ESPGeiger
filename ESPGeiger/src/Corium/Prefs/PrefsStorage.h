@@ -37,7 +37,15 @@
 namespace corium {
 
 static constexpr size_t PREFS_MAGIC_LEN = 4;
-static constexpr size_t PREFS_MAX_ROWS = 32;
+// Rows per group: one bit each in a group's heap mask. Linux has the room, a chip keeps 32
+#ifdef CORIUM_LINUX
+typedef uint64_t PrefsMask;
+#define CORIUM_PREFS_ROWS_TXT "64"
+#else
+typedef uint32_t PrefsMask;
+#define CORIUM_PREFS_ROWS_TXT "32"
+#endif
+static constexpr size_t PREFS_MAX_ROWS = sizeof(PrefsMask) * 8;
 // Row head is key_len, key, val_len
 static constexpr size_t PREFS_ROW_HEAD = 1 + CORIUM_PREF_ID_MAX + 2;
 static constexpr size_t PREFS_TAIL_LEN = 1 + 1 + 2 + 4;

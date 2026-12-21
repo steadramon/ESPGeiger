@@ -157,6 +157,17 @@ static void hex_decode_ok(void) {
   TEST_ASSERT_EQUAL_UINT8_ARRAY(want, out, sizeof(want));
 }
 
+// every char, only 0-9 a-f A-F are digits
+static void hex_val_all(void) {
+  for (int c = 0; c < 256; c++) {
+    int want = -1;
+    if (c >= '0' && c <= '9') want = c - '0';
+    if (c >= 'a' && c <= 'f') want = c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') want = c - 'A' + 10;
+    TEST_ASSERT_EQUAL_INT_MESSAGE(want, hexVal((char)c), "hexVal");
+  }
+}
+
 // out stays as it was
 static void hex_decode_bad(void) {
   uint8_t out[2] = {0x55, 0x55};
@@ -364,6 +375,7 @@ int main(void) {
   RUN_TEST(flash_copy);
   RUN_TEST(hex_encode_ok);
   RUN_TEST(hex_decode_ok);
+  RUN_TEST(hex_val_all);
   RUN_TEST(hex_decode_bad);
   RUN_TEST(parse_f_ok);
   RUN_TEST(parse_f_bad);

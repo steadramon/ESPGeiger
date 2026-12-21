@@ -41,6 +41,10 @@ extern const char W_NONE[] PROGMEM;
 extern const char W_ADMIN[] PROGMEM;
 extern const char W_FACTORY_RESET[] PROGMEM;
 extern const char W_UPDATE[] PROGMEM;
+extern const char W_FW_CHECK[] PROGMEM;   // the firmware card's posts
+extern const char W_FW_INSTALL[] PROGMEM;
+extern const char W_FW_ANYWAY[] PROGMEM;
+extern const char W_FW_BACK[] PROGMEM;
 extern const char W_NTP[] PROGMEM;
 extern const char W_BROWSER[] PROGMEM;
 
@@ -51,5 +55,6 @@ extern const char W_BAD_FORMAT[] PROGMEM;
 extern const char W_TOO_SHORT[] PROGMEM;
 extern const char W_TOO_LONG[] PROGMEM;
 extern const char W_OOM[] PROGMEM;
+extern const char W_NO_MEM[] PROGMEM;   // "%s: no memory"
 
 #endif

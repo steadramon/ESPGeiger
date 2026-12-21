@@ -139,10 +139,22 @@ static const corium::PrefGroup SOUND_PREF_GROUP PROGMEM = {
 
 const corium::PrefGroup* Sound::prefsGroup() { return &SOUND_PREF_GROUP; }
 
+// 1: the update tune plays out before the first write, 0: from the loop, under the flash erases
+#ifndef SOUND_OTA_PLAYOUT
+#define SOUND_OTA_PLAYOUT 1
+#endif
+
 static volatile uint8_t s_ota = 0;   // 1 started, 2 failed
 
 static void sound_lifecycle(corium::Lifecycle::Event e) {
   if (e == corium::Lifecycle::SHUTDOWN) return;
+#if SOUND_OTA_PLAYOUT
+  // sent on the loop before any write, an erase holds the loop and the note with it
+  if (e == corium::Lifecycle::OTA_START) {
+    sound.play_out(Sound::OTA);
+    return;
+  }
+#endif
   s_ota = e == corium::Lifecycle::OTA_START ? 1 : 2;
   corium::Registry::post(&sound);
 }
@@ -232,15 +244,19 @@ void Sound::start() {
   _duty = lim.dutyPct;
 }
 
-static const unsigned long SETUP_MAX_MS = 3000;   // a long custom one is cut
+static const unsigned long PLAY_OUT_MAX_MS = 5000;   // a long custom one is cut
 
 // The portal holds the loop, so the tune is played out here
 void Sound::setup_portal() {
   start();
   if (_reload) load();
-  play(SETUP);
+  play_out(SETUP);
+}
+
+void Sound::play_out(uint8_t id) {
+  play(id);
   unsigned long t0 = corium::fastMillis();
-  while (TunePlayer::poll((uint32_t)micros()) && corium::fastMillis() - t0 < SETUP_MAX_MS) delay(1);
+  while (TunePlayer::poll((uint32_t)micros()) && corium::fastMillis() - t0 < PLAY_OUT_MAX_MS) delay(1);
   TunePlayer::stop();
 }
 
@@ -269,7 +285,7 @@ void Sound::click(uint32_t now_us) {
   uint8_t duty = TunePlayer::at_volume(c.duty ? c.duty : _duty, _vol);
   if (c.op == EGTune::PULSE) corium::Buzzer::pulse(now_us, c.ms * 1000);
   else if (c.op == EGTune::BURST) corium::Buzzer::burst(now_us, c.hz ? c.hz : BURST_HZ, c.ms);
-  else if (c.op == EGTune::TONE) corium::Buzzer::tone(now_us, c.hz, corium::Buzzer::toneCycles(c.ms, c.hz), duty);
+  else if (c.op == EGTune::TONE) corium::Buzzer::beep(now_us, c.hz, corium::Buzzer::toneCycles(c.ms, c.hz), duty);
 }
 
 // Plays over chimes, alarms at full volume as they would really play

@@ -20,6 +20,8 @@
 #include "Corium/System/Uptime.h"
 #include "Corium/Util/Words.h"
 
+uint32_t corium::Sender::_good = 0;
+
 // For a send that's answered in one go
 void corium::Sender::notePublish(bool ok) {
   noteAttempt();
@@ -37,7 +39,7 @@ void corium::Sender::noteResult(bool ok) {
   if (!_publish_pending) return;
   _publish_pending = 0;
   lastOk = ok;
-  if (ok) { if (_pub_ok < 0xFF) ++_pub_ok; }
+  if (ok) { _good = lastAttempt ? (uint32_t)lastAttempt : 1; if (_pub_ok < 0xFF) ++_pub_ok; }   // when it went, 0 = none
   else    { if (_pub_err < 0xFF) ++_pub_err; }
 }
 

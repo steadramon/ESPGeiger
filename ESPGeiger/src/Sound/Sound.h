@@ -43,6 +43,8 @@ class Sound : public corium::Module {
     void test(const char* v);
     // Can run before begin(), plays the tune through
     void setup_portal();
+    // Holds the loop until the tune ends, up to 3 s
+    void play_out(uint8_t id);
     void park();
 
     enum : uint8_t { STARTUP, SETUP, WIFI, ALERT, ALERT_END, HVFAULT, SD_ERROR, OTA, OTA_FAIL, BUTTON, CLICK, COUNT };

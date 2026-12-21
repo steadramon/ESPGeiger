@@ -20,6 +20,7 @@
 #include "DeviceInfo.h"
 #include "DeviceInfoChip.h"
 #include "CrashDump.h"
+#include "Corium/Net/WifiSetup.h"
 extern "C" {
 #include <user_interface.h>
 }
@@ -28,7 +29,9 @@ extern char _heap_start[];
 uint32_t corium::DeviceInfo::heapSize() { return 0x3FFFC000u - (uint32_t)(uintptr_t)_heap_start; }   // same end as umm uses
 
 void corium::DeviceInfo::heapStats(uint32_t* free_, uint16_t* max_, uint8_t* frag) {
-  ESP.getHeapStats(free_, max_, frag);
+  uint32_t m;
+  ESP.getHeapStats(free_, &m, frag);
+  if (max_) *max_ = m > UINT16_MAX ? UINT16_MAX : m;
 }
 
 uint64_t corium::DeviceInfo::hwId() {
@@ -50,9 +53,13 @@ void corium::DeviceInfo::Chip::flashText(char* buf, size_t cap) {
              (unsigned long)(ESP.getFlashChipId() & 0xFFFFFFul), mode, mhz);
 }
 
+void corium::DeviceInfo::Chip::macText(char* buf, size_t cap) {
+  strlcpy(buf, corium::Wifi::macStr().c_str(), cap);
+}
+
 uint8_t corium::DeviceInfo::Chip::heapRead(uint32_t* lfb) {
   uint32_t free_;
-  uint16_t max_;
+  uint32_t max_;
   uint8_t frag_;
   ESP.getHeapStats(&free_, &max_, &frag_);
   *lfb = max_;

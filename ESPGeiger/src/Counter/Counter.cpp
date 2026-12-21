@@ -17,6 +17,8 @@
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+#include "App/MeasureIds.h"
+#if M_HAS_COUNTER
 #include "Counter.h"
 #include <new>
 #include <string.h>
@@ -39,6 +41,13 @@
 
 #ifndef ESPG_WARMUP_S
 #define ESPG_WARMUP_S 10
+#endif
+
+#ifdef CORIUM_LINUX_STATION
+// counts nothing until pick() builds the input
+static GeigerInput s_none;
+static bool    s_picked = false;
+static uint8_t s_chosen = GEIGER_IN_NONE;
 #endif
 
 Counter gcounter;
@@ -117,8 +126,17 @@ void Counter::set_target_cpm(float val) {
   static_cast<GeigerInputTest*>(_input)->setTargetCPM(val, true);
 }
 #endif
-#if GEIGER_TYPE == GEIGER_TYPE_UDPRX
+#if GEIGER_IS_UDPRX(GEIGER_TYPE)
+#ifdef CORIUM_LINUX_STATION
+GeigerUdpRx* Counter::udp_rx() { return s_chosen == GEIGER_IN_UDPRX ? static_cast<GeigerUdpRx*>(_input) : nullptr; }
+inline bool Counter::udp_heard() {
+  GeigerUdpRx* rx = udp_rx();
+  return rx && rx->heard();
+}
+#else
 GeigerUdpRx* Counter::udp_rx() { return static_cast<GeigerUdpRx*>(_input); }
+inline bool Counter::udp_heard() { return udp_rx()->heard(); }
+#endif
 #endif
 
 uint16_t Counter::on_pulse_batch(uint16_t count, uint32_t end_us, uint32_t span_us) {
@@ -228,9 +246,29 @@ bool rtc_life_recover(LifeRtc& r) {
 }
 }
 
+#ifdef CORIUM_LINUX_STATION
+Counter::Counter() {
+  _input = &s_none;
+}
+
+void Counter::pick(uint8_t in) {
+  if (s_picked) return;
+  s_picked = true;
+  switch (in) {
+    case GEIGER_IN_SERIAL: _input = new GeigerSerial(); break;
+    case GEIGER_IN_UDPRX:  _input = new GeigerUdpRx(); break;
+    case GEIGER_IN_GPIO:   _input = new GeigerGpio(); break;
+    default: return;
+  }
+  s_chosen = in;
+}
+
+uint8_t Counter::chosen() const { return s_chosen; }
+#else
 Counter::Counter() {
   _input = new InputType();
 }
+#endif
 
 namespace {
 bool     s_missing = false;   // test input never sets it
@@ -253,10 +291,13 @@ CORIUM_TICK_COLD void Counter::note_counts_missing(uint32_t run) {
   bool missing = CounterMaths::counts_missing(run, _last_count_up_s,
                                               all_clicks(total_clicks_rollover, total_clicks));
 #if GEIGER_IS_UDPRX(GEIGER_TYPE)
-  missing = missing && !udp_rx()->heard();
+  missing = missing && !udp_heard();
 #endif
   if (missing && !s_missing) {
-#if GEIGER_IS_PULSE(GEIGER_TYPE)
+#ifdef CORIUM_LINUX_STATION
+    if (s_chosen) corium::Log::console(PSTR("Counter: No counts detected - check the input"));
+    else corium::Log::console(PSTR("Counter: No input chosen"));
+#elif GEIGER_IS_PULSE(GEIGER_TYPE)
     corium::Log::console(PSTR("Counter: No counts detected - check tube and wiring (GPIO %d)"), input_pin());
 #else
     corium::Log::console(PSTR("Counter: No counts detected - check tube/input wiring"));
@@ -531,7 +572,7 @@ float Counter::get_cpm15f() {
 
 bool Counter::get_tube_alive() {
 #if GEIGER_IS_UDPRX(GEIGER_TYPE)
-  if (udp_rx()->heard()) return true;
+  if (udp_heard()) return true;
 #endif
   return tube_alive(run_s(), _last_count_up_s,
                     all_clicks(total_clicks_rollover, total_clicks));
@@ -553,7 +594,7 @@ bool Counter::counts_missing() {
                                               _last_count_up_s,
                                               all_clicks(total_clicks_rollover, total_clicks));
 #if GEIGER_IS_UDPRX(GEIGER_TYPE)
-  missing = missing && !udp_rx()->heard();
+  missing = missing && !udp_heard();
 #endif
   return missing;
 #endif
@@ -787,3 +828,4 @@ void Counter::loop() {
     _clicks.fire((uint32_t)lb);
   }
 }
+#endif

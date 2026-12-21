@@ -22,6 +22,7 @@
 #include "Fs.h"
 #include "Lifecycle.h"
 #include "BootGuard.h"
+#include "UpdateTrial.h"
 #include "CrashDump.h"
 #include "Corium/Module/Registry.h"
 #include "Corium/Prefs/PrefsStorage.h"
@@ -41,6 +42,10 @@
 #include <esp_rom_crc.h>
 #include <esp_rom_md5.h>
 #include <esp_spi_flash.h>
+#include "Corium/Platform/Chip.h"
+#if CORIUM_ARDUINO3
+#include <esp_private/cache_utils.h>
+#endif
 #include <vfs_api.h>
 
 namespace corium {
@@ -196,7 +201,7 @@ static bool app0Same() {
   esp_app_desc_t d;
   const esp_partition_t* a = app(ESP_PARTITION_SUBTYPE_APP_OTA_0);
   return a && esp_ota_get_partition_description(a, &d) == ESP_OK &&
-         !memcmp(d.app_elf_sha256, esp_ota_get_app_description()->app_elf_sha256, sizeof(d.app_elf_sha256));
+         !memcmp(d.app_elf_sha256, esp_app_get_description()->app_elf_sha256, sizeof(d.app_elf_sha256));
 }
 
 struct Nvs {
@@ -443,6 +448,21 @@ static const char* putBack() {
 // pointer late still finds it. The check runs before the op lock, so the swap sits inside that lock
 static esp_flash_os_functions_t s_open;
 
+#if CORIUM_ARDUINO3
+// the guard struct lost op_lock, it was this mutex
+CORIUM_NODISCARD static bool putCheck(uint32_t at, const uint8_t* buf, uint8_t* chk) {
+  esp_flash_t* c = esp_flash_default_chip;
+  const esp_flash_os_functions_t* os = c->os_func;
+  s_open = *os;
+  s_open.region_protected = NULL;
+  spi_flash_op_lock();
+  c->os_func = &s_open;
+  bool ok = esp_flash_erase_region(c, at, SECTOR) == ESP_OK && esp_flash_write(c, buf, at, SECTOR) == ESP_OK;
+  c->os_func = os;
+  spi_flash_op_unlock();
+  return ok && esp_flash_read(c, chk, at, SECTOR) == ESP_OK && !memcmp(buf, chk, SECTOR);
+}
+#else
 CORIUM_NODISCARD static bool putCheck(uint32_t at, const uint8_t* buf, uint8_t* chk) {
   esp_flash_t* c = esp_flash_default_chip;
   const spi_flash_guard_funcs_t* g = spi_flash_guard_get();
@@ -456,6 +476,7 @@ CORIUM_NODISCARD static bool putCheck(uint32_t at, const uint8_t* buf, uint8_t* 
   g->op_unlock();
   return ok && esp_flash_read(c, chk, at, SECTOR) == ESP_OK && !memcmp(buf, chk, SECTOR);
 }
+#endif
 
 // bufs: the old sector, the new, a read back. A practice write on the coredump first
 static const char* swap(uint8_t* old, uint8_t* neu, uint8_t* chk) {
@@ -639,7 +660,7 @@ class LayoutAuto : public Module {
     }
   private:
     static bool quiet() {
-      if (otaInProgress || Lifecycle::restartPending() || WebPortal::busy()) return false;
+      if (otaInProgress || UpdateTrial::busy() || Lifecycle::restartPending() || WebPortal::busy()) return false;
       for (uint8_t i = 0; i < Registry::count(); i++) {
         Sender* s = Registry::get(i)->sender();
         if (s && s->pending()) return false;

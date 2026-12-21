@@ -23,18 +23,21 @@
 #include "screenJS.gz.h"
 #include "Corium/Module/Registry.h"
 #include "Corium/System/DeviceInfo.h"
+#include "Corium/Net/SetupCode.h"
+#include "Corium/Net/Wifi.h"
 #include "Corium/System/FastMillis.h"
 #include "Corium/Util/Bytes.h"
 #include "Corium/Output/QuietWindow.h"
 #include "Corium/Output/LedSignal.h"
 #include "App/LedPatterns.h"
+#include "App/FeatureBits.h"
 #include "App/Notice.h"
 #include "Corium/WebPortal/WebPortal.h"
 #include "Counter/Counter.h"
 #include <EGHttpServer.h>
 
 Display display;
-CORIUM_REGISTER_MODULE(display)
+CORIUM_REGISTER_FEATURE(display, FEAT_OLED)
 
 CORIUM_PSTR(K_RST,      "rst");
 CORIUM_PSTR(K_FLIP,     "flip");
@@ -58,7 +61,7 @@ CORIUM_PSTR(DS_H_OFT, "Display off");
 CORIUM_PSTR(DS_L_FLP, "Flip 180\xC2\xB0");
 #if DISP_MANY
 CORIUM_PSTR(DS_L_TYP, "Display type");
-// One slot per type up to the last one built. Blanks keep the numbers in place, 127 max
+// slot per type, blanks keep the numbers
 static const char DS_O_TYP[] PROGMEM =
 #if DISP_HAS(0)
   "SSD1306"
@@ -119,9 +122,15 @@ static const char DS_O_TYP[] PROGMEM =
 #if DISP_HAS(9)
   "128x32"
 #endif
+#if DISPLAY_TYPES >> 10
+  "|"
+#endif
+#if DISP_HAS(DISP_LCD)
+  "LCD 2004"
+#endif
   "";
 static_assert(sizeof(DS_O_TYP) - 1 <= CORIUM_PREF_PATTERN_MAX, "display types past the options buffer");
-static_assert(DISPLAY_TYPES >> 10 == 0, "no display.type past 9");
+static_assert(DISPLAY_TYPES >> 11 == 0, "no display.type past 10");
 // highest type number built in
 static constexpr uint8_t top_type(uint32_t m) { return m > 1 ? 1 + top_type(m >> 1) : 0; }
 #define DS_TYPE_MAX top_type(DISPLAY_TYPES)
@@ -156,8 +165,8 @@ static const corium::PrefGroup DISPLAY_PREF_GROUP PROGMEM = {
 
 const corium::PrefGroup* Display::prefsGroup() { return &DISPLAY_PREF_GROUP; }
 
-#if defined(MAX7219_DISPLAY) && DISP_MANY
-static const uint16_t SHOW_OLED = DISPLAY_TYPES & ~DISP_LED_TYPES;
+#if DISP_MANY && (defined(MAX7219_DISPLAY) || DISP_HAS(DISP_LCD))
+static const uint16_t SHOW_OLED = DISPLAY_TYPES & ~DISP_LED_TYPES & ~(1u << DISP_LCD);
 static const corium::PrefShow DISPLAY_SHOW[] PROGMEM = {
 #ifndef OLED_PINS_BLOCKED
   {K_RST,  EG_K_DISP_TYPE, SHOW_OLED},
@@ -195,7 +204,7 @@ bool Display::add(DisplayBackend* b) {
 
 static DisplayBackend* chosen() {
   uint8_t type = OLED_TYPE;
-#if defined(MAX7219_DISPLAY) && DISP_MANY
+#if DISP_MANY && (defined(MAX7219_DISPLAY) || DISP_HAS(DISP_LCD))
   type = (uint8_t)corium::Prefs::getUInt("display", EG_K_TYPE);
 #endif
   for (uint8_t i = 0; i < s_count; i++) {
@@ -238,6 +247,75 @@ void Display::onPrefsLoaded() {
   s_backend->start();
 }
 
+void Display::setup_wifi(const char* host) { backend()->setup_wifi(host, corium::Wifi::webKeyed()); }
+
+#if DISP_HAS(DISP_LCD)
+// safe mode: no prefs, i2c pins still set
+void Display::safe_mode() {
+  DisplayBackend* b = backend();
+  for (uint8_t i = 0; i < s_count; i++) {
+    if (s_all[i] != b) s_all[i]->unchosen();
+  }
+  b->safe_mode();
+}
+#endif
+
+#ifdef GEIGER_PUSHBUTTON
+static constexpr uint16_t PRESSES = (1u << Topic::PRESS) | (1u << Topic::BACK) | (1u << Topic::LONG);
+#else
+static constexpr uint16_t PRESSES = 0;
+#endif
+
+void Display::gather() {
+  uint16_t ev = corium::Registry::events(this);
+  _ev |= ev & ~PRESSES;
+  _own |= ev & (PRESSES | (1u << Counter::TOPIC_COUNTS));
+}
+
+// Counts and presses are Display's own, then the backend's loop
+void Display::loop(unsigned long now) {
+  gather();
+  uint16_t own = _own;
+  _own = 0;
+  if (own) {
+    presses(now, own);
+    refresh(now);
+  }
+#ifdef APP_SETUP_CODE
+  if (code_pin(now)) return;
+#endif
+  if (s_backend) s_backend->loop(now);
+}
+
+#ifdef APP_SETUP_CODE
+static const uint16_t PIN_REDRAW_MS = 10000;   // the glass may have been out and back
+
+// hotspot code stays up, awake. Backend loop waits
+bool Display::code_pin(unsigned long now) {
+  if (!s_backend) return false;
+  const char* code = corium::SetupCode::shown();
+  if (!code) {
+    if (!_pinned) return false;
+    _pinned = false;
+    (void)s_backend->setup_code(corium::AppHooks::SCREEN_END, nullptr, nullptr);
+    return false;
+  }
+#ifdef APP_NOTICE
+  if (Notice::shown()) {   // fault line has the screen
+    _pinned = false;
+    return false;
+  }
+#endif
+  if (_pinned && now - _pin_ms < PIN_REDRAW_MS) return true;
+  _pinned = true;
+  _pin_ms = now;
+  _woke.mark(now);
+  refresh(now);
+  (void)s_backend->setup_code(corium::AppHooks::SCREEN_HOTSPOT, corium::DeviceInfo::hostname(), code);
+  return true;
+}
+#endif
+
 void Display::onPrefsSaved() {
   read_timing(_timeout_ms);
   s_backend->reload();
@@ -258,10 +336,29 @@ void Notice::show(const char* msg) {
 void Notice::end(const char* msg) {
   if (s_notice == msg) s_notice = nullptr;
 }
+
+// not on led, no tap spent
+static bool notice_shown() {
+#ifdef MAX7219_DISPLAY
+  if (DISP_IS_MAX7219((uint8_t)corium::Prefs::getUInt("display", EG_K_TYPE))) return false;
+#endif
+  return s_notice != nullptr;
+}
 #endif
 
 // The first tap only wakes it
 void Display::button(unsigned long now, int8_t dir) {
+#ifdef APP_SETUP_CODE
+  // code up, tap doesn't page. Fault line first
+  if (corium::SetupCode::shown()
+#ifdef APP_NOTICE
+      && !Notice::shown()
+#endif
+      ) {
+    if (SETUP_CODE_TAP_HIDES) corium::SetupCode::hide();
+    return;
+  }
+#endif
   _woke.mark(now);
   if (!_lit) {
     refresh(now);
@@ -269,7 +366,7 @@ void Display::button(unsigned long now, int8_t dir) {
   }
 #ifdef APP_NOTICE
   // a tap clears the notice and does nothing else
-  if (s_notice) {
+  if (notice_shown()) {
     s_notice = nullptr;
     return;
   }
@@ -296,8 +393,7 @@ bool Display::toggle_auto_off(unsigned long now) {
 }
 
 // A short press pages on or back, a long one flips the screen mode
-void Display::presses(unsigned long now) {
-  uint16_t ev = corium::Registry::events(this);
+void Display::presses(unsigned long now, uint16_t ev) {
   if (ev & (1u << Topic::PRESS)) button(now, (ev & (1u << Topic::BACK)) ? -1 : 1);
   if (ev & (1u << Topic::LONG)) corium::LedSignal::play(toggle_auto_off(now) ? LED_DISP_ON : LED_DISP_OFF);
 }
@@ -305,6 +401,9 @@ void Display::presses(unsigned long now) {
 
 Display::Sleep Display::sleep(unsigned long now) {
   if (!_auto_off) return AWAKE;
+#ifdef APP_SETUP_CODE
+  if (corium::SetupCode::shown()) return AWAKE;   // before off hours and the timeout
+#endif
   if (alert()) _woke.mark(now);   // an alert wakes it
   // times out once idle for longer than the timeout, hence the + 1
   if (_timeout_ms > 0) return _woke.fresh(now, _timeout_ms + 1) ? AWAKE : TIMED_OUT;

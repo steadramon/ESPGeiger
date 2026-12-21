@@ -3,14 +3,14 @@ layout: page
 title: SDCard
 permalink: /output/sdcard
 parent: Outputs
-nav_order: 10
+nav_order: 17
 ---
 
 # SD Output
 
 Where the hardware is supported, ESPGeiger is able to output information to a SD Card attached via SPI to the ESP MCU.
 
-Please note at this time only the [ESPGeiger Log](/hardware/espgeigerlog) hardware is supported, a Micro SD Card slot is included on the hardware board.
+Please note at this time only the [ESPGeiger Log](/hardware/espgeigerlog) and ESPGeiger-HW32 hardware are supported, a Micro SD Card slot is included on the hardware board.
 
 CSV files are written to a subdirectory of the SD Card, using the following format:
 
@@ -47,6 +47,8 @@ The card is ready as soon as it mounts. Its free space is then counted in the ba
 ## A full or failing card
 
 Logging stops when the card is full with no file older than a year to clear, or when writes fail three minutes in a row. After failed writes it tries the card again by itself, 1, 2, 4 and 8 minutes later, then every 15 minutes. The SD Logs page says which, and the files already on the card can still be listed and downloaded. **Retry** on that page mounts the card again and starts logging if it can write; free some space or swap the card first.
+
+A card that can't be written when it mounts isn't used at all, and the SD Logs page and the log say why: *The card is locked (read-only)* when the card's own lock is set, otherwise *Can't write to the card. It may be full or worn out*. The slide switch on a full size card or an adapter isn't read.
 
 # Configuration
 

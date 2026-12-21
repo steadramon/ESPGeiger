@@ -65,6 +65,9 @@ class GeigerPort {
     void   flush()                           { while (available()) read(); }
     void pause()  { _port.enableRx(false); }
     void resume() { _port.enableRx(true); }
+#ifdef CORIUM_LINUX
+    void end()    { _port.end(); }
+#endif
 
   private:
     EspSoftwareSerial::UART _port;

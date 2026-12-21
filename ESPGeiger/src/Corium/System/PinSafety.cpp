@@ -252,6 +252,14 @@ const char* corium::PinSafety::claimButton(int pin, const char* owner) {
   return claim_checked(pin, owner, USE_BUTTON);
 }
 
+int16_t corium::PinSafety::take(int pin, Use use, const char* owner) {
+  if (const char* why = claim_checked(pin, owner, use)) {
+    corium::Log::console(PSTR("%s: pin=%d unsafe (%s)"), owner, pin, why);
+    return -1;
+  }
+  return (int16_t)pin;
+}
+
 const char* corium::PinSafety::claim(int pin, const char* owner) {
   if (pin == -1) return nullptr;
   if (PinClaim* c = find(pin)) return same_owner(c->owner, owner) ? nullptr : c->owner;

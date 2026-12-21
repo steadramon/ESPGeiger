@@ -78,7 +78,11 @@ public:
     if (pin < 0) return;
     commitConfig();
     pinMode(pin, OUTPUT);
-#ifdef ESP32
+#ifdef EGLED_LEDC3
+    if (_chan == NO_CHAN) _chan = EGLed::nextChannel();
+    attachAt(IDLE_HZ);
+    writeLevel(polarity ? FULL : 0);
+#elif defined(ESP32)
     // Attach once here, after that each edge only writes the duty
     analogWrite(pin, polarity ? FULL : 0);
     _chan = analogGetChannel(pin);
@@ -218,6 +222,38 @@ private:
 #ifdef ESP32
   static constexpr uint8_t  PWM_BITS   = 8;   // same as analogWrite
   static constexpr uint16_t BURST_DUTY = (FULL + 1) / 2;
+#ifdef EGLED_LEDC3
+  static constexpr uint8_t  NO_CHAN = 255;
+  static constexpr uint32_t IDLE_HZ = 1000;   // analogWrite's
+  static constexpr uint16_t NO_LVL  = 0xFFFF;
+  uint8_t  _chan = NO_CHAN;   // from EGLed::nextChannel(), set in begin()
+  uint32_t _hz   = 0;         // pin is attached at this, 0 = not
+  uint16_t _lvl  = NO_LVL;    // duty the channel has, an attach carries it over
+
+  // One channel, a burst or a mode change attaches it again at the new Hz
+  bool attachAt(uint32_t hz) {
+    if (_hz) ledcDetach(pin);
+    _hz = ledcAttachChannel(pin, hz, PWM_BITS, _chan) ? hz : 0;
+    if (!_hz) {
+      pinMode(pin, OUTPUT);
+      digitalWrite(pin, _run.polarity ? HIGH : LOW);
+    }
+    return _hz != 0;
+  }
+
+  void route() {
+    uint32_t hz = _run.mode == MODE_BURST ? _run.burstHz : IDLE_HZ;
+    if (hz == _hz) return;
+    attachAt(hz);
+    writeIdle();
+  }
+
+  // same level = no write, classic esp32 write after an attach waits a pwm period
+  inline void writeLevel(int v) {
+    if (v == _lvl) return;
+    if (ledcWrite(pin, v)) _lvl = v;   // not ledcWriteChannel, 8..15 break
+  }
+#else
   int8_t   _chan   = -1;   // analogWrite's channel, set in begin()
   int8_t   _out    = -1;   // channel the pin is attached to now
   uint32_t _toneHz = 0;    // 0 = pin on _chan
@@ -234,6 +270,7 @@ private:
   }
 
   inline void writeLevel(int v) { ledcWrite(_out, v); }
+#endif
   inline void writeIdle()   { writeLevel(_run.polarity ? FULL : 0); }
   inline void writeActive() { writeLevel(_run.polarity ? 0 : FULL); }
   inline void startBurst()  { writeLevel(BURST_DUTY); }

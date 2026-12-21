@@ -27,6 +27,11 @@ inline float jitter_factor(uint8_t b, float span) {
   return 1.0f + ((int32_t)b - 128) * (span / 128.0f);
 }
 
+// a location in hundredths of a degree, 2 dp (~1 km) for privacy
+inline int32_t loc_centi(float v) {
+  return (int32_t)(v * 100.0f + (v >= 0 ? 0.5f : -0.5f));
+}
+
 inline float poisson_std(float N) {
   return N > 0.0f ? sqrtf(N) : 0.0f;
 }

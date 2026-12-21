@@ -3,7 +3,7 @@ layout: page
 title: Pause Posts
 permalink: /output/pause
 parent: Outputs
-nav_order: 90
+nav_order: 12
 ---
 
 # Pause External Posts
@@ -18,9 +18,10 @@ working on the device.
 
 * [Radmon](/output/radmon)
 * WebAPI (stations.espgeiger.com)
-* [GMC / GeigerLog](/output/gmc)
+* [GMC](/output/gmc)
 * [Webhook](/output/webhook)
 * [ThingSpeak](/output/thingspeak)
+* [uRADMonitor](/output/uradmonitor)
 
 ## What stays running
 

@@ -3,7 +3,7 @@ layout: page
 title: ESPGeiger Log
 permalink: /hardware/espgeigerlog
 parent: Hardware
-nav_order: 4
+nav_order: 5
 ---
 <style>
 #espghwimg {

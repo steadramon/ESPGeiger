@@ -2,7 +2,7 @@
 layout: page
 title: CPM Mode
 permalink: /configuration/cpm-mode
-nav_order: 21
+nav_order: 11
 parent: Configuration
 ---
 

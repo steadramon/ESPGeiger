@@ -1,0 +1,9 @@
+{
+  "name": "ArduinoOTA8266",
+  "version": "1.0.1",
+  "description": "espota for the ESP8266, the core 3.1.2 copy: a receive wait that runs out ends the upload.",
+  "keywords": "ota, espota, esp8266",
+  "license": "LGPL-2.1",
+  "frameworks": "arduino",
+  "platforms": ["espressif8266"]
+}

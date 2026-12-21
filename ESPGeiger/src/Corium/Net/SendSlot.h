@@ -27,14 +27,39 @@
 #define CORIUM_SENDSLOT_FIRST 0
 #endif
 
+// min gap to the send before, interval / this, whatever the clock does
+// one off its second then, the next lands on it
+#ifndef CORIUM_SENDSLOT_GUARD_DIV
+#define CORIUM_SENDSLOT_GUARD_DIV 2
+#endif
+// later than interval / this past its slot = stall, keeps the slot
+#ifndef CORIUM_SENDSLOT_STALL_DIV
+#define CORIUM_SENDSLOT_STALL_DIV 4
+#endif
+// near an app second: moves to the first one + interval >> this (244 ppm drift)
+#ifndef CORIUM_SENDSLOT_DRIFT_SHIFT
+#define CORIUM_SENDSLOT_DRIFT_SHIFT 12
+#endif
+
 namespace corium {
 namespace SendSlot {
-  // ms into the interval, hashed per chip and module. Claims the seconds it lands on
-  uint32_t initialOffset(const char* mod_name, uint32_t interval_ms);
-  // lines up on the wall clock once ntp has synced
-  unsigned long initialPing(const char* mod_name, unsigned long now, uint32_t interval_ms);
-  // Returns a lastPing so the first send lands on offset
+  // an offset not asked for yet
+  static const uint32_t UNSET = 0xFFFFFFFFu;
+  // ms into the interval, a second far from the claimed ones, first = chip's own. Claims
+  // the seconds it lands on, kept until interval changes. A module a boot skips
+  // (quarantined, wifi off) claims nothing
+  uint32_t initialOffset(uint32_t interval_ms);
+  // seconds claimed for interval_ms go back, then the sender claims for its new interval
+  void release(uint32_t offset, uint32_t interval_ms);
+  // first send due, on offset, wall clock once ntp has synced
   unsigned long pingFromOffset(uint32_t offset, unsigned long now, uint32_t interval_ms);
+  // ms to next send at target into each interval, wall clock. expect = device clock's view
+  // = expect when the clock isn't set
+  uint32_t wallNext(uint32_t target, uint32_t interval_ms, uint32_t expect);
+  // true when at is reached, sets the next: on offset by wall clock, else +interval
+  bool due(uint32_t now, uint32_t& at, uint32_t offset, uint32_t interval_ms);
+  // at 0 = place it: offset if none yet, then first due time. true = was placed
+  bool place(uint32_t now, uint32_t& at, uint32_t& offset, uint32_t interval_ms);
   // ms from cur round to target, both under period
   inline uint32_t untilPhase(uint32_t target, uint32_t cur, uint32_t period) {
     return target >= cur ? target - cur : period - cur + target;

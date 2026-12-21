@@ -20,16 +20,22 @@
 #define CORIUM_NTP_H
 #include <Arduino.h>
 #include "Corium/Module/Module.h"
+#include "Corium/NTP/Drift.h"
 #include "Corium/Prefs/Prefs.h"
 
 #ifndef NTP_SERVER
-#  define NTP_SERVER "pool.ntp.org"
+#  define NTP_SERVER "espgeiger.pool.ntp.org"
 #endif
 
 #ifndef NTP_TZ
 #  define NTP_TZ "Etc/UTC"
 #endif
 #define NTP_TZ_MAX 64
+
+// 1 = sntp sets the clock only to a plausible time, 0 = whatever it is sent
+#ifndef CORIUM_NTP_GATE
+#  define CORIUM_NTP_GATE 1
+#endif
 
 
 namespace corium {
@@ -47,6 +53,8 @@ class NTP_Client : public Module {
     void onPrefsLoaded() override;
     void onPrefsSaved() override;
     uint8_t displayOrder() override { return 0; }  // managed via /network
+
+    Drift drift;
 
     LegacyRows legacyAliases() override;
     const char* legacyFile() override { return "/ntp.json"; }  // legacy import

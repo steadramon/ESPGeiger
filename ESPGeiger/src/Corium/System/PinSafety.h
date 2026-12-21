@@ -37,6 +37,8 @@
     #define MAX_GPIO_PIN 39
   #elif defined(ESP8266)
     #define MAX_GPIO_PIN 16
+  #elif defined(CORIUM_LINUX)
+    #define MAX_GPIO_PIN 1023   // a line of any gpiochip: a Pi's has 54, an expander more
   #else
     #define MAX_GPIO_PIN 39
   #endif
@@ -59,6 +61,9 @@ const char* claimInput(int pin, const char* owner);
 const char* claimButton(int pin, const char* owner);   // input without the strap note
 
 enum Use : uint8_t { USE_OUT, USE_IN, USE_BUTTON };
+
+// The pin, or -1 and one log line. A pin of -1 is -1
+int16_t take(int pin, Use use, const char* owner);
 
 // A pin the board wires up, a null owner ends the table (PROGMEM)
 struct Fixed { const char* owner; int8_t pin; Use use; };

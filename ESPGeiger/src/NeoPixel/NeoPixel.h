@@ -25,6 +25,7 @@
 #endif
 #include <stdint.h>
 #include "Corium/Platform/Flash.h"
+#include "Corium/Platform/Idf5.h"
 #include <NeoPixelBus.h>
 #include "Corium/Module/Module.h"
 #include "Corium/Prefs/Prefs.h"
@@ -63,7 +64,6 @@ class NeoPixel : public corium::Module {
     void blink(uint16_t ms);   // lit for ms
     void setBrightness(int pct);
     RgbColor color(uint8_t r, uint8_t g, uint8_t b);
-    const uint16_t PixelCount = 1;
     int8_t _pin = NEOPIXEL_PIN;   // -1 = none
     uint32_t neoPixelMode = 3;
     uint8_t  _blip_colour_idx = 0;

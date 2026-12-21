@@ -24,6 +24,7 @@
 #include <esp_chip_info.h>
 #include <esp_system.h>
 #include <esp_mac.h>
+#include <esp_efuse.h>
 
 uint8_t corium::DeviceInfo::bootRamBuf[256] __attribute__((section(".noinit")));
 
@@ -82,6 +83,13 @@ void corium::DeviceInfo::Chip::flashText(char* buf, size_t cap) {
   snprintf_P(buf, cap, PSTR("%s %luMHz"), mode, mhz);
 }
 
+// The efuse MAC, arduino 3 read 00:00.. here with the netif not up
+void corium::DeviceInfo::Chip::macText(char* buf, size_t cap) {
+  uint8_t m[6] = {0};
+  esp_read_mac(m, ESP_MAC_WIFI_STA);
+  snprintf_P(buf, cap, PSTR("%02X:%02X:%02X:%02X:%02X:%02X"), m[0], m[1], m[2], m[3], m[4], m[5]);
+}
+
 // Same frag sum as umm_malloc on the 8266
 uint8_t corium::DeviceInfo::Chip::heapRead(uint32_t* lfb) {
   uint32_t free_ = ESP.getFreeHeap();
@@ -103,6 +111,10 @@ static const corium::DeviceInfo::Chip::ResetRow RESETS[] = {
   {ESP_RST_WDT,       corium::DeviceInfo::RR_WDT,        CD::K_WDT},
   {ESP_RST_BROWNOUT,  corium::DeviceInfo::RR_BROWNOUT,   CD::K_BROWNOUT},
   {ESP_RST_DEEPSLEEP, corium::DeviceInfo::RR_DEEP_SLEEP, CD::K_DEEP_SLEEP},
+  {ESP_RST_USB,        corium::DeviceInfo::RR_PIN,       CD::K_PIN},
+  {ESP_RST_JTAG,       corium::DeviceInfo::RR_PIN,       CD::K_PIN},
+  {ESP_RST_PWR_GLITCH, corium::DeviceInfo::RR_BROWNOUT,  CD::K_BROWNOUT},
+  {ESP_RST_CPU_LOCKUP, corium::DeviceInfo::RR_EXCEPTION, CD::K_EXCEPTION},   // a double exception
 };
 
 const corium::DeviceInfo::Chip::ResetRow* corium::DeviceInfo::Chip::resets(size_t* n) {
@@ -113,6 +125,10 @@ const corium::DeviceInfo::Chip::ResetRow* corium::DeviceInfo::Chip::resets(size_
 uint32_t corium::DeviceInfo::Chip::resetCause() { return esp_reset_reason(); }
 
 bool corium::DeviceInfo::efuseMac(uint8_t* out) { return esp_efuse_mac_get_default(out) == ESP_OK; }
+
+bool corium::DeviceInfo::efuseUser(uint8_t* out, size_t n) {
+  return esp_efuse_read_block(EFUSE_BLK3, out, 0, n * 8) == ESP_OK;
+}
 
 bool corium::DeviceInfo::resetExc(uint32_t* epc1, uint32_t* excvaddr, uint8_t* exccause,
                                   uint32_t* epc2, uint32_t* epc3, uint32_t* depc) {

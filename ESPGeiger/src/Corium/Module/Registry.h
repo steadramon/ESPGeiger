@@ -32,6 +32,11 @@ static_assert(CORIUM_MAX_MODULES <= 32, "post and profile masks are 32 bits");
 #define CORIUM_LOOP_BUDGET_US 2000
 #endif
 
+// The Activity line: 0 = every minute with sends, 1 = fails and the first ok after
+#ifndef CORIUM_ACTIVITY_OK_ONCE
+#define CORIUM_ACTIVITY_OK_ONCE 0
+#endif
+
 // A loop() longer than this counts as a stall, a module's stallMs() can give it longer
 #define CORIUM_STALL_US 10000
 
@@ -65,10 +70,13 @@ class Registry {
     static void beginAll();
     static void loopAll(unsigned long now);
     static inline bool due(uint32_t now) { return _posted.any() || corium::reached(now, _next_loop_due); }
+    // ms till loopAll has work, 0 = now: a host that sleeps wakes then
+    static inline uint32_t msUntilDue(uint32_t now) { return _posted.any() || _resort || corium::reached(now, _next_loop_due) ? 0 : _next_loop_due - now; }
 #ifdef LOOP_PROFILE
     static void logLoopProfileAndReset();
 #endif
     static void logActivityAndReset();
+    static bool anySending();   // a sender that's on, as /outputs lists it
     // A module schedules itself, from the loop task
     static bool every(Module* m, uint32_t ms);   // 0 = off
     static bool dueAt(Module* m, uint32_t t);   // one-off, every() still stands
@@ -84,6 +92,7 @@ class Registry {
 
     static void setSafeMode(bool on);   // before preWifiAll
     static bool quarantined(Module* m);
+    static void share(Module* m, Module* owner) { m->_slot = owner->_slot; }   // m rides its owner's slot
 
     // Corium's own loop work, between modules
     static constexpr uint8_t IN_TCP = 0xFD, IN_PORTAL = 0xFE, IN_NONE = 0xFF;
@@ -100,6 +109,7 @@ class Registry {
 #endif
 #ifdef CORIUM_TRACE
     static constexpr uint8_t TRACE_N = 16;
+    static_assert(256 % TRACE_N == 0, "_trace_at is 8 bit and wraps into the ring");
     static void keepTrace();   // crash boots, before preWifiAll
     static const uint32_t* trace();   // TRACE_N, oldest first, ms << 8 | slot, slot IN_NONE = empty; nullptr = none
 #endif

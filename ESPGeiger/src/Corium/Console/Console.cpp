@@ -48,7 +48,7 @@ static void safe() {
 }
 
 // The setup site reads this
-static const char VER_LINE[] PROGMEM = THING_NAME " " RELEASE_VERSION " " BUILD_ENV;
+static const char VER_LINE[] PROGMEM = THING_NAME " " RELEASE_VERSION " " BUILD_NAME;
 static void ver() {
   corium::Log::console(VER_LINE);
   // show streaming turns console logging off, so print it straight out
@@ -257,6 +257,7 @@ bool corium::Console::exec(corium::ConsoleLine& l) {
   for (uint8_t i = 0; word && !found && i < own + _count; i++) {
     found = run_row(i < own ? &CMDS[i] : _cmds[i - own], word, i >= own ? app : RUN);
   }
+  if (word && !found) corium::Log::console(PSTR("unknown: %s"), word);
   l.buf[0] = '\0';
   l.pos = 0;
   return found;

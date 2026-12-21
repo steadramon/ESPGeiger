@@ -21,14 +21,31 @@
 
 // Included from DeviceInfo.h
 #include <esp_task_wdt.h>
+#include "Corium/Platform/Chip.h"
+#include "Corium/System/Yield.h"
 
 namespace corium {
 namespace DeviceInfo {
   // /info
   inline const char* chipModel()  { return ESP.getChipModel(); }
+#if CORIUM_ARDUINO3
+  // arduino 3 gives major * 100 + minor, show what 2.0.17 did
+  inline uint8_t chipRev() {
+    const uint16_t r = ESP.getChipRevision();
+#if defined(CONFIG_IDF_TARGET_ESP32)
+    return (uint8_t)(r / 100);
+#elif defined(CONFIG_IDF_TARGET_ESP32C3)
+    return (uint8_t)(r % 100);
+#else
+    return 0;
+#endif
+  }
+#else
   inline uint8_t chipRev()        { return ESP.getChipRevision(); }
+#endif
   inline const char* sdkVersion() { return ESP.getSdkVersion(); }
   bool efuseMac(uint8_t* out);   // 6 bytes
+  bool efuseUser(uint8_t* out, size_t n);   // BLOCK3 from its start
 
   inline uint32_t hwRandom() { return esp_random(); }
 
@@ -59,8 +76,8 @@ namespace DeviceInfo {
   }
 
   // Just feeds the task wdt, so 5 s from here
-  inline void wdtPause() { esp_task_wdt_reset(); }
-  inline void wdtResume() { esp_task_wdt_reset(); }
+  inline void wdtPause() { corium::wdtFeed(); }
+  inline void wdtResume() { corium::wdtFeed(); }
 }
 }  // namespace corium
 

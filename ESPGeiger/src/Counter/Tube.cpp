@@ -16,8 +16,11 @@
   You should have received a copy of the GNU General Public License
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
+#include "App/MeasureIds.h"
+#if M_HAS_COUNTER
 #include "Tube.h"
 #include "Corium/Prefs/Prefs.h"
+#include "Corium/Util/StringUtil.h"
 #include "GeigerPrefs/GeigerKeys.h"
 
 #ifndef GEIGER_MODEL
@@ -29,12 +32,7 @@ static char s_model[CORIUM_NAME_MAX + 1] = GEIGER_MODEL;
 const char* Tube::model() { return s_model; }
 
 void Tube::set_model(const char* s) {
-  if (s && pgm_read_byte(s)) {
-    strncpy_P(s_model, s, sizeof(s_model) - 1);
-  } else {
-    strncpy(s_model, GEIGER_MODEL, sizeof(s_model) - 1);
-  }
-  s_model[sizeof(s_model) - 1] = '\0';
+  flashToRam(s && pgm_read_byte(s) ? s : GEIGER_MODEL, s_model, sizeof(s_model));
 }
 
 uint8_t Tube::detection() {
@@ -51,3 +49,4 @@ uint8_t Tube::id() {
   uint32_t t = corium::Prefs::getUInt("counter", EG_K_TUBE);
   return t < COUNT ? (uint8_t)t : 0;
 }
+#endif

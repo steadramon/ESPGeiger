@@ -23,7 +23,18 @@
 #include <ESP8266WiFi.h>
 #else
 #include <WiFi.h>
+#ifdef ESP32
 #include <esp_wifi.h>
+#endif
+#endif
+
+// 1 = esp32 radio starts in the wifi module after prefs, 0 = in DeviceInfo::begin like the 8266
+#ifndef CORIUM_RADIO_AFTER_PREFS
+#define CORIUM_RADIO_AFTER_PREFS 1
+#endif
+#ifndef ESP32
+#undef CORIUM_RADIO_AFTER_PREFS
+#define CORIUM_RADIO_AFTER_PREFS 0
 #endif
 
 namespace corium {
@@ -52,6 +63,10 @@ namespace Wifi {
     WiFi.mode(WIFI_STA);
 #endif
   }
+#if CORIUM_RADIO_AFTER_PREFS
+  // the radio takes the name when it starts
+  inline void hostName(const char* name) { WiFi.setHostname(name); }
+#endif
   inline String macStr() { return WiFi.macAddress(); }
 }
 }  // namespace corium

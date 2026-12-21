@@ -54,9 +54,9 @@ CORIUM_REGISTER_MODULE(envsensor)
 CORIUM_PSTR(EN_L_UNIT, "Temp unit");
 CORIUM_PSTR(EN_O_UNIT, "Celsius|Fahrenheit|Kelvin");
 CORIUM_PSTR(EN_L_TOF,  "Temp offset");
-CORIUM_PSTR(EN_H_TOF,  "0.1 C steps, -25 = -2.5 C");
+CORIUM_PSTR(EN_H_TOF,  "In tenths of a degree C. -25 = -2.5 C.");
 CORIUM_PSTR(EN_L_ALT,  "Altitude (m)");
-CORIUM_PSTR(EN_H_ALT,  "For sea level pressure, 0 = station pressure");
+CORIUM_PSTR(EN_H_ALT,  "Corrects pressure to sea level. 0 = as measured.");
 
 // Pins come from i2c.sda/scl
 static const corium::Pref ENV_PREF_ITEMS[] PROGMEM = {
@@ -79,8 +79,7 @@ void EnvSensor::readPrefs() {
   corium::I2CBus::pins((uint8_t)corium::Prefs::getUInt("i2c", corium::K_SDA),
                        (uint8_t)corium::Prefs::getUInt("i2c", corium::K_SCL));
 #endif
-  uint8_t unit = (uint8_t)corium::Prefs::getUInt("env", K_UNIT);
-  corium::m_set_temp_unit(unit > UNIT_K ? UNIT_C : unit);
+  corium::m_set_temp_unit((uint8_t)corium::Prefs::getUInt("env", K_UNIT));
   _temp_x10 = (int8_t)corium::Prefs::getInt("env", K_TEMP_OFFSET);
   _altitude_m         = (uint16_t)corium::Prefs::getUInt("env", K_ALTITUDE_M);
 }
@@ -252,9 +251,7 @@ float EnvSensor::pressure() const {
   if (localPresent()) {
     float p = _st->ema_p;
     if (isnan(p) || _altitude_m == 0) return p;
-    // sea level, hPa, metres
-    float ratio = 1.0f - (float)_altitude_m / 44330.0f;
-    return p / powf(ratio, 5.255f);
+    return seaLevel(p, _altitude_m);   // hPa, metres
   }
   return rx(s_rx_p);
 }

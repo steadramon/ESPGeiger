@@ -23,6 +23,7 @@
 #include <math.h>
 #include "Corium/Platform/Flash.h"
 #include "DisplayBackend.h"
+#include "DisplayType.h"
 #include "Corium/Measure/Measure.h"
 #include "Counter/CounterMeasures.h"
 #include "Corium/Module/Module.h"
@@ -67,18 +68,30 @@ class Display : public corium::Module {
 
     DisplayBackend* backend();   // never null
     // Each backend adds itself from its own file at static init
-    static constexpr uint8_t BACKENDS_MAX = 2;
+    static constexpr uint8_t BACKENDS_MAX = 2 + DISP_HAS(DISP_LCD);
     static bool add(DisplayBackend* b);
 
     void button(unsigned long now, int8_t dir);
-    void setup_wifi(const char* host) { backend()->setup_wifi(host); }
+    void setup_wifi(const char* host);
+    void splash() { backend()->splash(); }
+    uint32_t splash_left() { return backend()->splash_left(); }
+#ifdef APP_SETUP_CODE
+    bool setup_code(corium::AppHooks::SetupScreen op, const char* host, const char* code) {
+      return backend()->setup_code(op, host, code);
+    }
+#endif
+#if DISP_HAS(DISP_LCD)
+    void safe_mode();
+#else
+    void safe_mode() { backend()->safe_mode(); }
+#endif
 #ifdef GEIGER_PUSHBUTTON
     bool toggle_auto_off(unsigned long now);
     void offline()                    { backend()->offline(); }
     void wipe(int seconds)            { backend()->wipe(seconds); }
-    void presses(unsigned long now);
+    void presses(unsigned long now, uint16_t ev);
 #else
-    void presses(unsigned long) {}
+    void presses(unsigned long, uint16_t) {}
 #endif
     void keep_on()                    { _auto_off = false; }
     void wake(unsigned long now) {
@@ -88,10 +101,14 @@ class Display : public corium::Module {
 
     enum Sleep : uint8_t { AWAKE, TIMED_OUT, OFF_HOURS };
     Sleep sleep(unsigned long now);
-    // Runs on new counts, presses, taps and wakes
-    void loop(unsigned long now) override {
-      presses(now);
-      refresh(now);
+    // Runs on new counts, presses, taps and wakes, then the backend's own due times
+    void loop(unsigned long now) override;
+    // The backend's topics since it last asked, so Display can take presses itself
+    uint16_t events() {
+      gather();
+      uint16_t e = _ev;
+      _ev = 0;
+      return e;
     }
     // Posted from loop() when the display goes lit or dark
     static constexpr uint8_t TOPIC_POWER = Topic::POWER;
@@ -136,7 +153,11 @@ class Display : public corium::Module {
       _lit = lit;
       corium::Registry::emit(TOPIC_POWER);
     }
+    // Counts and presses stay Display's, the rest waits for the backend
+    void gather();
     bool _lit = true;
+    uint16_t _ev = 0;
+    uint16_t _own = 0;
     uint8_t _taps = 0;
     unsigned long _tap_ms = 0;
     void find_rows() {
@@ -157,6 +178,11 @@ class Display : public corium::Module {
     corium::MRead _warn = nullptr;
 
     bool on_hours();
+#ifdef APP_SETUP_CODE
+    bool code_pin(unsigned long now);
+    bool _pinned = false;
+    unsigned long _pin_ms = 0;
+#endif
     bool _started = false;
     bool _auto_off = true;
     corium::Stamp _woke;

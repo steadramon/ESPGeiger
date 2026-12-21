@@ -35,9 +35,17 @@
 #include "Corium/System/Layout.h"
 #include "Corium/System/Lifecycle.h"
 #include "Corium/System/Reactor.h"
+#include "Corium/System/UpdateTrial.h"
 #include "Corium/System/Clock.h"
 #include "Corium/System/Uptime.h"
 #include "Corium/WebPortal/WebPortal.h"
+
+// Console usb tx wait in ms, a stuck host blocks a write 20x this (c3 s3) or 1x (s2)
+// 5 = 100 ms a write as on arduino 2, a reading host drains the 256 B ring in that
+// 0 drops bytes even with a reading host (improv). Stock is 100 (c3 s3), 250 (s2)
+#ifndef CORIUM_CDC_TX_MS
+#define CORIUM_CDC_TX_MS 5
+#endif
 
 namespace corium {
 // Call begin, prefs, Reactor::clock, net and end in that order, once each
@@ -47,7 +55,11 @@ namespace Boot {
   void begin(const LedSignal::Pattern* leds, uint8_t count, bool flash_led) {
     CrashDump::begin();
     BootGuard::onBoot();
+    UpdateTrial::begin();
     Serial.begin(115200);
+#if CORIUM_ARDUINO3 && ARDUINO_USB_CDC_ON_BOOT
+    Serial.setTxTimeoutMs(CORIUM_CDC_TX_MS);   // arduino 2 hangs at 0
+#endif
     Serial.println();
     delay(100);
     improvSerial.begin();

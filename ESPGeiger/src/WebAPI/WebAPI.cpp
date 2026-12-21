@@ -33,13 +33,19 @@
 #include "Corium/Logger/Logger.h"
 #include "Corium/Module/Registry.h"
 #include "Corium/Net/SendSlot.h"
+#if CORIUM_FW_UPDATE
+#include "Corium/Net/FwUpdater.h"
+#endif
+#include "Corium/Util/Backoff.h"
 #include "Corium/Prefs/Prefs.h"
 #include "App/AppKeys.h"
+#include "App/AppMath.h"
 #include "App/Health.h"
 #include "Corium/System/DeviceInfo.h"
+#include "Corium/System/BootGuard.h"
 #include "Corium/Net/Wifi.h"
 #include "Corium/System/Clock.h"
-#include "GRNG/sha256.h"
+#include "Corium/Util/Sha256.h"
 #include "GRNG/GRNG.h"
 #include "Corium/System/TickProfile.h"
 #include "Corium/System/CrashDump.h"
@@ -52,6 +58,9 @@
 #include <uECC.h>
 #include "Counter/CounterMeasures.h"
 #include "Counter/Tube.h"
+#ifdef CORIUM_LINUX_STATION
+#include "Corium/Platform/linux/LinuxInfo.h"
+#endif
 #include "Corium/Measure/Measure.h"
 #include "App/MeasureIds.h"
 #include "Counter/Counter.h"
@@ -177,16 +186,16 @@ void WebAPI::begin() {
   uECC_set_rng(&webapi_rng);
   GRNG::stir();
   loadConfig();
+  _ping_off = corium::SendSlot::initialOffset(PING_MS);   // the post, then the handshake far from it
+  _hs_off = corium::SendSlot::initialOffset(PING_MS);
   corium::Log::debug(PSTR("WebAPI: Ready - endpoint=%s, key=%s"),
     PSTR(WEBAPI_URL), _have_key ? PSTR("loaded") : PSTR("none (will generate)"));
 }
 
 void WebAPI::pingIfDue(unsigned long now) {
-  if (_ping_ms == 0) {
-    if (_ping_off == SLOT_UNSET)
-      _ping_off = corium::SendSlot::initialOffset(name(), PING_MS);
-    _ping_ms = corium::SendSlot::pingFromOffset(_ping_off, now, PING_MS);
-  } else if (corium::dueSteps(now, _ping_ms, PING_MS)) {
+  if (request.busy()) return;   // the slot stays due, goes when the reply is in
+  if (!corium::SendSlot::place(now, _ping_ms, _ping_off, PING_MS) &&
+      corium::SendSlot::due(now, _ping_ms, _ping_off, PING_MS)) {
     if (_hold) {
       _hold--;
       return;
@@ -202,10 +211,7 @@ void WebAPI::pingIfDue(unsigned long now) {
 
 unsigned long WebAPI::wakeTarget() {
   unsigned long target = _hs_at;
-  if (_station != 0 && _ping_ms != 0) {
-    unsigned long ping_target = _ping_ms + PING_MS;
-    if ((int32_t)(ping_target - target) < 0) target = ping_target;
-  }
+  if (_station != 0 && _ping_ms != 0 && (int32_t)(_ping_ms - target) < 0) target = _ping_ms;
   return target;
 }
 
@@ -233,24 +239,27 @@ bool WebAPI::offStep() {
 void WebAPI::loop(unsigned long now) {
   take_reply();
 #ifdef ESPGEIGER_ATTEST
-  const bool sign = takeSign();
+  const uint8_t step = takeSign();
 #endif
   if (offStep()) return;   // A forget isn't a reading, so a pause doesn't hold it
+#ifdef CORIUM_LINUX_STATION
+  if (!gcounter.chosen()) {   // nothing is read before an input is chosen
+    corium::Registry::every(this, 0);
+    return;
+  }
+#endif
   if (ExternalPause::active()) {
     corium::Registry::dueAt(this, now + LOOP_MS);
     return;
   }
 
 #ifdef ESPGEIGER_ATTEST
-  attestIfDue(sign);
+  if (attestIfDue(step)) return;   // the send goes next pass
 #endif
   if (_hs_at == 0) {
-    // Own send slot, but a crash boot handshakes straight away
-    bool first = _hs_off == SLOT_UNSET;
-    if (first)
-      _hs_off = corium::SendSlot::initialOffset(PSTR("wapi.hs"), PING_MS);
-    handshakeAt((uint32_t)now + (first && crash_to_send() ? 0 : _hs_off));
-  } else if (corium::reachedMax(now, _hs_at, WEBAPI_HANDSHAKE_MS)) {
+    // Own send slot, but a crash not yet sent handshakes straight away
+    handshakeAt((uint32_t)now + (!_exc_sent && crash_to_send() ? 0 : _hs_off));
+  } else if (corium::reachedMax(now, _hs_at, WEBAPI_HANDSHAKE_MS * 2)) {   // the next is up to 1.5 hours on
     doHandshake();
   } else if (_station != 0) {
     pingIfDue(now);
@@ -294,8 +303,9 @@ corium::HttpDriver::Sent WebAPI::send_signed(uint8_t kind, PGM_P url, const uint
   m.url = url;
   m.flash = true;
   m.ctype = PSTR("application/msgpack");
-  m.extra = PSTR("X-Auth");
-  m.extraValue = sig;
+  const corium::HttpHeader auth[] = {{PSTR("X-Auth"), sig}};
+  m.extra = auth;
+  m.extraN = 1;
   m.timeoutS = 10;
   _sent = kind;
   corium::HttpDriver::Sent s = request.send(m, body, len);
@@ -368,7 +378,7 @@ static void write_crash(MsgPack::Writer& mp, const HsCrash& c) {
 }
 
 static float round_2dp(float v) {
-  return (int32_t)(v * 100.0f + (v >= 0 ? 0.5f : -0.5f)) * 0.01f;
+  return loc_centi(v) * 0.01f;
 }
 
 static void write_handshake(MsgPack::Writer& mp, const char* pub64, uint8_t mode,
@@ -390,14 +400,20 @@ static void write_handshake(MsgPack::Writer& mp, const char* pub64, uint8_t mode
   mp.kv(PSTR("pk"), pub64);
   mp.kv(PSTR("ci"), corium::DeviceInfo::chipId());
   mp.kv(PSTR("v"),  ver);
+#ifdef CORIUM_LINUX_STATION
+  mp.kv(PSTR("bd"), "Linux " LX_ARCH);
+#else
   mp.kv(PSTR("bd"), corium::DeviceInfo::board());
+#endif
   if (const char* b = corium::DeviceInfo::boardName()) mp.kv(PSTR("bn"), b);
   mp.kv(PSTR("gm"), BUILD_ENV);
   mp.kv(PSTR("gc"), Tube::model());
   mp.kv(PSTR("td"), (uint32_t)Tube::detection());
   if (uint8_t tb = Tube::id()) mp.kv(PSTR("tb"), (uint32_t)tb);
   mp.kv(PSTR("fl"), (uint32_t)Features::flags());
-  mp.kv(PSTR("rr"), (uint32_t)corium::DeviceInfo::resetReason());
+  uint8_t rr = corium::DeviceInfo::resetReason();
+  if (rr == corium::DeviceInfo::RR_RESTART && corium::BootGuard::newImage()) rr = corium::DeviceInfo::RR_UPDATE;
+  mp.kv(PSTR("rr"), (uint32_t)rr);
   mp.kv(PSTR("m"),  (uint32_t)mode);
   if (coords) {
     mp.kv(PSTR("la"), round_2dp(lat));
@@ -412,11 +428,13 @@ static const char WA_TESTMODE[] PROGMEM = "WebAPI: Testmode";
 void WebAPI::doHandshake() {
   if (GEIGER_IS_TEST(GEIGER_TYPE)) {
     corium::Log::console(WA_TESTMODE);
-    handshakeAt(corium::fastMillis() + WEBAPI_HANDSHAKE_MS);
+    handshakeHourly();
 #ifndef WEBAPI_TESTMODE_POST
     return;
 #endif
   }
+
+  if (request.busy()) return;   // still due, tried when the reply is in
 
   // Back off before anything can fail, else it spins
   backoffHandshake();
@@ -424,6 +442,7 @@ void WebAPI::doHandshake() {
   GRNG::stir();
 
   if (!_have_key) {
+    if (!corium::Wifi::connected) return;   // esp_random() needs the radio on, the next try makes it
     corium::Log::console(PSTR("WebAPI: Generating keys"));
     GRNG::stir();
     if (uECC_make_key(_pub, _priv, uECC_secp192r1()) != 1) return;   // tries again after the backoff
@@ -453,10 +472,9 @@ void WebAPI::doHandshake() {
   char sig[WEBAPI_SIG_B64];
   if (!sign(_priv, path_of(url), buf, len, sig)) return;
 
-  if (request.busy()) return;
   corium::HttpDriver::Sent s = send_signed(SENT_HS, url, buf, len, sig);
   if (s == corium::HttpDriver::SENT) {
-    handshakeAt(corium::fastMillis() + WEBAPI_HANDSHAKE_MS);
+    handshakeHourly();
     corium::Registry::emit(TOPIC_SENT);
   } else if (s == corium::HttpDriver::NOT_SEALED) {
     corium::Log::console(PSTR("WebAPI: Handshake send failed"));
@@ -476,14 +494,25 @@ void WebAPI::backoffHandshake() {
 // Doubles each time up to the max
 uint32_t WebAPI::backoff() {
   uint32_t wait = _hs_backoff_ms;
-  uint32_t next = wait * 2;
-  _hs_backoff_ms = next > WEBAPI_BACKOFF_MAX ? WEBAPI_BACKOFF_MAX : next;
+  _hs_backoff_ms = corium::doubled(wait, 1, 1, WEBAPI_BACKOFF_MAX);
   return wait;
 }
 
-static uint32_t wall_clock_wait_ms(uint32_t k, uint32_t interval_ms, uint32_t period_s) {
-  return corium::SendSlot::untilPhase(k % interval_ms, corium::Clock::phase(period_s) * 1000UL, interval_ms);
+// On the wall clock, in the key's minute of the hour, at the second of its slot. An hour on before the clock is set
+void WebAPI::handshakeHourly() {
+  const uint32_t key_min = rdBe32(_pub + 4) % WEBAPI_HANDSHAKE_MS / MIN_MS * MIN_MS;
+  handshakeAt(corium::fastMillis() +
+    corium::SendSlot::wallNext(key_min + _hs_off % MIN_MS, WEBAPI_HANDSHAKE_MS, WEBAPI_HANDSHAKE_MS));
 }
+
+#if CORIUM_FW_UPDATE && FWU_PROMPT
+// fc: this version is withdrawn. It only asks for a check, a missing or odd one changes nothing
+static void prompted(const uint8_t* r, size_t n) {
+  MsgPack::Reader reader(r, n);
+  bool fc = false;
+  if (reader.find_key(PSTR("fc")) && reader.read_bool(&fc) && fc) corium::FwUpdater::prompt();
+}
+#endif
 
 void WebAPI::onHandshake(int code, const uint8_t* r, size_t n) {
   // every exit calls notePublish()
@@ -504,15 +533,15 @@ void WebAPI::onHandshake(int code, const uint8_t* r, size_t n) {
 #ifdef ESPGEIGER_ATTEST
         _att = ATT_WAIT;   // a new or regained station attests again
 #endif
-        uint32_t k = rdBe32(_pub + 4);
-        handshakeAt(corium::fastMillis() +
-          wall_clock_wait_ms(k, WEBAPI_HANDSHAKE_MS, WEBAPI_HANDSHAKE_MS / 1000));
         corium::Registry::dueIn(this, REPLAN_MS);
       } else {
         corium::Log::debug(HS_OK, id);
       }
       _hs_backoff_ms = WEBAPI_BACKOFF_MS;
       _exc_sent = true;
+#if CORIUM_FW_UPDATE && FWU_PROMPT
+      prompted(r, n);
+#endif
 #ifdef ESPGEIGER_ATTEST
       // a burned chip with no blob asks for it back, the rest never ask
       if (_att == ATT_WAIT && corium::HwKey::present()) _att = ATT_DUE;
@@ -558,38 +587,25 @@ bool WebAPI::replyError(int code, const uint8_t* r, size_t n, bool hs) {
 
 #ifdef ESPGEIGER_ATTEST
 // official hardware, once a boot: the chip signs a challenge with the station key
-static const char ATTEST_TAG[] PROGMEM = "espgeiger-attest-v1";
-
-// nonce nullptr = ask for one; a lost reply asks again after the next handshake
-void WebAPI::sendAttest(const uint8_t* nonce) {
+// hw_sig nullptr = ask for one; a lost reply asks again after the next handshake
+void WebAPI::sendAttest(const uint8_t* hw_sig) {
   const bool fetch = _att == ATT_FETCH;
   _att = ATT_WAIT;
-  uint8_t buf[448], mac[ATT_MAC], hw_sig[corium::HwKey::SIG];
+  uint8_t buf[448], mac[ATT_MAC];
   if (!corium::DeviceInfo::efuseMac(mac)) return;
   MsgPack::Writer mp(buf, sizeof(buf));
   mp.map_begin();
   mp.kv_u64(PSTR("n"), (uint64_t)corium::Clock::now());
   mp.kv(PSTR("pk"), _pub64);
   mp.kv(PSTR("hw"), mac, ATT_MAC);
-  if (nonce) {
-    Sha256Class sha;
-    sha.init();
-    sha.write((const uint8_t*)ATTEST_TAG, sizeof(ATTEST_TAG) - 1);
-    sha.write(mac, ATT_MAC);
-    sha.write(nonce, ATT_NONCE);
-    sha.write(_pub, sizeof(_pub));
-    if (!corium::HwKey::sign(sha.result(), hw_sig)) {
-      corium::Log::console(PSTR("WebAPI: Attest sign failed"));
-      _att = ATT_DONE;
-      return;
-    }
-    mp.kv(PSTR("an"), nonce, ATT_NONCE);
-    mp.kv(PSTR("as"), hw_sig, sizeof(hw_sig));
+  if (hw_sig) {
+    mp.kv(PSTR("an"), _nonce, ATT_NONCE);
+    mp.kv(PSTR("as"), hw_sig, corium::HwKey::SIG);
   }
   mp.map_end();
   uint8_t kind = SENT_ATT_CH;
   PGM_P url = PSTR(WEBAPI_URL "/api/1/attest/challenge");
-  if (nonce) {
+  if (hw_sig) {
     kind = SENT_ATT;
     url = PSTR(WEBAPI_URL "/api/1/attest");
   } else if (fetch) {
@@ -623,10 +639,17 @@ static void write_readings(MsgPack::Writer& mp) {
 
 static void write_health(MsgPack::Writer& mp) {
   mp.kv(PSTR("ut"), (uint32_t)corium::DeviceInfo::uptime());
+#ifdef CORIUM_LINUX_STATION
+  mp.kv(PSTR("pm"), lx_resident_bytes() / 1024);   // KB
+  mp.kv(PSTR("cp"), lx_cpu_permille());
+#else
   mp.kv(PSTR("mh"), (uint32_t)corium::DeviceInfo::freeHeap());
   mp.kv(PSTR("l"),  (uint32_t)corium::TickProfile::lps);
+#endif
   mp.kv(PSTR("tk"), (uint32_t)corium::TickProfile::tickMaxUs);
+#ifndef CORIUM_LINUX_STATION
   mp.kv(PSTR("rs"), (int32_t)corium::Wifi::rssi);
+#endif
 #if CORIUM_HAS_CHIPTEMP
   float ct = corium::DeviceInfo::chipTempC();
   if (!isnan(ct)) mp.kv(PSTR("ct"), ct);
@@ -677,7 +700,6 @@ void WebAPI::postMeasurement(bool census) {
   char sig[WEBAPI_SIG_B64];
   if (!sign(_priv, path_of(url), buf, len, sig)) return;   // try again next slot
 
-  if (request.busy()) return;
   corium::HttpDriver::Sent s = send_signed(SENT_POST, url, buf, len, sig);
   if (s == corium::HttpDriver::SENT || s == corium::HttpDriver::NOT_SEALED) corium::Registry::emit(TOPIC_SENT);
   else corium::Log::console(PSTR("WebAPI: Post connect failed"));
@@ -803,7 +825,9 @@ bool forget_key() {
   // Clear the copy first, else a power cut could bring it back
   bool ok = corium::KeyStore::clear();
   if (!ok) corium::Log::console(PSTR("WebAPI: Key backup not cleared"));
-  return corium::Fs::remove(API_KEY_PATH) && ok;
+  bool gone = corium::Fs::remove(API_KEY_PATH);
+  (void)corium::Fs::remove(API_FGT_PATH);   // goes with the key, usually absent so not in the result
+  return gone && ok;
 }
 
 // Either copy keeps it over a reboot

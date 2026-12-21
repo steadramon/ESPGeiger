@@ -7,6 +7,7 @@ import collections
 import difflib
 import json
 import os
+import re
 import struct
 import sys
 
@@ -49,6 +50,47 @@ NOW_RULE = {"Africa/Casablanca": "<+01>-1", "Africa/El_Aaiun": "<+01>-1",
             "Asia/Gaza": "EET-2EEST,M3.4.4/50,M10.4.4/50",
             "Asia/Hebron": "EET-2EEST,M3.4.4/50,M10.4.4/50"}
 Y2038 = 2145916800   # 2038-01-01 UTC
+
+# newlib reads a rule's hour with %hu, so "/-1" arrives as 65535 hours and the
+# changeover lands years late. A negative hour on a last-weekday rule (Mm.5.d) is
+# written as the same instant from the 4th weekday a: the last d is always the
+# 4th a plus (days in the month - 28) days, so the hour gains 24 * that.
+# Nuuk's M3.5.0/-1 is M3.4.4/71. February has two lengths: no exact form.
+MONTH_DAYS = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+MAX_RULE_HOURS = 167   # what tzcode accepts, and what the host check covers
+
+RULE_PART = re.compile(r"M(\d+)\.(\d)\.(\d)(?:/([-+]?)(\d+)(?::(\d+))?(?::(\d+))?)?$")
+
+
+def positive_hours(zone, part):
+    """One changeover (Mm.w.d[/time]) with no negative hour; sys.exit if one can't be."""
+    if not re.search(r"/-", part):
+        return part
+    m = RULE_PART.match(part)
+    if not m:
+        sys.exit("%s: negative hour in '%s', only Mm.5.d can be rewritten" % (zone, part))
+    month, week, day = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    if week != 5 or month == 2:
+        sys.exit("%s: negative hour in '%s': only Mm.5.d outside February can be rewritten" % (zone, part))
+    secs = -(int(m.group(5)) * 3600 + int(m.group(6) or 0) * 60 + int(m.group(7) or 0))
+    extra = MONTH_DAYS[month - 1] - 28
+    secs += extra * 86400
+    if secs < 0 or secs > MAX_RULE_HOURS * 3600:
+        sys.exit("%s: '%s' does not come out as 0..%d hours" % (zone, part, MAX_RULE_HOURS))
+    hh, mm, ss = secs // 3600, secs % 3600 // 60, secs % 60
+    t = "%d" % hh + (":%02d" % mm if mm or ss else "") + (":%02d" % ss if ss else "")
+    return "M%d.4.%d/%s" % (month, (day - extra) % 7, t)
+
+
+def newlib_rule(zone, rule):
+    """RULE with every negative rule hour rewritten (positive_hours)."""
+    if "/-" not in rule:
+        return rule
+    head, *parts = rule.split(",")
+    if len(parts) != 2:
+        sys.exit("%s: negative hour in '%s', not a start,end rule" % (zone, rule))
+    return ",".join([head] + [positive_hours(zone, p) for p in parts])
+
 
 def fnv_hash(name, seed):
     h = OFFSET_BASIS ^ seed
@@ -125,7 +167,7 @@ def collect(root):
                 rule = NOW_RULE[name]
             elif (last_transition(path) or 0) >= Y2038:
                 late.append(name)
-            zones[name] = rule
+            zones[name] = newlib_rule(name, rule)
     if late:
         sys.exit("footer is a rule after 2037, add to NOW_RULE: %s" % ", ".join(sorted(late)))
     # os.walk order varies

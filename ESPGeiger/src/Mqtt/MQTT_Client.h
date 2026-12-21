@@ -22,10 +22,12 @@
 #ifdef MQTTOUT
 
 #include "App/AppConfig.h"
+#include "App/MeasureIds.h"
 #include "Corium/System/DeviceInfo.h"
 #include "GeigerInput/GeigerInput.h"
 #include "Corium/Module/Module.h"
 #include "Corium/Module/Registry.h"
+#include "Corium/Net/SendSlot.h"
 #include "App/Topics.h"
 #include "Corium/Prefs/Prefs.h"
 
@@ -48,7 +50,6 @@
 #endif
 #endif
 
-#define MQTT_MAX_PACKET_SIZE 1024
 #ifndef MQTT_JSON_BUFFER_SIZE
 #define MQTT_JSON_BUFFER_SIZE 1024
 #endif
@@ -77,6 +78,14 @@
 
 #ifndef MQTT_HASS_BIRTH_SPREAD_S
 #define MQTT_HASS_BIRTH_SPREAD_S 30UL   // stagger a fleet on HA birth
+#endif
+
+// s wait at boot before the first connect, and before discovery after each. 0 = at once
+#ifndef MQTT_CONNECT_SPREAD_S
+#define MQTT_CONNECT_SPREAD_S 30UL
+#endif
+#ifndef MQTT_HASS_BOOT_SPREAD_S
+#define MQTT_HASS_BOOT_SPREAD_S 30UL
 #endif
 
 class MQTT_Client : public corium::Sender {
@@ -108,17 +117,17 @@ protected:
 private:
   MQTT_Client();
   void timers(unsigned long now);
-  void second(unsigned long now_s);
-  uint32_t nextDue(unsigned long now_ms, unsigned long now_s);
+  void second(unsigned long now_s, uint32_t now_ms);
+  uint32_t nextDue(uint32_t now_ms, unsigned long now_s);
   void wakeSoon();
   uint32_t _due_ms = 0;   // when the timers next run
-  static constexpr uint32_t DUE_MAX_MS = (MQTT_MAX_TIME + 1) * 1000UL;   // the longest nextDue gives
+  static constexpr uint32_t DUE_MAX_MS = (MQTT_MAX_TIME * 2 + 1) * 1000UL;   // the longest nextDue gives
   bool clientBusy();
   bool moved();
   void rejoin();
   bool leaving();
   void applyIntervalPref();
-  void queueTimedPublishes(unsigned long now_s);
+  void queueTimedPublishes(uint32_t now_ms);
 #ifdef MQTTAUTODISCOVER
   void scheduleHassDiscovery(bool reconnected);
 #endif
@@ -132,7 +141,6 @@ private:
   void stepHassDiscovery();
   void setupHassCB();
 #endif
-  unsigned long statusSlotAnchor(unsigned long now_s);
   bool publishStatus();
   void publishPing();
   uint16_t publishSensor();
@@ -143,19 +151,22 @@ private:
   bool publishFlag(const char* cmd, bool on);   // cmd PROGMEM
   static constexpr uint8_t PEND_STATUS = 1 << 0;
   static constexpr uint8_t PEND_PING   = 1 << 1;
-  static constexpr uint8_t PEND_WARN   = 1 << 2;
-  static constexpr uint8_t PEND_ALERT  = 1 << 3;
+  // 0 with no Counter, nothing to send
+  static constexpr uint8_t PEND_WARN   = M_HAS_COUNTER ? 1 << 2 : 0;
+  static constexpr uint8_t PEND_ALERT  = M_HAS_COUNTER ? 1 << 3 : 0;
   static constexpr uint8_t PEND_CONNECT = 1 << 4;
   static constexpr uint8_t PEND_LWT    = 1 << 5;
   static constexpr uint8_t PEND_SUB    = 1 << 6;
-  static constexpr uint8_t PEND_ALARMS = 1 << 7;   // Counter's alarm changed, compare once warm
+  static constexpr uint8_t PEND_ALARMS = M_HAS_COUNTER ? 1 << 7 : 0;   // Counter's alarm changed, compare once warm
   uint8_t _pending = 0;
   void checkAlarms();
   bool _status_late = false;   // refused, waiting for room
   bool _reanchor = false;
-  int16_t _slot_s = -1;
-  unsigned long _ping_s = 0;
-  unsigned long _status_s = 0;
+  bool _boot_wait = true;   // the first connect of a boot waits its spread
+  uint32_t _start_at = 0;
+  // the status and the ping: fastMillis each is next due, and the offset it sends at
+  uint32_t _at[2] = {};
+  uint32_t _off[2] = {corium::SendSlot::UNSET, corium::SendSlot::UNSET};
   unsigned long _tried_ms = 0;
   bool _enabled = true;
   uint8_t _tries = 0;
@@ -166,6 +177,7 @@ private:
 #ifdef MQTTAUTODISCOVER
   bool _hass_retrigger = false;   // HA came back, the timers spread the resend
   bool _hass_gone = false;   // _hass_disc's entities to remove on connect
+  uint32_t _hass_gone_srv = 0;   // the broker they were on (hash of host and port)
   char _hass_disc[MQTT_HASS_TOPIC_MAX + 1] = {};   // prefix this connection is on, "" = off
   corium::Deadline _hass_next;   // uptime s
   unsigned long _hass_last_s = 0;

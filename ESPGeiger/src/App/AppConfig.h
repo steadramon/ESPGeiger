@@ -77,6 +77,10 @@ extern const char APP_NAME[];   // THING_NAME, PROGMEM, App/AppKeys.cpp
 #if defined(SSD1306_DISPLAY) || !defined(DISABLE_ENVSENSOR)
 #define I2C_BUS
 #endif
+// the MAX7219 group sits on Display's slot
+#ifdef MAX7219_DISPLAY
+#define CORIUM_PREFS_ALSO 1
+#endif
 // battery backed clock on the bus. On by default for c3/s3, the 8266 and esp32 need -DRTC_CHIP
 #if defined(I2C_BUS) && ((defined(ESP32) && CORIUM_HAS_SLOT_ROOM) || defined(RTC_CHIP))
 #define CORIUM_RTC
@@ -105,6 +109,10 @@ extern const char APP_NAME[];   // THING_NAME, PROGMEM, App/AppKeys.cpp
 
 // If the saved wifi fails, open the setup hotspot, then run offline
 #define APP_OFFLINE_OK
+// hotspot key is a code on screen, Corium/Net/SetupCode.h
+#ifdef SSD1306_DISPLAY
+#define APP_SETUP_CODE
+#endif
 // Button held at boot is the way back from wifi.mode 1 without serial
 #ifdef GEIGER_PUSHBUTTON
 #define CORIUM_BOOT_BUTTON
@@ -116,9 +124,16 @@ extern const char APP_NAME[];   // THING_NAME, PROGMEM, App/AppKeys.cpp
 #ifdef ESPG_HV
 #define CORIUM_OTA_SAME_ENV
 #endif
+#ifdef EG_HVREGS
+#define CORIUM_MAX_CMDS 9
+#endif
 // Proto or v1, read at boot
 #ifdef ESPGEIGER_HW32
 #define CORIUM_BOARD_NAME
+// its first table: md5, app0, app1, fs
+#define CORIUM_LAYOUT_FROM_MORE \
+  {{0xae, 0x57, 0x66, 0x12, 0xe4, 0x52, 0xbf, 0xd5, 0xdd, 0xba, 0xf7, 0x10, 0xc2, 0xbb, 0x36, 0x64}, \
+   0x10000, 0x1A0000, 0x1B0000, 0x1A0000, 0x350000, 0xA0000},
 #endif
 
 // lowest free block per post, test posts only
@@ -134,8 +149,8 @@ extern const char APP_NAME[];   // THING_NAME, PROGMEM, App/AppKeys.cpp
 #define GEIGER_SDCARD_CS 16
 #endif
 
-// One fault line on the OLED until the button is pressed (App/Notice.h). SD and HV post to it
-#if defined(SSD1306_DISPLAY) && !defined(MAX7219_DISPLAY) && defined(GEIGER_PUSHBUTTON) && (defined(GEIGER_SDCARD) || defined(ESPG_HV))
+// fault line on oled and lcd, App/Notice.h
+#if defined(SSD1306_DISPLAY) && (defined(GEIGER_SDCARD) || defined(ESPG_HV))
 #define APP_NOTICE
 #endif
 
@@ -160,6 +175,15 @@ extern const char APP_NAME[];   // THING_NAME, PROGMEM, App/AppKeys.cpp
 #define CORIUM_EXPORT_MAGIC     0x11, 0x23, 0xC6
 #define CORIUM_EXPORT_MAGIC_B64 "ESPG"
 #define CORIUM_EXPORT_SEED      0xB11C5EEDu
+
+// signed updates, no flash on linux
+#ifndef CORIUM_FW_UPDATE
+#ifdef CORIUM_LINUX
+#define CORIUM_FW_UPDATE 0
+#else
+#define CORIUM_FW_UPDATE 1
+#endif
+#endif
 
 // 4 MB esp32 boards move to the bigger app slots on their own, a day after the update
 #define CORIUM_LAYOUT_AUTO

@@ -22,11 +22,21 @@
 #include "GeigerInput/GeigerInput.h"
 #include "UdpBlip/UdpBlip.h"
 #include "Corium/Util/MathUtil.h"
+#include "Corium/Util/TokenBucket.h"
 #include "Corium/Net/IgmpRefresh.h"
 #include <IPAddress.h>
 
+#if CORIUM_ARDUINO3
+class NetworkUDP;
+typedef NetworkUDP WiFiUDP;   // arduino 3.x
+#else
 class WiFiUDP;
+#endif
 
+// the station's model, a receiver has no tube of its own
+#ifndef UDPRX_MODEL
+#define UDPRX_MODEL "UDPRx"
+#endif
 #ifndef UDPRX_DEFAULT_GROUP
 #define UDPRX_DEFAULT_GROUP UDPBLIP_DEFAULT_GROUP
 #endif
@@ -113,21 +123,22 @@ private:
   void readPrefs();
   void teardownUdp();
   bool ensureUdp();
-  bool ensureBound(uint32_t now);
+  bool ensureBound();
   void recover(uint32_t now);
   void readDatagrams();
   void fireDueGapfills();
   void unlatch();
   bool acceptChipid(const char* src_chipid, bool click);
+  bool accepted(const uint8_t* buf, size_t len, const char* src, bool click, bool env);
   void processDatagram(uint8_t* buf, size_t len);
-  void processClick(const uint8_t* buf, size_t len, ProducerRecord* p, uint32_t now_ms);
+  void processClick(const uint8_t* buf, ProducerRecord* p, uint32_t now_ms);
   uint32_t creditForwardGap(const ProducerRecord* p, uint32_t count, uint32_t ts_ms);
   bool producerRestarted(const ProducerRecord* p, uint32_t count, uint32_t ts_ms);
   bool logOk();
   void creditClicks(uint32_t credit, uint32_t gap_credit, const ProducerRecord* p,
                     uint32_t ts_ms, uint32_t now_ms);
   void scheduleGapfill(uint32_t gap_credit, uint32_t window_ms, uint32_t now_ms);
-  void processEnv(const uint8_t* buf, size_t len);
+  void processEnv(const uint8_t* buf);
   ProducerRecord* producer(const char* chipid, uint32_t now_ms);
 
   WiFiUDP*  _udp = nullptr;
@@ -159,13 +170,11 @@ private:
   float _drain_partial = 0.0f;
   bool  _draining      = false;   // int guard
   bool  _any_packet    = false;
-  uint32_t _log_at = 0;
-  uint8_t  _log_left = UDPRX_LOG_MAX;
+  LogGate _log{UDPRX_LOG_MAX};
 
   ProducerRecord _producers[UDPRX_PRODUCER_SLOTS] = {};
   uint8_t _producers_seen = 0;
   uint32_t _bound_at_ms = 0;
-  unsigned long _igmp_ms = 0;
 
   void do_refresh();
   unsigned long _recovery_at_ms = 0;   // 0 = idle

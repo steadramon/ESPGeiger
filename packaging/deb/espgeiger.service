@@ -1,0 +1,48 @@
+[Unit]
+Description=ESPGeiger
+Documentation=https://docs.espgeiger.com/install/linux
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=espgeiger
+Group=espgeiger
+# drop-ins: ESPGEIGER_ARGS in input.conf, ESPGEIGER_PORT in port.conf
+Environment=ESPGEIGER_PORT=8080
+ExecStart=/usr/bin/espgeiger --data-dir /var/lib/espgeiger --port ${ESPGEIGER_PORT} --quiet $ESPGEIGER_ARGS
+# exit 3 restart from the web page, 4 port taken, 5 data dir in use or unusable
+Restart=on-failure
+RestartSec=2
+RestartPreventExitStatus=4 5
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/espgeiger
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectHostname=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+UMask=0077
+
+# serial and gpio only
+DevicePolicy=closed
+DeviceAllow=char-ttyUSB rw
+DeviceAllow=char-ttyACM rw
+# a Pi's own header UART (serial0 is ttyAMA0 or ttyS0)
+DeviceAllow=char-ttyAMA rw
+DeviceAllow=char-ttyS rw
+DeviceAllow=char-gpiochip rw
+
+[Install]
+WantedBy=multi-user.target

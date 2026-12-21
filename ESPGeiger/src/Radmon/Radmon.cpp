@@ -27,6 +27,7 @@
 #include "Corium/Measure/Measure.h"
 #include "Counter/CounterUpload.h"
 #include "App/AppKeys.h"
+#include "App/AppMath.h"
 #include "App/FeatureBits.h"
 #include "App/MeasureIds.h"
 #include "Counter/Counter.h"
@@ -142,9 +143,7 @@ bool Radmon::loc_due(float* lat, float* lon) {
 
 // radmon.php?function=<fn>&user=..&password=.. then the tail
 static int url_of(char* url, size_t cap, PGM_P fn, const char* user, const char* pass, PGM_P tail, ...) {
-  char f[24] = {};
-  strncpy_P(f, fn, sizeof(f) - 1);   // %s can't read flash on the 8266
-  size_t n = snprintf_P(url, cap, PSTR("http://radmon.org/radmon.php?function=%s&user=%s&password=%s"), f, user, pass);
+  size_t n = snprintf_P(url, cap, PSTR("http://radmon.org/radmon.php?function=%s&user=%s&password=%s"), fn, user, pass);
   if (n < cap) {
     va_list ap;
     va_start(ap, tail);
@@ -156,7 +155,7 @@ static int url_of(char* url, size_t cap, PGM_P fn, const char* user, const char*
 
 // 3 dp. Fuzzed: 2 dp, the third from the chip so a station sits apart in its cell, as StationsAPI does
 static void loc_text(char* out, size_t cap, float v, uint32_t h, int32_t lim, bool fuzz) {
-  int32_t t = fuzz ? (int32_t)(v * 100.0f + (v >= 0 ? 0.5f : -0.5f)) * 10 + (int32_t)(h % 10) - 5
+  int32_t t = fuzz ? loc_centi(v) * 10 + (int32_t)(h % 10) - 5
                    : (int32_t)(v * 1000.0f + (v >= 0 ? 0.5f : -0.5f));
   if (t > lim * 1000) t = lim * 1000;
   if (t < -lim * 1000) t = -lim * 1000;

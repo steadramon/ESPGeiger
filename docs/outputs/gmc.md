@@ -3,7 +3,7 @@ layout: page
 title: GMC
 permalink: /output/gmc
 parent: Outputs
-nav_order: 10
+nav_order: 9
 ---
 
 # GMC World Map Output

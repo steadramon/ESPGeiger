@@ -44,10 +44,11 @@ EGHttpClient::~EGHttpClient() {
   free(_location);
 }
 
-bool EGHttpClient::Buf::add(const char* s, size_t n, bool flash) {
+// extra = what is still to come, so one growth holds all of it
+bool EGHttpClient::Buf::add(const char* s, size_t n, bool flash, size_t extra) {
   if (len + n + 1 > cap) {
     size_t want = cap ? cap * 2 : 128;
-    if (want < len + n + 1) want = len + n + 1;
+    if (want < len + n + 1 + extra) want = len + n + 1 + extra;
     char* bigger = (char*)realloc(p, want);
     if (!bigger) return false;
     p = bigger;
@@ -76,6 +77,7 @@ bool EGHttpClient::open(const char* method, const char* url) {
   _status = _err = 0;
   _pending = false;
   _bad = false;
+  _dns = false;
   _hops = 0;
   _sink = nullptr;
   _startMs = EGClock::now();
@@ -187,7 +189,8 @@ bool EGHttpClient::send(const uint8_t* body, size_t len) {
 // headers, length, blank line, body
 bool EGHttpClient::seal(const uint8_t* body, size_t len, bool has_body) {
   if (_phase != DIAL || _ready) return false;
-  bool ok = !_bad && _req.add(_hdrs.p ? _hdrs.p : "", _hdrs.len);
+  // the length line and the blank line are 32 bytes at most
+  bool ok = !_bad && _req.add(_hdrs.p ? _hdrs.p : "", _hdrs.len, false, 32 + len);
   if (has_body) {
     char cl[32];
     snprintf_P(cl, sizeof(cl), PSTR("Content-Length: %u\r\n"), (unsigned)len);
@@ -271,6 +274,7 @@ void EGHttpClient::dial() {
   EGTcpClient::State s = _tcp.state();
   if (s == EGTcpClient::CLOSED) {
     // lwIP gave up
+    _dns = _tcp.error() == EGTcpClient::E_DNS;
     end(_tcp.error() == EGTcpClient::E_ABRT ? HTTPCODE_TIMEOUT : HTTPCODE_NOT_CONNECTED);
   } else if (s == EGTcpClient::OPEN && _ready) {
     _heardMs = EGClock::now();

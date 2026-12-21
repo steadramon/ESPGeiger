@@ -257,11 +257,11 @@ static bool eghttp_parse_method(const char* name, EGHttpRequest::Method* method)
   return true;
 }
 
+// the CR of the first line end, nullptr if that one is a bare LF
 static char* eghttp_find_crlf(char* buf, size_t end) {
-  for (size_t i = 0; i + 1 < end; i++) {
-    if (buf[i] == '\r' && buf[i+1] == '\n') return buf + i;
-  }
-  return nullptr;
+  char* lf = (char*)memchr(buf, '\n', end);
+  if (!lf || lf == buf || lf[-1] != '\r') return nullptr;
+  return lf - 1;
 }
 
 // 0 = incomplete, from = bytes already looked at
@@ -295,9 +295,21 @@ bool EGHttpServer::on(const __FlashStringHelper* path, EGHttpRequest::Method met
     say(PSTR("[EGHttp] route not added: %s"), (PGM_P)path);
     return false;
   }
+#if EGHTTP_ORIGIN_ROUTES
+  _routes[_routeCount++] = { (PGM_P)path, method, h, user, false };
+#else
   _routes[_routeCount++] = { (PGM_P)path, method, h, user };
+#endif
   return true;
 }
+
+#if EGHTTP_ORIGIN_ROUTES
+bool EGHttpServer::onSameSite(const __FlashStringHelper* path, EGHttpRequest::Method method, Handler h, void* user) {
+  if (!on(path, method, h, user)) return false;
+  _routes[_routeCount - 1].site = true;
+  return true;
+}
+#endif
 
 // before begin(), after on()
 bool EGHttpServer::onUpload(const __FlashStringHelper* path, BodyHandler bh, void* user) {
@@ -327,6 +339,8 @@ void EGHttpServer::onNotFound(Handler h, void* user) {
   _notFound = h;
   _notFoundUser = user;
 }
+
+void EGHttpServer::setHostCheck(HostFn fn) { _hostOk = fn; }
 
 void EGHttpServer::setBasicAuth(const __FlashStringHelper* user, const char* password,
                                   const __FlashStringHelper* realm) {
@@ -648,7 +662,10 @@ void EGHttpServer::receiveHeaders(Slot* s, const uint8_t* data, size_t len) {
     return;
   }
 
-  identifyRoute(s);
+  if (!identifyRoute(s)) {
+    sendStatusAndClose(s, S400);
+    return;
+  }
   if (uploadFor(s->routeIdx)) {
     beginStream(s, len);
     return;
@@ -709,17 +726,17 @@ void EGHttpServer::releaseStream() {
   _streamOwner = nullptr;
 }
 
-// Writes NULs into s->buf
-void EGHttpServer::identifyRoute(Slot* s) {
+// Writes NULs into s->buf. False = bare LF ends the request line
+bool EGHttpServer::identifyRoute(Slot* s) {
   char* lineEnd = eghttp_find_crlf(s->buf, s->headerEnd);
-  if (!lineEnd) return;
+  if (!lineEnd) return false;
   *lineEnd = '\0';
 
   char* sp1 = strchr(s->buf, ' ');
-  if (!sp1) return;
+  if (!sp1) return true;
   *sp1 = '\0';
   EGHttpRequest::Method method;
-  if (!eghttp_parse_method(s->buf, &method)) return;
+  if (!eghttp_parse_method(s->buf, &method)) return true;
 
   char* path = sp1 + 1;
   char* sp2 = strchr(path, ' ');
@@ -730,6 +747,7 @@ void EGHttpServer::identifyRoute(Slot* s) {
     s->query = (uint16_t)(q + 1 - s->buf);
   }
   s->routeIdx = findRoute(path, method);
+  return true;
 }
 
 // first match wins
@@ -918,6 +936,21 @@ static const char* header_value(const char* p, const char* end, size_t* n) {
   return p;
 }
 
+// A name the owner doesn't know is a page's own DNS answering with this board's address
+bool EGHttpServer::badHost(const Slot* s) const {
+  if (!_hostOk) return false;
+  const char* h = eghttp_find_header(s->buf, s->headerEnd, PSTR("Host:"));
+  if (!h) return false;   // HTTP/1.0
+  size_t n;
+  h = header_value(h, s->buf + s->headerEnd, &n);
+  while (n && (h[n - 1] == ' ' || h[n - 1] == '\t')) n--;
+  // :port, up to 5 digits; any other tail stays and the owner turns it away
+  size_t d = 0;
+  while (d < n && d < 6 && h[n - 1 - d] >= '0' && h[n - 1 - d] <= '9') d++;
+  if (d && d < 6 && d < n && h[n - 1 - d] == ':') n -= d + 1;
+  return !_hostOk(h, n);
+}
+
 // Compares the page's site with the one asked for. Scheme stripped, then host[:port] in any case
 bool EGHttpServer::crossSite(const Slot* s) const {
   if (strcmp_P(s->buf, M_POST) != 0) return false;   // the request line was cut after the method
@@ -948,7 +981,16 @@ bool EGHttpServer::argsFit(const Slot* s, const EGHttpRequest& req) const {
 
 // Checks 403, then 401, then 400. Used for normal requests and uploads
 uint16_t EGHttpServer::refusal(const Slot* s, const EGHttpRequest& req) const {
-  if (s_sameOrigin && crossSite(s)) {
+#if EGHTTP_ORIGIN_ROUTES
+  bool site = s_sameOrigin || (s->routeIdx < _routeCount && _routes[s->routeIdx].site);
+#else
+  bool site = s_sameOrigin;
+#endif
+  if (badHost(s)) {
+    say(PSTR("[EGHttp] Host refused"));
+    return 403;
+  }
+  if (site && crossSite(s)) {
     say(PSTR("[EGHttp] POST from another site refused"));
     return 403;
   }

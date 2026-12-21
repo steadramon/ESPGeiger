@@ -16,10 +16,11 @@
   You should have received a copy of the GNU General Public License
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
+#include "App/MeasureIds.h"
+#if M_HAS_COUNTER
 #include "UdpBlip.h"
 #include "BlipPacket.h"
 #include "App/AppKeys.h"
-#include "App/MeasureIds.h"
 #include "Counter/Counter.h"
 #include "GeigerInput/GeigerInput.h"
 #include "Corium/Measure/Measure.h"
@@ -45,7 +46,13 @@
 
 CORIUM_PSTR(K_GROUP, "group");
 
-#if GEIGER_IS_UDPRX(GEIGER_TYPE)
+#ifdef CORIUM_LINUX_STATION
+// a receiver has no clicks to pace
+static constexpr uint16_t LOOP_MS_RX = 1000;
+static constexpr uint16_t LOOP_MS_TX = UDPBLIP_CLICK_MIN_INTERVAL_MS ? UDPBLIP_CLICK_MIN_INTERVAL_MS : 50;
+static uint16_t loop_ms() { return gcounter.chosen() == GEIGER_IN_UDPRX ? LOOP_MS_RX : LOOP_MS_TX; }
+#define LOOP_MS loop_ms()
+#elif GEIGER_IS_UDPRX(GEIGER_TYPE)
 static constexpr uint16_t LOOP_MS = 1000;
 #else
 // 0 means no click cap, the bind retry still keeps a 50 ms pace
@@ -105,13 +112,15 @@ void UdpBlipModule::readPrefs() {
   if (!group || !group[0] || !_group.fromString(group)) {
     _group.fromString(UDPBLIP_DEFAULT_GROUP);
   }
-  uint32_t p = corium::Prefs::getUInt("udpblip", EG_K_PORT);
-  _port = (p > 0 && p < 65536) ? (uint16_t)p : UDPBLIP_DEFAULT_PORT;
+  _port = (uint16_t)corium::Prefs::getUInt("udpblip", EG_K_PORT);
   // Pace for the retry gate, the loop sets its own due. When off it keeps running until mDNS is down
   corium::Registry::every(this, (_mode > UB_OFF || _mdns_port) ? LOOP_MS : 0);
   _wake_at = corium::fastMillis();
-#if !GEIGER_IS_UDPRX(GEIGER_TYPE)
+#if !GEIGER_IS_UDPRX(GEIGER_TYPE) || defined(CORIUM_LINUX_STATION)
   // Serial counts land without a click, so listen for counts too
+#ifdef CORIUM_LINUX_STATION
+  if (gcounter.chosen() != GEIGER_IN_UDPRX)
+#endif
   if (_mode == UB_CLICKS) corium::Registry::on(Counter::TOPIC_COUNTS, this);
 #endif
 }
@@ -173,6 +182,10 @@ void UdpBlipModule::onPrefsSaved() {
   _stats_at = 0;   // time spent off isn't counted as skipped
   // Don't send a burst of stale clicks
   _last_clicks = (uint32_t)gcounter.total_clicks;
+  if (old_mode == UB_OFF) {   // the loop doesn't refill while off
+    _tokens = UDPBLIP_CLICK_BURST_TOKENS;
+    _last_token_ms = corium::fastMillis();
+  }
   corium::Log::console(PSTR("UdpBlip: Prefs saved, mode=%u port=%u"), _mode, _port);
 }
 
@@ -253,16 +266,21 @@ const char* UdpBlipModule::path(const char* suffix) {
 
 // Returns true when a click is waiting for a token, the module is woken then
 bool UdpBlipModule::tryEmitClick(unsigned long now_ms) {
-#if GEIGER_IS_UDPRX(GEIGER_TYPE)
+#if GEIGER_IS_UDPRX(GEIGER_TYPE) && !defined(CORIUM_LINUX_STATION)
   // Never re-broadcast, it would make a feedback loop
   (void)now_ms;
   return false;
 #else
+#ifdef CORIUM_LINUX_STATION
+  if (gcounter.chosen() == GEIGER_IN_UDPRX) return false;   // never re-broadcast
+#endif
   if (_mode != UB_CLICKS) return false;
   if (_fail_count >= UDPBLIP_FAIL_BACKOFF) return false;
   if (!_udp) return false;
   if (!corium::Wifi::connected) return false;
-  uint32_t true_count = (uint32_t)gcounter.total_clicks + s_event_counter;
+  uint32_t live = s_event_counter;
+  if (live > UDPBLIP_LIVE_MAX) live = UDPBLIP_LIVE_MAX;   // a storm second is dropped at its end
+  uint32_t true_count = (uint32_t)gcounter.total_clicks + live;
   if (true_count == _last_clicks) return false;
   if (!corium::otaInProgress && takeToken(now_ms, _last_token_ms, _tokens,
                                      UDPBLIP_CLICK_MIN_INTERVAL_MS, UDPBLIP_CLICK_BURST_TOKENS)) {
@@ -341,6 +359,7 @@ void UdpBlipModule::loop(unsigned long now) {
     if (!_mdns_port) corium::Registry::every(this, 0);
     return;
   }
+  refillToken(now, _last_token_ms, _tokens, UDPBLIP_CLICK_MIN_INTERVAL_MS, UDPBLIP_CLICK_BURST_TOKENS);   // idle across the ms wrap
   uint16_t ev = corium::Registry::events(this);
   if ((ev & (1u << corium::Wifi::TOPIC_CHANGED)) && _udp && corium::Wifi::connectedAtMs != _bound_at_ms) {
     corium::Log::console(PSTR("UdpBlip: WiFi reconnect, rebinding"));
@@ -374,3 +393,4 @@ size_t UdpBlipModule::statusJson(char* buf, size_t cap) {
                      _port, _fail_count, (unsigned long)_skipped);
   return need;
 }
+#endif

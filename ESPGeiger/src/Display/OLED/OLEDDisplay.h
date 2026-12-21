@@ -26,6 +26,7 @@
 #include <U8g2lib.h>
 #include "App/AppConfig.h"
 #include "Corium/Module/Module.h"
+#include "Corium/System/FastMillis.h"
 #include "Corium/Prefs/Prefs.h"
 #include "Display/DisplayBackend.h"
 #include "Display/DisplayType.h"
@@ -34,6 +35,11 @@ class EGHttpServer;
 
 #ifndef OLED_PAGES
 #define OLED_PAGES 4
+#endif
+
+// seconds off page 1 before it goes back, no button boards only. 0 = never
+#ifndef OLED_HOME_S
+#define OLED_HOME_S 30
 #endif
 
 #ifndef OLED_WIDTH
@@ -51,7 +57,7 @@ class EGHttpServer;
 #define OLED_SCL      5
 #endif
 
-class SSD1306Display : public corium::Module, public DisplayBackend {
+class SSD1306Display : public DisplayBackend {
 public:
     enum DisplayType : uint8_t {
       DISP_SSD1306        = 0,
@@ -77,22 +83,24 @@ public:
     bool isShort() const { return false; }
 #endif
 
-    const char* name() override { return PSTR("oled"); }
-    uint8_t priority() override { return CORIUM_PRIORITY_HARDWARE; }
-
     void start() override;
     void button(unsigned long now, int8_t dir) override;
     void fx(unsigned long now) override;
     bool screen(const uint8_t*& buf, uint16_t& w, uint16_t& h) override;
     void reload() override;
     bool present() override { return _present; }
+    void splash() override { if (take_screen()) draw_splash(); }
+    uint32_t splash_left() override;
     bool takes(uint8_t type) override;
     void unchosen() override { load_pins(); }   // env sensor needs i2c
-    void setup_wifi(const char* host) override;
+    void setup_wifi(const char* host, bool pass = false) override;
     void safe_mode() override;
+#ifdef APP_SETUP_CODE
+    bool setup_code(corium::AppHooks::SetupScreen op, const char* host, const char* code) override;
+#endif
 #ifdef GEIGER_PUSHBUTTON
     void offline() override { wifiDisabled(); }
-    void wipe(int seconds) override { if (seconds > 0) wipeCountdown(seconds); else wipeReady(); }
+    void wipe(int seconds) override { if (seconds > 0) wipeCountdown(seconds); else if (seconds < 0) wipeReady(-seconds); else wiping(); }
     void screen_mode(unsigned long now, bool auto_off) override;
 #endif
 
@@ -101,12 +109,13 @@ public:
     void setup();
     void wifiDisabled();
     void wipeCountdown(int seconds_left);
-    void wipeReady();
+    void wipeReady(int seconds_left);
+    void wiping();
 
     void setBrightness(uint8_t brightness);
 
-    // u8g2_DrawStr crashes on PROGMEM
-    void drawStrP(int16_t x, int16_t y, const char* s);
+    // PROGMEM or not, u8g2_DrawStr crashes on PROGMEM
+    void drawStr(int16_t x, int16_t y, const char* s);
 
     void loop(unsigned long now) override;
 
@@ -138,9 +147,7 @@ public:
     // no u8g2 api for these
     void setBusClock(uint32_t c)                { _u8g2.u8x8.bus_clock = c; }
     void setI2CAddress(uint8_t a)               { _u8g2.u8x8.i2c_address = a; }
-    void drawStr(int16_t x, int16_t y, const char* s)            { u8g2_DrawStr(&_u8g2, x, y, s); }
     void drawBox(int16_t x, int16_t y, int16_t w, int16_t h)     { u8g2_DrawBox(&_u8g2, x, y, w, h); }
-    void drawFrame(int16_t x, int16_t y, int16_t w, int16_t h)   { u8g2_DrawFrame(&_u8g2, x, y, w, h); }
     void drawLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1){ u8g2_DrawLine(&_u8g2, x0, y0, x1, y1); }
     void drawCircle(int16_t x, int16_t y, int16_t r, uint8_t opt) { u8g2_DrawCircle(&_u8g2, x, y, r, opt); }
     void drawDisc(int16_t x, int16_t y, int16_t r)                { u8g2_DrawDisc(&_u8g2, x, y, r, U8G2_DRAW_ALL); }
@@ -160,8 +167,11 @@ public:
     enum : uint8_t { DR_NONE = 0, DR_TOP = 1, DR_BOT = 2, DR_FULL = 0xFF };
     void page_changed(unsigned long now);
     void redraw(unsigned long now);   // draw a frame now, the page changed
+    void full_frame(unsigned long now);
+    void resume();
     void next_frame(unsigned long now);
     void take_events(unsigned long now);
+    bool go_home(unsigned long now);
     void draw_frame(unsigned long now);
     uint16_t loop_ms() const;
     unsigned long frame_ms() const;
@@ -191,12 +201,22 @@ public:
       }
     };
     void draw_p1_values(const P1& p, float usv);
-    bool graph_short();
     void lines(int16_t x, const char* a, const char* b, const char* c);   // 128x32, small font
+#ifdef APP_SETUP_CODE
+    bool show_code(const char* host, const char* code, bool portal);
+#endif
     void setup_driver();
     void reset_panel();
+    void centred(int16_t y, const char* s);
+    void big_lines(const char* a, const char* b);
+#if DISP_HAS_TINY
+    void tiny_logo(int16_t y, const char* version);
+#endif
     void draw_splash();
     void draw_logo(const char* line);   // PROGMEM
+#ifdef ESPGEIGER_HW32
+    bool draw_serial();   // false = none burned
+#endif
     bool take_screen();   // false = no panel
     u8g2_t _u8g2 {};
     uint8_t* _frame = nullptr;
@@ -205,11 +225,13 @@ public:
     uint8_t _pin_scl = OLED_SCL;
     uint8_t _pin_rst = OLED_RST;
     bool _present = false;
+    uint32_t _splash_ms = 0;
     uint8_t _type = OLED_TYPE;
     unsigned long _page4_ms = 0;
     char _page4_num[8] = {};
     uint8_t _page4_variant = 0;
     uint8_t _last_page = 0;
+    corium::Stamp _away;   // when the page last changed
     bool _p1_alt = false;
     // 0xFF.. = force a render
     P1 _p1_last = { 0xFFFFFFFFu, -1, P1_LIVE, 0, 0xFFu, 0 };

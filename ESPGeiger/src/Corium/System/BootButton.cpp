@@ -26,6 +26,7 @@
 static const uint16_t POLL_MS   = 50;
 static const uint16_t SETTLE_MS = 500;   // after the release
 static const uint32_t STUCK_MS  = CORIUM_BOOT_BUTTON_STUCK_S * 1000UL;
+static const int CANCEL_S = CORIUM_BOOT_BUTTON_STUCK_S - CORIUM_BOOT_BUTTON_RESET_S;   // once armed
 
 corium::BootButton::Hold corium::BootButton::check(bool (*pressed)(), void (*held)(), void (*left)(int s)) {
   if (!pressed()) return Hold::NONE;
@@ -40,21 +41,20 @@ corium::BootButton::Hold corium::BootButton::check(bool (*pressed)(), void (*hel
     uint32_t held_ms = corium::fastMillis() - start;
     if (held_ms >= STUCK_MS) {
       Serial.println(F("BOOT: button stuck - ignored"));
-      return Hold::NONE;
+      return Hold::CANCELLED;
     }
     int remain = CORIUM_BOOT_BUTTON_RESET_S - (int)(held_ms / 1000);
     if (remain != last_shown) {
       last_shown = remain;
-      if (remain >= 1) {
-        left(remain);
-      } else if (!armed) {
+      left(remain >= 1 ? remain : -(remain + CANCEL_S));
+      if (remain < 1 && !armed) {
         armed = true;
-        left(0);
         Serial.println(F("BOOT: factory reset armed"));
       }
     }
     delay(POLL_MS);
   }
+  if (armed) left(0);
   delay(SETTLE_MS);
   return armed ? Hold::FULL_RESET : Hold::OFFLINE;
 }

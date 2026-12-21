@@ -52,9 +52,9 @@ class GeigerInputTest : public GeigerInput
 {
   public:
     GeigerInputTest();
-    virtual void begin();
-    virtual void loop();
-    virtual void secondTicker();
+    void begin() override;
+    void loop() override;
+    void secondTicker() override;
     uint32_t boundary_seconds() const override { return 60; }
     void appendClicksExtra(EGHttpResponse& res) override;
     void setTargetCPM(float target, bool manual);
@@ -74,6 +74,11 @@ class GeigerInputTest : public GeigerInput
         drainTimerPulses();
     }
     static void drainTimerPulses();
+#ifdef CORIUM_LINUX
+    void runTimer();   // the loop's turn of the timer, and when to be asked again
+#else
+    void runTimer() {}
+#endif
     int collect() override;
     static std::atomic<uint8_t> _tp_head;   // handler
     static std::atomic<uint8_t> _tp_tail;   // loop

@@ -27,6 +27,7 @@ namespace DeviceInfo {
 namespace Chip {
   uint32_t id();   // low 24 bits name the device
   void flashText(char* buf, size_t cap);   // "ef4016 DIO 40MHz"
+  void macText(char* buf, size_t cap);   // "AA:BB:CC:DD:EE:FF", 18
   uint8_t heapRead(uint32_t* lfb);   // frag %, and the largest free block
 
   struct ResetRow {

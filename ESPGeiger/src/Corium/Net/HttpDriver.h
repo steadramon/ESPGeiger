@@ -26,15 +26,25 @@ namespace corium {
 
 class Module;
 
+struct HttpHeader {
+  PGM_P name;
+  const char* value;
+};
+
 struct HttpMeta {
   const char* method = nullptr;
   const char* url = nullptr;
   bool flash = false;              // method and url are in PROGMEM
   PGM_P ctype = nullptr;           // nullptr = none
   PGM_P accept = nullptr;
-  PGM_P extra = nullptr;           // One more header
-  const char* extraValue = nullptr;
-  uint16_t timeoutS = 30;         // Max quiet time, the whole request gets twice that
+  const HttpHeader* extra = nullptr;   // More headers
+  uint8_t extraN = 0;
+  uint16_t timeoutS = 30;         // Max quiet time
+  uint16_t deadlineS = 0;         // the whole request, 0 = twice the quiet time
+#if EGHTTP_SINK
+  EGHttpClient::Sink sink = nullptr;   // the body goes here, take() keeps none
+  void* sinkArg = nullptr;
+#endif
 };
 
 // The reply posts the owner module, the client is freed once the reply is taken
@@ -43,7 +53,7 @@ class HttpDriver {
     enum Sent : uint8_t { SENT, NOT_SEALED, NOT_OPENED, NO_MEMORY, BAD_URL };   // compare against these, SENT is 0
 
     explicit HttpDriver(Module* owner) : _owner(owner) {}
-#ifdef NATIVE_TEST
+#if defined(NATIVE_TEST) || defined(CORIUM_LINUX)
     ~HttpDriver() { delete _c; }   // On the device drivers are statics and never die
 #endif
     HttpDriver(const HttpDriver&) = delete;
@@ -55,6 +65,8 @@ class HttpDriver {
     // Once per request, code < 0 = client error
     bool take(int* code, uint8_t* body, size_t cap, size_t* got);
     uint32_t due() const { return _c ? _c->due() : 0; }   // when the client's next timeout is due
+    int status() const { return _c ? _c->status() : 0; }   // 0 = none came yet
+    int32_t length() const { return _c ? _c->length() : -1; }   // Content-Length, -1 = not said
     static void logError(const char* tag, int code);   // "tag: Error code - reason"
 
   private:

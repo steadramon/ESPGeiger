@@ -3,7 +3,7 @@ layout: page
 title: ESPGeiger Stations
 permalink: /output/webapi
 parent: Outputs
-nav_order: 20
+nav_order: 7
 published: true
 ---
 
@@ -64,10 +64,7 @@ the next handshake, within an hour.
 
 ## Identity and signing
 
-Each device generates an ECC keypair on first run; every post is signed
-with it. The server pins your public key on first handshake and refuses
-unsigned or wrong-key posts. No shared secrets, no passwords to leak,
-and your station can't be impersonated.
+Each device makes an ECC keypair on first run and signs every post with it. The server pins the public key at the first handshake and refuses unsigned or wrong-key posts. See the [WebAPI protocol](/dev/webapi-protocol#handshake) for the fields.
 
 The `/webapi` page's **Advanced** panel exposes two destructive actions:
 

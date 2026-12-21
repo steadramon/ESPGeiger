@@ -21,6 +21,7 @@
 #include <sys/time.h>
 #include "Uptime.h"
 #include "RtcMap.h"
+#include "Tz.h"
 #include "Corium/Logger/Logger.h"
 #include "Corium/Util/StringUtil.h"
 
@@ -36,25 +37,21 @@ unsigned long resyncMs = 0;
 
 static const unsigned long RESYNC_MS = 5UL * 60UL * 1000UL;
 static StepFn s_on_step = nullptr;
+static int32_t s_nudged_ms = 0;   // nudged, not yet a whole second of bootEpoch
 
 void onStep(StepFn fn) { s_on_step = fn; }
 
 // Local minus UTC, in minutes
 void refreshTzOffsetMin() {
-  time_t now = time(NULL);
-  struct tm loc, utc;
-  localtime_r(&now, &loc);
-  gmtime_r(&now, &utc);
-  int days = loc.tm_yday - utc.tm_yday;
-  if (days > 1) days = -1;   // across new year
-  else if (days < -1) days = 1;
-  tzOffsetMin = (int16_t)((days * 24 + loc.tm_hour - utc.tm_hour) * 60 + loc.tm_min - utc.tm_min);
+  bool dst;
+  tzOffsetMin = (int16_t)(Tz::offsetAt(time(NULL), &dst) / 60);
 }
 
 bool onSync(Source s) {
   bool first = !synced;
   bool changed = source != s;
   unsigned long uptime = Uptime::since(Uptime::start);
+  s_nudged_ms = 0;   // bootEpoch is taken from time() again
   if (first) {
     synced = true;
     bootEpoch = time(NULL) - uptime;
@@ -110,7 +107,32 @@ void kept() {
 
 // The wifi join or portal ran since the clock was set, re-anchor without a step
 void anchor() {
-  if (synced) bootEpoch = time(NULL) - Uptime::since(Uptime::start);
+  if (!synced) return;
+  bootEpoch = time(NULL) - Uptime::since(Uptime::start);
+  s_nudged_ms = 0;
+}
+
+// time() moves by ms, bootEpoch by whole seconds of the ms, so onSync sees no step.
+// not by the seconds time() crosses, the error walks
+// settimeofday is not from sntp, callbacks not told
+void nudge(int32_t ms) {
+  struct timeval tv;
+  gettimeofday(&tv, nullptr);
+  int32_t s = ms / 1000;
+  int32_t us = tv.tv_usec + ms % 1000 * 1000;
+  if (us >= 1000000) {
+    us -= 1000000;
+    s++;
+  } else if (us < 0) {
+    us += 1000000;
+    s--;
+  }
+  tv.tv_sec += s;
+  tv.tv_usec = us;
+  settimeofday(&tv, nullptr);
+  s_nudged_ms += ms;
+  bootEpoch += s_nudged_ms / 1000;
+  s_nudged_ms %= 1000;
 }
 
 bool resyncDue(unsigned long now) {

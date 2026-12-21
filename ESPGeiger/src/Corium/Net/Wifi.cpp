@@ -18,7 +18,9 @@
 */
 #include "Wifi.h"
 #include "WifiLink.h"
+#include "WifiRoam.h"
 #include "WifiSetup.h"
+#include "SetupCode.h"
 #ifdef ESP8266
 #include <ESP8266WiFi.h>
 #include <user_interface.h>
@@ -53,10 +55,53 @@ CORIUM_PSTR(K_PHY_MODE, "phy_mode");
 CORIUM_PSTR(K_MODE,     "mode");
 CORIUM_PSTR(K_AP_HIDE,  "ap_hide");
 CORIUM_PSTR(K_DOWN_MAX, "down_max");
+#if ESP_ARDUINO_VERSION_MAJOR >= 3 && CORIUM_RADIO_AFTER_PREFS
+CORIUM_PSTR(K_MCAST_WAIT, "mcast_wait");
+#endif
 
 static const uint8_t MODE_OFF = 1;
 static const uint8_t MODE_AP  = 2;
 static const size_t AP_PASS_MIN = 8;   // wpa2
+
+// the web password as the AP's key, null = open (the pages still ask)
+static const char* web_key() {
+  const char* pass = corium::Prefs::getString("sys", corium::K_WEB_PASS);
+  return strlen(pass) >= AP_PASS_MIN ? pass : nullptr;
+}
+
+bool corium::Wifi::webKeyed() { return web_key() != nullptr; }
+
+#ifdef APP_SETUP_CODE
+static const bool CODE_MODE2 = SETUP_CODE_MODE2;
+#else
+static const bool CODE_MODE2 = false;
+#endif
+
+// AP key: web password, else setup code if a screen shows it, else null = open
+static const char* ap_key(bool use_code, bool portal) {
+  const char* web = web_key();
+#ifdef APP_SETUP_CODE
+  if (use_code && !(SETUP_CODE_WEBPASS_WINS && web)) {
+    const char* code = corium::SetupCode::arm(corium::DeviceInfo::hostname(), portal);
+    if (code) return code;
+  }
+#else
+  (void)use_code;
+  (void)portal;
+#endif
+  return web;
+}
+
+// screen stopped answering. STAY_LOCKED 0: AP goes back to today's key for the session
+static void code_lost() {
+#ifdef APP_SETUP_CODE
+  if (SETUP_CODE_STAY_LOCKED || !corium::SetupCode::lost()) return;
+  corium::SetupCode::release();
+  bool hide = corium::Wifi::ap && corium::Prefs::getBool("wifi", K_AP_HIDE);
+  (void)WiFi.softAP(corium::DeviceInfo::hostname(), web_key(), 1, hide);
+  corium::Log::console(PSTR("WiFi: Screen lost, hotspot key is %s"), web_key() ? PSTR("web password") : PSTR("open"));
+#endif
+}
 
 static_assert(WIFI_SSID_MAX == EGPORTAL_SSID_MAX, "one ssid max");
 
@@ -75,6 +120,8 @@ static corium::Deadline s_join_due;
 static uint32_t s_join_ms = 0;
 static bool s_left = false;   // left the old network, the status lags begin()
 static Creds* s_back = nullptr;   // network the test left, to go back to
+static bool s_back_on = false;   // the SDK took s_back
+static const uint32_t BACK_RETRY_MS = 1000;
 static char s_test_ssid[WIFI_SSID_MAX + 1];
 static const uint32_t PAGE_OUT_MS = 1200;
 static const uint32_t TEST_STEP_MS = 200;
@@ -248,7 +295,7 @@ static void split_backup(char* raw, size_t n, char** fields) {
   fields[1] = raw + pass_at;
 }
 
-static void begin_ram(const char* ssid, const char* pass);
+CORIUM_NODISCARD static bool begin_ram(const char* ssid, const char* pass);
 CORIUM_NODISCARD static bool save_creds(const char* ssid, const char* pass);
 
 static bool restore_backup() {
@@ -269,9 +316,10 @@ static bool restore_backup() {
     return false;
   }
   corium::Log::console(PSTR("WiFi: Restoring backup creds (ssid=%s)"), ssid);
+  // ESP32 refuses a new config while still chasing the dead one
+  (void)WiFi.disconnect(false, false);
   // Join first, flash after, so a dead backup never replaces the saved creds
-  begin_ram(ssid, pass);
-  if (!wait_wifi(JOIN_WAIT_MS)) return false;
+  if (!begin_ram(ssid, pass) || !wait_wifi(JOIN_WAIT_MS)) return false;
   if (save_creds(ssid, pass)) {
     (void)corium::Fs::remove(WIFI_BACKUP_PATH);   // if this fails the 5 min stable clear tries again
   } else {
@@ -310,8 +358,10 @@ bool corium::Wifi::putNet(const char* const* fields) {
 
 bool corium::Wifi::saveNetBackup() {
   if (!corium::Fs::begin()) return false;
-  // keep the last good one
-  if (corium::Fs::exists(NET_BACKUP_PATH)) return true;
+  // keep the last good one, a power cut can leave it empty
+  File f = corium::Fs::openR(NET_BACKUP_PATH);
+  if (f && f.size()) return true;
+  f.close();
   char raw[NET_LINES_MAX];
   net_lines(raw, sizeof(raw));
   return corium::Fs::writeWhole(NET_BACKUP_PATH, raw, strlen(raw));
@@ -322,7 +372,8 @@ bool corium::Wifi::probeReachability() {
   const char* host = corium::Prefs::getString("ntp", corium::K_SERVER);
   // An IP skips DNS so it tests nothing, use the default server
   if (!*host || ip.fromString(host)) host = NTP_SERVER;
-  return WiFi.hostByName(host, ip);
+  // IDF5 core gives its lwIP error on a miss, not 0
+  return WiFi.hostByName(host, ip) == 1;
 }
 
 bool corium::Wifi::restoreNetBackup() {
@@ -330,8 +381,9 @@ bool corium::Wifi::restoreNetBackup() {
   if (!f) return false;
   char raw[NET_LINES_MAX];
   char* fields[NET_N];
-  read_lines(f, raw, sizeof(raw), fields, NET_N);
+  uint8_t got = read_lines(f, raw, sizeof(raw), fields, NET_N);
   f.close();
+  if (got != NET_N) return false;   // cut short, blanks would lose the static IP
   char cur[NET_LINES_MAX];
   net_lines(cur, sizeof(cur));
   if (!corium::Wifi::putNet(fields) || !corium::Prefs::commit()) {
@@ -436,15 +488,17 @@ void corium::Wifi::dropHeld() {
 
 // Join test
 
-// RAM only, flash keeps the saved network.
-static void begin_ram(const char* ssid, const char* pass) {
+// RAM only, flash keeps the saved network. False: the SDK kept its old config
+CORIUM_NODISCARD static bool begin_ram(const char* ssid, const char* pass) {
 #ifdef ESP32
   WiFi.enableSTA(true);   // set_storage needs the radio up, wifi.mode 1 never started it
   esp_wifi_set_storage(WIFI_STORAGE_RAM);   // persistent() is read once, at the first mode()
 #else
   WiFi.persistent(false);
 #endif
-  (void)WiFi.begin(ssid, pass);   // testStep() reads the status
+  (void)WiFi.begin(ssid, pass);   // its status can be the old one, the config says
+  Creds c;
+  return sdk_creds(c) && !strcmp(c.ssid, ssid) && !strcmp(c.pass, pass);
 }
 
 // Write the running config to flash
@@ -454,6 +508,10 @@ CORIUM_NODISCARD static bool save_creds(const char* ssid, const char* pass) {
   wifi_config_t c = {};
   if (esp_wifi_set_storage(WIFI_STORAGE_FLASH) != ESP_OK) return false;
   if (esp_wifi_get_config(WIFI_IF_STA, &c) != ESP_OK) return false;
+  c.sta.bssid_set = 0;   // never a pin
+  // idf 5 keeps a set equal to the held config out of flash
+  wifi_config_t none = {};
+  if (esp_wifi_set_config(WIFI_IF_STA, &none) != ESP_OK) return false;
   return esp_wifi_set_config(WIFI_IF_STA, &c) == ESP_OK;
 #else
   // the core's save, no reconnect. get_config never fills threshold, a copy of it saved junk rssi that hid the AP
@@ -578,7 +636,9 @@ static void test_failed(uint8_t r, uint32_t now) {
     end_test();
     return;
   }
-  begin_ram(s_back->ssid, s_back->pass);
+  s_back_on = begin_ram(s_back->ssid, s_back->pass);
+  if (!s_back_on) corium::Log::console(PSTR("WiFi: Join test: going back to '%s' refused, trying again"), s_back->ssid);
+  s_rebegin.set(now + BACK_RETRY_MS);
   s_fail = r;
   s_join = EGPortal::JOIN_BACK;
   s_join_due.set(now + JOIN_WAIT_MS);
@@ -622,7 +682,13 @@ bool corium::Wifi::testJoin(uint32_t ms) {
     return true;
   }
   WiFi.setAutoReconnect(false);
-  begin_ram(s_creds->ssid, s_creds->pass);
+  if (!begin_ram(s_creds->ssid, s_creds->pass)) {
+    // still on the old one
+    corium::Log::console(PSTR("WiFi: Join test: %s"), fail_text(EGPortal::JOIN_REFUSED));
+    s_join = EGPortal::JOIN_REFUSED;
+    end_test();
+    return true;
+  }
   uint32_t now = corium::fastMillis();
   s_join_ms = ms;
   s_rebegin.set(now + ms / 2);
@@ -637,16 +703,26 @@ bool corium::Wifi::testStep(uint32_t now) {
     if (r == EGPortal::JOIN_TESTING) {
       if (s_rebegin.due(now)) {
         s_rebegin.clear();
-        begin_ram(s_creds->ssid, s_creds->pass);   // on_drop() stops its leave hiding the reason
+        (void)begin_ram(s_creds->ssid, s_creds->pass);   // same creds. on_drop() stops its leave hiding the reason
       }
       return true;
     }
     if (r == EGPortal::JOIN_OK) test_joined();
     else test_failed(r, now);
   } else if (s_join == EGPortal::JOIN_BACK) {
-    bool up = corium::Wifi::connectedRaw();
+    if (!s_back_on && s_rebegin.due(now)) {
+      s_back_on = begin_ram(s_back->ssid, s_back->pass);
+      s_rebegin.set(now + BACK_RETRY_MS);
+    }
+    bool up = s_back_on && corium::Wifi::connectedRaw();
     if (!up && !s_join_due.due(now)) return true;
-    corium::Log::console(PSTR("WiFi: Join test: back on '%s'%s"), s_back->ssid, up ? PSTR("") : PSTR(" failed"));
+    if (!s_back_on) {
+      // the SDK still holds the failed network, a boot loads the saved one
+      corium::Log::console(PSTR("WiFi: Join test: can't go back to '%s', restarting"), s_back->ssid);
+      corium::DeviceInfo::safeRestart(500);
+    } else {
+      corium::Log::console(PSTR("WiFi: Join test: back on '%s'%s"), s_back->ssid, up ? PSTR("") : PSTR(" failed"));
+    }
     s_join = s_fail;
     end_test();
   }
@@ -725,10 +801,10 @@ static char* setup_portal(EGPortal* portal) {
     return true;
   });
   portal->onReset([](void*) { s_reset = true; });
-  // AP is open but every page asks for the password, same as the web UI
+  // every page asks for the password, same as the web UI
   portal->setBasicAuth(FPSTR(W_ADMIN), corium::Prefs::getString("sys", corium::K_WEB_PASS), FPSTR(APP_NAME));
   portal->setAuthHelp(corium::AUTH_HELP);
-  bool up = portal->begin(corium::DeviceInfo::hostname());
+  bool up = portal->begin(corium::DeviceInfo::hostname(), ap_key(true, true));
   reset_wifi_tx_power_default();   // after begin(), full power
   corium::Log::console(PSTR("WiFi: Setup portal %sup on AP %s"), up ? PSTR("") : PSTR("NOT "),
                        corium::DeviceInfo::hostname());
@@ -800,6 +876,7 @@ static void run_portal(EGPortal* portal, const char* ssid) {
     uint32_t now = corium::fastMillis();
     bool testing = corium::Wifi::testStep(now);   // before the poll, so Improv answers its end in AP_STA
     console.pollBoot();
+    code_lost();
     corium::Clock::stampNow();   // so the restart keeps the time
     delay(portal->busy() ? 1 : 10);   // work waiting, back in 1 ms
     if (leaving(leave, now) || !ssid) continue;   // first setup, wait forever
@@ -822,7 +899,7 @@ static bool sta_up() {
   return corium::Wifi::applyStaticConfig();
 }
 
-static bool start_ap();
+static bool start_ap(bool use_code);
 static uint32_t s_ap_seen = 0;   // the fallback AP's last client, or its start
 
 #ifdef APP_OFFLINE_OK
@@ -849,7 +926,7 @@ static void dns_down() {
 // Offline builds: own AP with the UI, and it keeps counting
 static void fallback_ap() {
   corium::Log::console(PSTR("WiFi: Saved network failed, setup hotspot"));
-  if (start_ap()) {
+  if (start_ap(true)) {
     corium::Wifi::go(corium::Wifi::HOTSPOT, JOIN_FAILED);
 #ifdef APP_OFFLINE_OK
     dns_up();
@@ -864,6 +941,9 @@ bool corium::Wifi::apHeld(uint32_t now) {
   uint32_t mins = corium::Prefs::getUInt("wifi", corium::K_HS_HOLD);   // 0 = stays up
   if (mins == 0 || now - s_ap_seen < mins * 60000UL) return true;
   (void)WiFi.softAPdisconnect(true);
+#ifdef APP_SETUP_CODE
+  corium::SetupCode::release();
+#endif
 #ifdef APP_OFFLINE_OK
   dns_down();
 #endif
@@ -917,6 +997,9 @@ CORIUM_NODISCARD static bool join_or_portal() {
   corium::Wifi::go(corium::Wifi::PORTAL, PSTR("portal"));
   run_portal(portal, have_creds ? c.ssid : nullptr);
   portal->end();
+#ifdef APP_SETUP_CODE
+  corium::SetupCode::release();
+#endif
   delete portal;
   free(notice);
   if (corium::Wifi::offlineForced) {
@@ -936,22 +1019,24 @@ bool corium::Wifi::offlineNow() {
 }
 
 // Own AP with the whole UI, no network
-static bool start_ap() {
+static bool start_ap(bool use_code) {
   WiFi.mode(WIFI_AP);
   corium::Wifi::applyRuntimeNetPrefs();
-  const char* pass = corium::Prefs::getString("sys", corium::K_WEB_PASS);
   // short or no password, the AP is open but the pages still ask
-  bool locked = strlen(pass) >= AP_PASS_MIN;
+  const char* pass = ap_key(use_code, false);
   bool hide = corium::Prefs::getBool("wifi", K_AP_HIDE);
-  if (!WiFi.softAP(corium::DeviceInfo::hostname(), locked ? pass : nullptr, 1, hide)) {
+  if (!WiFi.softAP(corium::DeviceInfo::hostname(), pass, 1, hide)) {
     corium::Log::console(PSTR("WiFi: AP failed"));
+#ifdef APP_SETUP_CODE
+    corium::SetupCode::release();
+#endif
     return false;
   }
   corium::Wifi::local_ip = WiFi.softAPIP();   // what the pages and screen show
   char ip[16];
   corium::Wifi::formatIP(ip, sizeof(ip));
   corium::Log::console(PSTR("WiFi: AP %s at %s (%s)"), corium::DeviceInfo::hostname(), ip,
-                       locked ? PSTR("web password") : PSTR("open"));
+                       !pass ? PSTR("open") : pass == web_key() ? PSTR("web password") : PSTR("setup code"));
   return true;
 }
 
@@ -968,6 +1053,7 @@ bool corium::Wifi::keepJoined(uint32_t restart_ms) {
   if (corium::Prefs::getUInt("wifi", K_MODE) == 0) {
     if (!corium::Wifi::offlineForced && !corium::Wifi::ap) return true;   // on it already; the hotspot never started the net
   } else if (!joinMode() || !corium::Prefs::commit()) {
+    corium::Prefs::revert("wifi");   // stays dirty, a later commit would write it
     corium::Log::console(PSTR("WiFi: Network settings not saved"));
     return false;
   }
@@ -997,7 +1083,7 @@ bool corium::Wifi::connectOrPortal() {
   uint32_t mode = corium::Prefs::getUInt("wifi", K_MODE);
   if (mode == MODE_OFF || mode == MODE_AP) {
     corium::Wifi::offlineForced = true;
-    if (mode == MODE_AP && start_ap()) {
+    if (mode == MODE_AP && start_ap(CODE_MODE2)) {
       go(AP_MODE, PSTR("wifi.mode"));
       return false;
     }
@@ -1041,10 +1127,16 @@ void WifiModule::loop(unsigned long now) {
   }
 #endif
   if (corium::Wifi::testing() && corium::Wifi::testStep(now)) corium::Registry::dueIn(this, TEST_STEP_MS);
+  code_lost();
   if (corium::Wifi::look(now)) corium::Registry::emit(corium::Wifi::TOPIC_CHANGED);
+  corium::Wifi::roam(now);
 }
 
 #define WIFI_SLEEP_DEFAULT "1"
+// ms the radio stays awake for multicast after a beacon, idf 5 only, 0 = idf default
+#ifndef CORIUM_MCAST_WAIT_MS
+#define CORIUM_MCAST_WAIT_MS "100"
+#endif
 // minutes, 0 = never
 #ifndef WIFI_DOWN_MAX_DEFAULT
 #define WIFI_DOWN_MAX_DEFAULT "60"
@@ -1055,11 +1147,18 @@ static const corium::Pref WIFI_PREF_ITEMS[] PROGMEM = {
   {K_TX_POWER, nullptr, nullptr, "0",                nullptr, 0, 20, 0, corium::P_UINT,   corium::P_HIDDEN | corium::P_LOCAL | corium::P_REBOOT},
   {K_COUNTRY,  nullptr, nullptr, "",                 nullptr, 0, 0,  3, corium::P_STRING, corium::P_HIDDEN | corium::P_LOCAL | corium::P_REBOOT},
   {K_PHY_MODE, nullptr, nullptr, "0",                nullptr, 0, 3,  0, corium::P_UINT,   corium::P_HIDDEN | corium::P_LOCAL | corium::P_REBOOT},
+#if ESP_ARDUINO_VERSION_MAJOR >= 3 && CORIUM_RADIO_AFTER_PREFS
+  {K_MCAST_WAIT, nullptr, nullptr, CORIUM_MCAST_WAIT_MS, nullptr, 0, 500, 0, corium::P_UINT, corium::P_HIDDEN | corium::P_LOCAL | corium::P_REBOOT},
+#endif
   {K_MODE,     nullptr, nullptr, "0",                nullptr, 0, 2,  0, corium::P_UINT,   corium::P_HIDDEN | corium::P_LOCAL | corium::P_REBOOT},
   {K_AP_HIDE,  nullptr, nullptr, "0",                nullptr, 0, 0,  0, corium::P_BOOL,   corium::P_HIDDEN | corium::P_LOCAL | corium::P_REBOOT},
   {K_DOWN_MAX, nullptr, nullptr, WIFI_DOWN_MAX_DEFAULT, nullptr, 0, 1440, 0, corium::P_UINT, corium::P_HIDDEN | corium::P_LOCAL},
+  {corium::K_ROAM, nullptr, nullptr, "1",            nullptr, 0, 0,  0, corium::P_BOOL,   corium::P_HIDDEN | corium::P_LOCAL},
 #ifdef APP_OFFLINE_OK
   {corium::K_HS_HOLD, nullptr, nullptr, "10",        nullptr, 0, 1440, 0, corium::P_UINT, corium::P_HIDDEN | corium::P_LOCAL},
+#endif
+#ifdef APP_SETUP_CODE
+  SETUP_CODE_ROW,
 #endif
 };
 
@@ -1074,6 +1173,15 @@ const corium::PrefGroup* WifiModule::prefsGroup() { return &WIFI_PREF_GROUP; }
 uint32_t corium::Wifi::downMaxS() { return corium::Prefs::getUInt("wifi", K_DOWN_MAX) * 60UL; }
 
 static int8_t s_rx_sleep = -1;   // set by the receiver, wins over the pref
+
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+static uint32_t s_mcast_wait_us;   // 0 = the idf's own
+// esp_wifi_init() sets the default before esp_wifi_init_internal() copies it: wrapped (-Wl,--wrap)
+extern "C" void __real_esp_wifi_set_sleep_wait_broadcast_data_time(uint32_t time);
+extern "C" void __wrap_esp_wifi_set_sleep_wait_broadcast_data_time(uint32_t us) {
+  __real_esp_wifi_set_sleep_wait_broadcast_data_time(s_mcast_wait_us ? s_mcast_wait_us : us);
+}
+#endif
 
 void corium::Wifi::applySleep() {
   // Apply it every time, the SDK keeps it in NVS
@@ -1194,6 +1302,16 @@ static void apply_strongest_ap() {
 }
 
 void WifiModule::onPrefsLoaded() {
+#if CORIUM_RADIO_AFTER_PREFS
+  static bool s_radio;
+  if (!s_radio) {   // the boot load, a later save never switches the mode
+    s_radio = true;
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+    s_mcast_wait_us = corium::Prefs::getUInt("wifi", K_MCAST_WAIT) * 1000UL;
+#endif
+    corium::Wifi::staMode(corium::DeviceInfo::hostname());
+  }
+#endif
   // the rest needs WiFi.mode() first
   corium::Wifi::applySleep();
 }
@@ -1204,6 +1322,32 @@ void corium::Wifi::rxSleep(int8_t mode) {
 }
 
 void corium::Wifi::reconnect() { WiFi.reconnect(); }
+
+// The sdk's own config, RAM only: a restart forgets it
+bool corium::Wifi::pinBssid(const uint8_t* b, uint8_t ch) {
+#ifdef ESP8266
+  struct station_config c;
+  if (!wifi_station_get_config(&c)) return false;
+  c.bssid_set = b != nullptr;
+  if (b) memcpy(c.bssid, b, 6);
+  c.threshold.rssi = -127;   // get_config leaves threshold empty
+  c.threshold.authmode = c.password[0] ? AUTH_WPA_PSK : AUTH_OPEN;
+  ETS_UART_INTR_DISABLE();
+  bool ok = wifi_station_set_config_current(&c);
+  ETS_UART_INTR_ENABLE();
+  if (!ok || !WiFi.reconnect()) return false;
+  if (ch) wifi_set_channel(ch);   // sdk has no channel in its config
+  return true;
+#else
+  wifi_config_t c;
+  if (esp_wifi_get_config(WIFI_IF_STA, &c) != ESP_OK) return false;
+  c.sta.bssid_set = b != nullptr;
+  if (b) memcpy(c.sta.bssid, b, 6);
+  c.sta.channel = ch;
+  (void)esp_wifi_set_storage(WIFI_STORAGE_RAM);   // before the set, else it reaches NVS
+  return esp_wifi_set_config(WIFI_IF_STA, &c) == ESP_OK && WiFi.reconnect();
+#endif
+}
 
 void corium::Wifi::applyRuntimeNetPrefs() {
   apply_wifi_tx_power((uint8_t)corium::Prefs::getUInt  ("wifi", K_TX_POWER));

@@ -29,6 +29,7 @@
 #include "Corium/System/DeviceInfo.h"
 #include "Corium/System/FastMillis.h"
 #include "App/AppConfig.h"
+#include "Corium/Platform/Chip.h"
 #include "Corium/System/PinSafety.h"
 #include "Corium/Util/MathUtil.h"
 #include "Corium/Util/StringUtil.h"
@@ -146,10 +147,7 @@ static void mute_poll() {
 
 static void mute_btn_start() {
   if (AUDIO_MUTE_PIN < 0) return;
-  if (const char* why = corium::PinSafety::claimInput(AUDIO_MUTE_PIN, PSTR("AudioMute"))) {
-    corium::Log::console(PSTR("Tick: Mute pin=%d unsafe (%s)"), (int)AUDIO_MUTE_PIN, why);
-    return;
-  }
+  if (corium::PinSafety::take(AUDIO_MUTE_PIN, corium::PinSafety::USE_IN, PSTR("AudioMute")) < 0) return;
   pinMode(AUDIO_MUTE_PIN, INPUT_PULLUP);
   s_mute.reset(digitalRead(AUDIO_MUTE_PIN) == LOW, corium::fastMillis());
   s_mute_ticker.attach_ms(10, mute_poll);
@@ -231,10 +229,7 @@ void AudioTick::onPrefsLoaded() {
 static bool claim_i2s_pins(uint8_t bclk, uint8_t ws, uint8_t dout) {
   const uint8_t pins[3] = {bclk, ws, dout};
   for (uint8_t p : pins) {
-    if (const char* why = corium::PinSafety::claimOutput(p, PSTR("AudioI2S"))) {
-      corium::Log::console(PSTR("Tick: I2S pin=%u unsafe (%s)"), (unsigned)p, why);
-      return false;
-    }
+    if (corium::PinSafety::take(p, corium::PinSafety::USE_OUT, PSTR("AudioI2S")) < 0) return false;
   }
   return true;
 }
@@ -255,8 +250,13 @@ void AudioTick::begin() {
     .channel_format = AUDIO_TICK_CHANNEL_FMT,
     .communication_format = I2S_COMM_FORMAT_STAND_I2S,
     .intr_alloc_flags = ESP_INTR_FLAG_LEVEL1,
+#if CORIUM_ARDUINO3
+    .dma_desc_num = 4,   // were dma_buf_count / len, anonymous unions now
+    .dma_frame_num = 256,
+#else
     .dma_buf_count = 4,
     .dma_buf_len = 256,
+#endif
     .use_apll = true,
     .tx_desc_auto_clear = true,
     .fixed_mclk = 0,

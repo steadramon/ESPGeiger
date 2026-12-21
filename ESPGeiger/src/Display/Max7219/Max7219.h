@@ -35,15 +35,10 @@
 #include "Corium/Prefs/Prefs.h"
 
 // LED displays: MAX7219 7-seg, round and matrix, TM1637 7-seg
-class Max7219Display : public corium::Module, public DisplayBackend {
+class Max7219Display : public DisplayBackend {
   public:
-    const char* name() override { return PSTR("max72"); }
-    uint8_t priority() override { return CORIUM_PRIORITY_HARDWARE; }
-    uint8_t displayOrder() override;
-    bool hwPresent() override { return true; }   // write only, no probe
     bool screenBuffer(const uint8_t*& buf, uint16_t& w, uint16_t& h);
     void onButtonTap(unsigned long now, int8_t dir);
-    void begin() override;
     void start() override;
     void button(unsigned long now, int8_t dir) override { onButtonTap(now, dir); }
     void fx(unsigned long now) override;
@@ -53,9 +48,7 @@ class Max7219Display : public corium::Module, public DisplayBackend {
     void reload() override;
     void safe_mode() override;
     bool takes(uint8_t type) override { return DISP_IS_MAX7219(type); }
-    const corium::PrefGroup* prefsGroup() override;
-    const corium::PrefShow* prefsShow() override;
-    void onPrefsLoaded() override;
+    void onPrefsLoaded();   // the max7219 group's
     static constexpr uint16_t LOOP_MS = 60;
     void loop(unsigned long now) override;      // matrix scroll
 

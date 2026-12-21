@@ -19,6 +19,7 @@
 #include "HttpPoster.h"
 #include "Corium/Module/Registry.h"
 #include "SendSlot.h"
+#include "Corium/Util/Backoff.h"
 #include "Corium/Logger/Logger.h"
 #include "Corium/Prefs/Prefs.h"
 
@@ -28,8 +29,13 @@ bool (*corium::HttpPoster::hold)() = nullptr;
 
 // Turned off mid post it still loops to reap the reply
 void corium::HttpPoster::setEnabled(bool on) {
+  if (on && !_send_enabled) _ping_ms = 0;   // placed again, not due at once
   _send_enabled = on;
   corium::Registry::every(this, (on || request.busy()) ? LOOP_MS : 0);
+}
+
+void corium::HttpPoster::begin() {
+  _off = corium::SendSlot::initialOffset(_every_ms);
 }
 
 void corium::HttpPoster::onPrefsLoaded() {
@@ -40,6 +46,7 @@ void corium::HttpPoster::onPrefsSaved() {
   _told = false;
   _fails = 0;
   _skip = 0;
+  _oom = 0;
   onPrefsLoaded();
 }
 
@@ -57,13 +64,19 @@ void corium::HttpPoster::backoff(bool ok) {
     return;
   }
   if (_fails < 15) _fails++;
-  uint32_t slots = 1UL << (_fails - 1);
   uint32_t cap = _every_ms ? max_s * 1000UL / _every_ms : 1;
-  if (slots > cap) slots = cap;
+  uint32_t slots = corium::doubled(1, _fails - 1, 14, cap);
   _skip = slots > 1 ? (uint8_t)(slots - 1 > 255 ? 255 : slots - 1) : 0;
 }
 
 uint16_t corium::HttpPoster::setIntervalS(int s) {
+  if ((uint32_t)s * 1000UL != _every_ms) {
+    _ping_ms = 0;   // placed again
+    if (_off != SendSlot::UNSET) {   // claimed in begin(): its seconds go back, it claims for the new interval
+      SendSlot::release(_off, _every_ms);
+      _off = SendSlot::initialOffset((uint32_t)s * 1000UL);
+    }
+  }
   _every_ms = (uint32_t)s * 1000UL;
   return (uint16_t)s;
 }
@@ -90,7 +103,7 @@ void corium::HttpPoster::loop(unsigned long now)
   if (request.busy()) {
     corium::Registry::dueAt(this, request.due());   // the reply posts the module sooner
   } else if (_send_enabled) {
-    corium::Registry::dueAt(this, _ping_ms + _every_ms);
+    corium::Registry::dueAt(this, _ping_ms);
   } else {
     corium::Registry::every(this, 0);
   }
@@ -98,11 +111,8 @@ void corium::HttpPoster::loop(unsigned long now)
 
 // Steps in whole intervals, so the send keeps its slot
 bool corium::HttpPoster::slot_due(unsigned long now) {
-  if (_ping_ms == 0) {
-    _ping_ms = corium::SendSlot::initialPing(name(), now, _every_ms);
-    return false;
-  }
-  return corium::dueSteps(now, _ping_ms, _every_ms);
+  return !corium::SendSlot::place(now, _ping_ms, _off, _every_ms) &&
+         corium::SendSlot::due(now, _ping_ms, _off, _every_ms);
 }
 
 bool corium::HttpPoster::take_reply()
@@ -161,14 +171,20 @@ void corium::HttpPoster::send(const char* url, const char* body) {
   m.url = url;
   m.ctype = contentType();
   m.accept = m.ctype;
+  m.extraN = headers(&m.extra);
   m.timeoutS = timeoutS();
   corium::HttpDriver::Sent s = request.send(m, (const uint8_t*)body, body ? strlen(body) : 0);
   if (s == corium::HttpDriver::NO_MEMORY) {
-    corium::Log::console(PSTR("%s: alloc failed"), logTag());
-    notePublish(false);
-    backoff(false);   // memory won't be back by the next slot
+    // the next slot tries again, a run of misses is a failed post and backs off
+    if (!_oom) corium::Log::console(PSTR("%s: alloc failed"), logTag());
+    if (_oom < 255) _oom++;
+    if (_oom >= POSTER_OOM_MAX) {
+      notePublish(false);
+      backoff(false);
+    }
     return;
   }
+  _oom = 0;
   noteAttempt();
   if (s == corium::HttpDriver::BAD_URL) {
     if (!_told) {

@@ -90,12 +90,14 @@ static SerialFormat::FormatFn sout_resolve(uint8_t fmt) {
   }
 }
 
+#if !defined(ARDUINO_USB_CDC_ON_BOOT) || ARDUINO_USB_CDC_ON_BOOT == 0
 static uint32_t sout_baud(uint8_t fmt) {
   switch (fmt) {
     case SerialOut::SO_MIGHTYOHM: return 9600;
     default: return SOUT_BAUD_BOOT;
   }
 }
+#endif
 
 void SerialOut::resolveFormat() {
   _fmt_fn = sout_resolve(_format);

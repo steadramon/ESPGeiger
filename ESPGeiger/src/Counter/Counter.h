@@ -173,14 +173,25 @@ class Counter : public CounterMaths {
 #if GEIGER_IS_TEST(GEIGER_TYPE)
       void set_target_cpm(float val);
 #endif
-#if GEIGER_TYPE == GEIGER_TYPE_UDPRX
+#if GEIGER_IS_UDPRX(GEIGER_TYPE)
       GeigerUdpRx* udp_rx();
+      bool udp_heard();
+#endif
+#ifdef CORIUM_LINUX_STATION
+      // The first call builds the input, later ones change nothing: it is chosen at boot
+      void pick(uint8_t in);
+      uint8_t chosen() const;
 #endif
 
       void ota_hold(bool on) { _ota = on; }
       // Runs every loop pass. Members only, a global costs an extra l32r
       inline bool needs_loop(uint32_t now) {
         return !_ota && (_pending_work || _last_blip_seen != _last_blip || _input->due(now));
+      }
+      // ms till needs_loop() holds, 0 = now, ~0 = never: a host that sleeps wakes then
+      inline uint32_t msUntilLoop(uint32_t now) {
+        if (_ota) return 0xFFFFFFFFu;
+        return (_pending_work || _last_blip_seen != _last_blip) ? 0 : _input->msUntilDue(now);
       }
       // Called direct, polling would merge blips that land close together
       void dispatchReceiverBlip();

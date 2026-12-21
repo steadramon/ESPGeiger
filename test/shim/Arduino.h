@@ -170,6 +170,9 @@ public:
   void     getHeapStats(uint32_t* f, uint16_t* m, uint8_t* fr) const {
     *f = _free_heap; *m = (uint16_t)_max_block; *fr = 7;
   }
+  void     getHeapStats(uint32_t* f, uint32_t* m, uint8_t* fr) const {
+    *f = _free_heap; *m = _max_block; *fr = 7;
+  }
   uint32_t getMinFreeHeap() const      { return 18000; }   // esp32
   uint32_t getMaxAllocHeap() const     { return _max_block; }   // esp32
   uint32_t getCpuFreqMHz() const       { return 80; }

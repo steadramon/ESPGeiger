@@ -22,7 +22,13 @@
 #include "GeigerInput.h"
 
 // The classes are final, so the tick calls them directly
-#if GEIGER_TYPE == GEIGER_TYPE_PULSE
+#ifdef CORIUM_LINUX_STATION
+// the input is a pref, the Counter builds the one chosen
+#include "GeigerInput/Type/Serial.h"
+#include "GeigerInput/Type/UdpRx.h"
+#include "GeigerInput/Type/Gpio.h"
+using InputType = GeigerInput;
+#elif GEIGER_TYPE == GEIGER_TYPE_PULSE
 #include "GeigerInput/Type/Pulse.h"
 using InputType = GeigerPulse;
 #elif GEIGER_TYPE == GEIGER_TYPE_SERIAL
@@ -31,6 +37,9 @@ using InputType = GeigerSerial;
 #elif GEIGER_TYPE == GEIGER_TYPE_UDPRX
 #include "GeigerInput/Type/UdpRx.h"
 using InputType = GeigerUdpRx;
+#elif GEIGER_TYPE == GEIGER_TYPE_GPIO
+#include "GeigerInput/Type/Gpio.h"
+using InputType = GeigerGpio;
 #elif GEIGER_TYPE == GEIGER_TYPE_TEST
 #include "GeigerInput/Type/Test.h"
 using InputType = GeigerTest;
@@ -44,7 +53,7 @@ using InputType = GeigerTestSerial;
 #include "GeigerInput/Type/TestPulseInt.h"
 using InputType = GeigerTestPulseInt;
 #else
-#error "GEIGER_TYPE: pulse, serial, udprx, test, testpulse, testserial or testpulseint"
+#error "GEIGER_TYPE: pulse, serial, udprx, gpio, test, testpulse, testserial or testpulseint"
 #endif
 
 // flags that only mean something on some types
@@ -54,8 +63,8 @@ using InputType = GeigerTestPulseInt;
 #if (defined(NO_PCNT_ALIAS) || defined(NO_PCNT_ENV)) && !defined(PCNT_SELECTABLE)
 #error "NO_PCNT_ALIAS / NO_PCNT_ENV need an esp32 pulse build with PCNT"
 #endif
-#if GEIGER_IS_SERIAL(GEIGER_TYPE) && (GEIGER_SERIALTYPE < GEIGER_STYPE_GC10 || GEIGER_SERIALTYPE > GEIGER_STYPE_TEMPLATE)
-#error "GEIGER_SERIALTYPE: gc10, gc10nx, mightyohm, espgeiger or template"
+#if GEIGER_IS_SERIAL(GEIGER_TYPE) && (GEIGER_SERIALTYPE < GEIGER_STYPE_GC10 || GEIGER_SERIALTYPE > GEIGER_STYPE_MAX)
+#error "GEIGER_SERIALTYPE: gc10, gc10nx, mightyohm, espgeiger, template or gmc (Linux only)"
 #endif
 
 #endif

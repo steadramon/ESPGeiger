@@ -29,6 +29,7 @@
 #include "Corium/System/Lifecycle.h"
 #include "App/AppConfig.h"
 #include "Corium/System/PinSafety.h"
+#include "Corium/System/FastPin.h"
 
 #include "Corium/Util/Bytes.h"
 #include "Corium/Util/StringUtil.h"
@@ -85,10 +86,7 @@ const corium::PrefGroup* PulseOut::prefsGroup() { return &PULSE_PREF_GROUP; }
 
 static int8_t claim_pin(bool enabled, int p) {
   if (!enabled || p < 0) return -1;
-  const char* why = corium::PinSafety::claimOutput(p, PO_NAME);
-  if (!why) return (int8_t)p;
-  corium::Log::console(PSTR("PulseOut: pin=%d unsafe (%s)"), p, why);
-  return -1;
+  return (int8_t)corium::PinSafety::take(p, corium::PinSafety::USE_OUT, PO_NAME);
 }
 
 // The pin is corium::P_REBOOT, msTicker keeps the one it booted with
@@ -200,8 +198,13 @@ void PulseOut::park() {
   int p = corium::Prefs::getInt("pulse", EG_K_PIN);
   if (!corium::Prefs::getBool("pulse", EG_K_ENABLE) || p < 0) return;
   if (corium::PinSafety::claimOutput(p, PO_NAME)) return;   // begin says why
+  const bool high = corium::Prefs::getUInt("pulse", EG_K_POLARITY) != 0;
+  uint32_t mask;
+  bool hi;
+  // level before pinMode, else a low blip. arduino 3 digitalWrite ignores it until pinMode
+  if (corium::FastPin::bits(p, mask, hi)) corium::FastPin::write(mask, hi, high);
   pinMode(p, OUTPUT);
-  digitalWrite(p, corium::Prefs::getUInt("pulse", EG_K_POLARITY) ? HIGH : LOW);
+  digitalWrite(p, high ? HIGH : LOW);
 }
 
 // Stop new clicks on shutdown, a running one ends on its own

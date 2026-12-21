@@ -18,22 +18,28 @@
 */
 #ifdef MQTTOUT
 #include "MQTT_Client.h"
+#include "App/MeasureIds.h"
+#if M_HAS_COUNTER
 #include "Counter/Counter.h"
 #include "Counter/Tube.h"
+#endif
 #include "Corium/Logger/Logger.h"
 #include "Corium/Module/Registry.h"
 #include "Corium/Net/SendSlot.h"
+#include "Corium/Util/Backoff.h"
 #include "Corium/Measure/Measure.h"
 #include "Counter/CounterMeasures.h"
 #include "App/AppKeys.h"
 #include "App/FeatureBits.h"
-#include "App/MeasureIds.h"
 #include "Corium/System/Clock.h"
 #include "Corium/Net/Wifi.h"
+#include "Corium/Net/WifiRoam.h"
 #include "Corium/System/TickProfile.h"
 #include "Corium/System/FastMillis.h"
 #include "Corium/System/Yield.h"
+#include "Corium/System/Spread.h"
 #include "Corium/Util/Words.h"
+#include "Corium/Util/Bytes.h"
 #include "Corium/Platform/Chip.h"
 #include <EGJson.h>
 #include <EGMqtt.h>
@@ -154,6 +160,7 @@ void MQTT_Client::disconnect()
 #endif
   if (drop) s_mq.stop();   // the kept QoS 1 queue was for the old broker
   _enabled = true;
+  _boot_wait = false;   // a save or a leave connects now
   _tries = 0;
   _tried_ms = 0;
   _root_ok = false;
@@ -188,6 +195,14 @@ static const char* disconnect_reason_text(int8_t err) {
   }
 }
 
+#ifdef MQTTAUTODISCOVER
+// The broker the client is set up for now
+static uint32_t broker_hash() {
+  uint16_t port = s_mq.port();
+  return crc32Update(crc32Update(0, (const uint8_t*)s_mq.host(), strlen(s_mq.host())), (const uint8_t*)&port, sizeof(port));
+}
+#endif
+
 void MQTT_Client::onMqttDisconnect(int8_t err) {
   bool refused = err == EGMqtt::BAD_CREDENTIALS || err == EGMqtt::NOT_AUTHORIZED;
   corium::Log::console(PSTR("MQTT: Disconnected (%s)"), disconnect_reason_text(err));
@@ -202,30 +217,26 @@ void MQTT_Client::onMqttDisconnect(int8_t err) {
   wakeSoon();
   if (latched) corium::Log::console(PSTR("MQTT: Credentials rejected " STR(MQTT_AUTH_TRIES) " times, stopped until settings are saved"));
 #ifdef MQTTAUTODISCOVER
-  if (_hass_walk_state == HASS_REMOVE) rejoin();   // dropped while leaving, carry on to the new settings
-  else if (_hass_walk_state != HASS_IDLE) _hass_idx = 0;
+  if (_hass_walk_state == HASS_REMOVE) {   // dropped while leaving, the next connect removes them first
+    _hass_gone = true;
+    _hass_gone_srv = broker_hash();   // still set up for the old broker, rejoin moves it
+    rejoin();
+  } else if (_hass_walk_state != HASS_IDLE) {
+    _hass_idx = 0;
+  }
 #endif
-}
-
-unsigned long MQTT_Client::statusSlotAnchor(unsigned long now_s) {
-  if (_slot_s < 0)
-    _slot_s = (int16_t)(corium::SendSlot::initialOffset(name(), _status_every * 1000UL) / 1000UL);
-  uint32_t off_s = (uint32_t)_slot_s;
-  uint32_t until = off_s;
-  if (corium::Clock::synced) until = corium::SendSlot::untilPhase(off_s, corium::Clock::phase(_status_every), _status_every);
-  return now_s + until - _status_every;
 }
 
 #ifdef MQTTAUTODISCOVER
 static uint32_t hass_spread_offset_s() {
-  return corium::DeviceInfo::chipHash() % (MQTT_HASS_BIRTH_SPREAD_S + 1);
+  return corium::spread(PSTR("hass"), MQTT_HASS_BIRTH_SPREAD_S + 1);
 }
 
 void MQTT_Client::scheduleHassDiscovery(bool reconnected)
 {
   const unsigned long up_s = (unsigned long)corium::DeviceInfo::uptime();
   if (reconnected && (!_hass_next.armed() || _hass_next.due(up_s))) {
-    _hass_next.set(up_s + 2);
+    _hass_next.set(up_s + 2 + corium::spread(PSTR("hass"), MQTT_HASS_BOOT_SPREAD_S + 1));
   }
   if (_hass_retrigger) {
     _hass_retrigger = false;
@@ -237,22 +248,16 @@ void MQTT_Client::scheduleHassDiscovery(bool reconnected)
 }
 #endif
 
-// Fires once now - last > interval and stays on the slot, or restarts from now if a whole interval behind
-static bool fired(unsigned long now, unsigned long& last, uint16_t interval)
+void MQTT_Client::queueTimedPublishes(uint32_t now_ms)
 {
-  if ((now - last) <= interval) return false;
-  last += interval;
-  if ((now - last) > interval) last = now;
-  return true;
+  for (uint8_t i = 0; i < 2; i++) {
+    const uint32_t ms = (i ? _ping_every : _status_every) * 1000UL;
+    if (!corium::SendSlot::place(now_ms, _at[i], _off[i], ms) &&
+        corium::SendSlot::due(now_ms, _at[i], _off[i], ms)) _pending |= i ? PEND_PING : PEND_STATUS;
+  }
 }
 
-void MQTT_Client::queueTimedPublishes(unsigned long now_s)
-{
-  if (fired(now_s, _status_s, _status_every)) _pending |= PEND_STATUS;
-  if (fired(now_s, _ping_s, _ping_every))     _pending |= PEND_PING;
-}
-
-void MQTT_Client::second(unsigned long now_s)
+void MQTT_Client::second(unsigned long now_s, uint32_t now_ms)
 {
   if (!_enabled) {
     return;
@@ -266,21 +271,20 @@ void MQTT_Client::second(unsigned long now_s)
   const bool reconnected = _reanchor;
   if (reconnected) {
     _reanchor = false;
-    // Ping half a slot after status
-    _status_s = statusSlotAnchor(now_s);
-    _ping_s   = _status_s + _status_every + (_status_every / 2) - _ping_every;
+    _at[0] = _at[1] = 0;   // placed again below
   }
 
 #ifdef MQTTAUTODISCOVER
   scheduleHassDiscovery(reconnected);
 #endif
 
-  queueTimedPublishes(now_s);
+  queueTimedPublishes(now_ms);
 }
 
 // Only once warm, with a full CPM bucket
 void MQTT_Client::checkAlarms()
 {
+#if M_HAS_COUNTER
   if (!(_pending & PEND_ALARMS) || !gcounter.is_warm()) return;
   _pending &= ~PEND_ALARMS;
   bool warn = gcounter.is_warning();
@@ -293,6 +297,7 @@ void MQTT_Client::checkAlarms()
     _alert_sent = alert;
     _pending |= PEND_ALERT;
   }
+#endif
 }
 
 void MQTT_Client::loop(unsigned long now)
@@ -385,11 +390,15 @@ bool MQTT_Client::publishStatus()
   j.str(PSTR("time"), dateTime);
   j.uint(PSTR("ut"), (uint32_t)corium::DeviceInfo::uptime());
   j.str(PSTR("board"), corium::DeviceInfo::board());
+#if M_HAS_COUNTER
   j.str(PSTR("model"), Tube::model());
+#endif
   j.str(PSTR("ssid"), corium::Wifi::ssid);
   j.str(PSTR("ip"), ip);
   j.sint(PSTR("rssi"), (int32_t)corium::Wifi::rssi);
+#if M_HAS_COUNTER
   j.uint(PSTR("c_total"), (uint32_t)gcounter.total_clicks);
+#endif
   j.uint(PSTR("tick"), corium::TickProfile::tickUs);
   j.uint(PSTR("t_max"), corium::TickProfile::tickMaxUs);
   j.uint(PSTR("lps"), corium::TickProfile::lps);
@@ -414,6 +423,9 @@ bool MQTT_Client::publishStatus()
   j.fixed(PSTR("cpu_temp"), corium::DeviceInfo::chipTempC(), 1);
 #endif
 #if GEIGER_IS_SERIAL(GEIGER_TYPE) && !GEIGER_IS_TEST(GEIGER_TYPE)
+#ifdef CORIUM_LINUX_STATION
+  if (gcounter.chosen() == GEIGER_IN_SERIAL)
+#endif
   j.uint(PSTR("ser_ok"), gcounter.is_healthy() ? 1 : 0);
 #endif
   j.map_end();
@@ -426,7 +438,10 @@ bool MQTT_Client::publishStatus()
 // Counts as ok once the broker acks it, not when it's queued
 void MQTT_Client::track(uint16_t pid)
 {
-  if (_ack_pid) noteResult(false);   // the last one never came back
+  if (_ack_pid) {
+    noteResult(false);   // the last one never came back
+    corium::Wifi::sendResult(false);
+  }
   _ack_pid = pid;
   if (pid) noteAttempt();
   else notePublish(false);
@@ -437,6 +452,7 @@ void MQTT_Client::onMqttAck(uint16_t id)
   if (!_ack_pid || id != _ack_pid) return;
   _ack_pid = 0;
   noteResult(true);
+  corium::Wifi::sendResult(true);
 }
 
 uint16_t MQTT_Client::publishSensor()
@@ -458,9 +474,11 @@ uint16_t MQTT_Client::publishSensor()
 // legacy stat/ topics
 struct StatTopic { char id[6]; char topic[6]; };
 static const StatTopic STAT_TOPICS[] PROGMEM = {
+#if M_HAS_COUNTER   // a gateway has no count rows
   {"cpm", "CPM"}, {"cpm5", "CPM5"}, {"cpm15", "CPM15"}, {"usv", "uSv"},
 #ifndef DISABLE_MQTT_CPS
   {"cps", "CPS"},
+#endif
 #endif
 #if M_HAS_HV
   {"hv", "HV"},
@@ -505,9 +523,8 @@ bool MQTT_Client::clientBusy()
 
 static unsigned long reconnect_backoff_ms(uint8_t attempts)
 {
-  unsigned long backoff = MQTT_RETRY_MS << min(attempts, (uint8_t)5);
-  if (backoff > MQTT_RETRY_MAX_MS) backoff = MQTT_RETRY_MAX_MS;
-  backoff += (corium::DeviceInfo::chipHash() % (MQTT_JITTER_S + 1u)) * 1000u;
+  unsigned long backoff = corium::doubled(MQTT_RETRY_MS, attempts, 5, MQTT_RETRY_MAX_MS);
+  backoff += corium::spread(PSTR("retry"), MQTT_JITTER_S + 1u) * 1000u;
   return backoff;
 }
 
@@ -532,6 +549,10 @@ void MQTT_Client::applyIntervalPref()
 {
   int secs = (int)corium::Prefs::getUInt("mqtt", EG_K_INTERVAL);
   if (secs != _ping_every) {
+    if (_off[1] != corium::SendSlot::UNSET) {   // claimed in begin(): its seconds go back, it claims for the new interval
+      corium::SendSlot::release(_off[1], _ping_every * 1000UL);
+      _off[1] = corium::SendSlot::initialOffset(secs * 1000UL);
+    }
     _ping_every = (uint16_t)secs;
     corium::Log::console(PSTR("MQTT: Submission Interval %d seconds"), (int)_ping_every);
   }
@@ -543,46 +564,45 @@ static bool in_backoff(unsigned long last, unsigned long now, uint8_t attempts)
   return last && now - last < backoff;
 }
 
-// Same rule as queueTimedPublishes, fires once now - last > interval
-static uint32_t left_s(unsigned long last, uint16_t interval, unsigned long now)
-{
-  if ((now - last) > interval) return 1;
-  return (uint32_t)(last + interval + 1 - now);
-}
-
 // Only runs when a timer is due
 void MQTT_Client::timers(unsigned long now)
 {
-  if (!corium::reachedMax(now, _due_ms, DUE_MAX_MS)) return;
-  // use uptime, ms / 1000 wraps at 49.7 days
-  unsigned long up_s = (unsigned long)corium::DeviceInfo::uptime();
-  second(up_s);
-  _due_ms = (now / 1000 + nextDue(now, up_s)) * 1000;
+  if (corium::reachedMax(now, _due_ms, DUE_MAX_MS)) {
+    // use uptime, ms / 1000 wraps at 49.7 days
+    unsigned long up_s = (unsigned long)corium::DeviceInfo::uptime();
+    second(up_s, (uint32_t)now);
+    _due_ms = nextDue((uint32_t)now, up_s);
+  }
+  // a send inside the loop's period is woken for on the dot, not left to the next pass
+  if ((int32_t)(_due_ms - (uint32_t)now) < (int32_t)LOOP_MS) corium::Registry::dueAt(this, _due_ms);
 }
 
-// Seconds to the next due timer, at least 1
-uint32_t MQTT_Client::nextDue(unsigned long now_ms, unsigned long now_s)
+// the second edge s on
+static uint32_t edge_s(uint32_t now_ms, uint32_t s) { return (now_ms / 1000 + s) * 1000; }
+
+// fastMillis of the next due timer
+uint32_t MQTT_Client::nextDue(uint32_t now_ms, unsigned long now_s)
 {
-  if (!_enabled) return 3600;   // begin() wakes it
+  if (!_enabled) return edge_s(now_ms, 3600);   // begin() wakes it
   if (!s_mq.connected()) {
     // each second while connecting
-    if (!_tried_ms || s_mq.state() == EGMqtt::CONNECTING) return 1;
+    if (!_tried_ms || s_mq.state() == EGMqtt::CONNECTING) return edge_s(now_ms, 1);
     uint32_t at = _tried_ms + reconnect_backoff_ms(_tries);
     long s = (long)((at + 999) / 1000 - now_ms / 1000);
-    return s > 0 ? (uint32_t)s : 1;
+    return edge_s(now_ms, s > 0 ? (uint32_t)s : 1);
   }
-  if (_reanchor) return 1;
-  uint32_t s = left_s(_status_s, _status_every, now_s);
-  uint32_t p = left_s(_ping_s, _ping_every, now_s);
-  if (p < s) s = p;
+  if (_reanchor) return edge_s(now_ms, 1);
+  uint32_t at = _at[0];
+  if ((int32_t)(_at[1] - at) < 0) at = _at[1];
 #ifdef MQTTAUTODISCOVER
-  if (_hass_retrigger) return 1;
+  if (_hass_retrigger) return edge_s(now_ms, 1);
   if (_hass_next.armed()) {
     long h = (long)(_hass_next.at - now_s);
-    if (h < (long)s) s = h > 0 ? (uint32_t)h : 1;
+    uint32_t hass = edge_s(now_ms, h > 0 ? (uint32_t)h : 1);
+    if ((int32_t)(hass - at) < 0) at = hass;
   }
 #endif
-  return s;
+  return at;
 }
 
 // A callback moved a timer, check again on the next second
@@ -597,11 +617,17 @@ static int mqtt_port()
   return port > 0 ? port : 1883;
 }
 
+// true if the prefs name another broker than the connection was set up with
+static bool server_moved()
+{
+  return s_mq.port() != mqtt_port() ||
+         strcmp(corium::Prefs::getString("mqtt", corium::K_SERVER), s_mq.host()) != 0;
+}
+
 // true if the prefs differ from what the connection was set up with
 bool MQTT_Client::moved()
 {
-  if (s_mq.port() != mqtt_port() ||
-      strcmp(corium::Prefs::getString("mqtt", corium::K_SERVER), s_mq.host()) != 0) return true;
+  if (server_moved()) return true;
   char lwt[MQTT_TOPIC_LEN];
   buildTopic(lwt, sizeof(lwt), T_TELE, PSTR("lwt"));
   return strcmp(lwt, s_mq.willTopic()) != 0;
@@ -621,6 +647,12 @@ void MQTT_Client::reconnect()
   if (clientBusy()) return;
 
   unsigned long now = corium::fastMillis();
+  if (_boot_wait) {
+    // after a power cut a site's boards don't all connect in one second
+    if (!_start_at) _start_at = now ? now : 1;
+    if (!corium::reached(now, _start_at + corium::spread(PSTR("conn"), MQTT_CONNECT_SPREAD_S + 1) * 1000UL)) return;
+    _boot_wait = false;
+  }
   if (in_backoff(_tried_ms, now, (uint8_t)_tries)) return;
   _tried_ms = now;
 
@@ -713,6 +745,10 @@ static const char H_EC_DIAG[]   PROGMEM = "diagnostic";
 #define HR_BIN    "b"   // binary_sensor
 #define HR_OPT    "o"   // only with its measure row
 #define HR_TEXT   "w"   // text value, no state_class
+#ifdef CORIUM_LINUX_STATION
+#define HR_SER    "r"   // with the serial input only
+#define HR_NOSER  "n"   // with any other
+#endif
 
 // key "" = id, icon after mdi:, prec "" = HA default
 #define HROW(id, key, name, unit, icon, prec, dev, flags) \
@@ -722,17 +758,21 @@ enum { F_ID, F_KEY, F_NAME, F_UNIT, F_ICON, F_PREC, F_DEV, F_FLAGS, F_ROW };
 // In walk order, an empty id ends it
 static const char HASS_ROWS[] PROGMEM =
   // tele/sensor
+#if M_HAS_COUNTER
   HROW("cpm",      "",   "CPM",          "CPM",        "pulse",          "",  DC_NONE,  "")
   HROW("cpm5",     "",   "CPM5",         "CPM",        "pulse",          "",  DC_NONE,  "")
   HROW("cpm15",    "",   "CPM15",        "CPM",        "pulse",          "",  DC_NONE,  "")
   HROW("usv",      "",   "\u00B5Sv/h",   "\u00B5Sv/h", "radioactive",    "2", DC_NONE,  "")
+#endif
 #if M_HAS_HV
   HROW("hv",       "",   "HV",           "V",          "lightning-bolt", "",  DC_NONE,  HR_OPT)
 #endif
   HROW("temp",     "t",  "Temperature",  "°C",         "thermometer",    "",  DC_TEMP,  HR_OPT)
   HROW("humidity", "h",  "Humidity",     "%",          "water-percent",  "",  DC_HUMID, HR_OPT)
   HROW("pressure", "p",  "Pressure",     "hPa",        "gauge",          "",  DC_PRES,  HR_OPT)
+#if M_HAS_COUNTER
   HROW("c_total",  "",   "Total Clicks", "",           "counter",        "",  DC_NONE,  HR_STATUS HR_TOTAL)
+#endif
   // tele/status
   HROW("tick",     "",   "Tick",         "\u00B5s",    "timer-outline",  "",  DC_NONE,  HR_STATUS HR_DIAG)
   HROW("t_max",    "",   "Max Tick",     "\u00B5s",    "timer-alert-outline", "", DC_NONE, HR_STATUS HR_DIAG)
@@ -744,14 +784,24 @@ static const char HASS_ROWS[] PROGMEM =
   HROW("cpu_temp", "",   "CPU Temperature", "°C",      "chip",           "1", DC_TEMP,  HR_STATUS HR_DIAG)
 #endif
   // binary
+#if M_HAS_COUNTER
   HROW("warn",     "",   "Warning",      "",           "alert-outline",  "",  DC_PROB,  HR_BIN)
   HROW("alert",    "",   "Alert",        "",           "alert-octagram-outline", "", DC_SAFETY, HR_BIN)
-#if GEIGER_IS_SERIAL(GEIGER_TYPE) && !GEIGER_IS_TEST(GEIGER_TYPE)
+#ifdef CORIUM_LINUX_STATION
+  HROW("ser_ok",   "",   "Serial Connected", "",       "serial-port",    "",  DC_CONN,  HR_BIN HR_STATUS HR_SER)
+  HROW("tube",     "",   "Tube Active",  "",           "radioactive",    "",  DC_CONN,  HR_BIN HR_NOSER)
+#elif GEIGER_IS_SERIAL(GEIGER_TYPE) && !GEIGER_IS_TEST(GEIGER_TYPE)
   HROW("ser_ok",   "",   "Serial Connected", "",       "serial-port",    "",  DC_CONN,  HR_BIN HR_STATUS)
 #else
   HROW("tube",     "",   "Tube Active",  "",           "radioactive",    "",  DC_CONN,  HR_BIN)
 #endif
   HROW("problem",  "",   "Tube Problem", "",           "alert-circle-outline", "", DC_PROB, HR_BIN)
+#endif
+#if !M_HAS_COUNTER
+  HROW("nodes",    "",   "Nodes",        "",           "radio-tower",    "",  DC_NONE,  "")
+  HROW("frames",   "",   "Frames taken", "",           "counter",        "",  DC_NONE,  HR_TOTAL)
+  HROW("refused",  "",   "Frames refused", "",         "cancel",         "",  DC_NONE,  HR_TOTAL HR_DIAG)
+#endif
   HROW("health",   "",   "Health",       "",           "heart-pulse",    "",  DC_NONE,  HR_DIAG HR_TEXT)
 #if M_HAS_HV
   HROW("hv_fault", "",   "HV Fault",     "",           "flash-alert",    "",  DC_PROB,  HR_BIN HR_OPT)
@@ -815,6 +865,11 @@ static const char* hass_key(const char* r) {
 static const char* hass_row(uint8_t idx) {
   for (const char* r = HASS_ROWS; pgm_read_byte(r); r = hass_field(r, F_ROW)) {
     if (hass_is(r, *HR_OPT) && !has_row(hass_key(r))) continue;
+#ifdef CORIUM_LINUX_STATION
+    const bool serial = gcounter.chosen() == GEIGER_IN_SERIAL;
+    if (hass_is(r, *HR_SER) && !serial) continue;
+    if (hass_is(r, *HR_NOSER) && serial) continue;
+#endif
     if (idx-- == 0) return r;
   }
   return nullptr;
@@ -826,10 +881,12 @@ static const char* hass_type(const char* r) {
 
 // Prefix is kept until the next connect, walks and saves go by it
 void MQTT_Client::setupHassCB() {
-  if (_hass_gone) {   // saved while down, remove the old prefix's entities first
+  if (_hass_gone) {   // saved while down, remove the old prefix's entities first, on the broker they were on
     _hass_gone = false;
-    startHassWalk(HASS_REMOVE);
-    return;
+    if (broker_hash() == _hass_gone_srv) {
+      startHassWalk(HASS_REMOVE);
+      return;
+    }
   }
   hass_prefix(_hass_disc, sizeof(_hass_disc));
   if (_hass_disc[0]) _pending |= PEND_SUB;
@@ -958,6 +1015,36 @@ static void hass_remove(const char* r, const char* disc)
   s_mq.publish(path, "", 1, false);
 }
 
+#if !M_HAS_COUNTER
+// A station on this host had these: type letter, then the name. A walk takes them out of HA's list
+static const char HASS_GONE[] PROGMEM = "scpm\0scpm5\0scpm15\0susv\0sc_total\0bwarn\0balert\0btube\0bser_ok\0bproblem\0";
+
+// nullptr past the end
+static const char* hass_gone(uint8_t k) {
+  for (const char* g = HASS_GONE; pgm_read_byte(g); g += strlen_P(g) + 1) {
+    if (k-- == 0) return g;
+  }
+  return nullptr;
+}
+
+static uint8_t hass_count() {
+  uint8_t n = 0;
+  while (hass_row(n)) n++;
+  return n;
+}
+
+static void hass_remove_gone(const char* g, const char* disc) {
+  char name[16];
+  size_t n = strlen_P(g + 1);
+  if (n >= sizeof(name)) n = sizeof(name) - 1;
+  memcpy_P(name, g + 1, n);
+  name[n] = '\0';
+  char path[HASS_PATH_LEN];
+  hass_path(path, sizeof(path), disc, pgm_read_byte(g) == 'b' ? H_TYPE_BINSENS : H_TYPE_SENSOR, name);
+  s_mq.publish(path, "", 1, false);
+}
+#endif
+
 void MQTT_Client::stepHassDiscovery() {
   if (_hass_walk_state == HASS_IDLE) return;
   // Wait for acks to free room, a refused one would be a sensor missing in HA
@@ -967,6 +1054,11 @@ void MQTT_Client::stepHassDiscovery() {
     if (_hass_walk_state == HASS_PUBLISH) hass_publish(r, getRootTopic(), _hass_disc);
     else hass_remove(r, _hass_disc);
     _hass_idx++;
+#if !M_HAS_COUNTER
+  } else if (const char* g = hass_gone(_hass_idx - hass_count())) {
+    hass_remove_gone(g, _hass_disc);
+    _hass_idx++;
+#endif
   } else if (_hass_walk_state == HASS_PUBLISH) {
     _hass_last_s = (unsigned long)corium::DeviceInfo::uptime();
     if (_hass_last_s == 0) _hass_last_s = 1;
@@ -995,6 +1087,11 @@ void MQTT_Client::onMqttMessage(const char* topic, const char* payload, size_t l
 
 void MQTT_Client::begin()
 {
+  if (_off[0] == corium::SendSlot::UNSET) {   // rejoin() begins again
+    applyIntervalPref();
+    _off[0] = corium::SendSlot::initialOffset(_status_every * 1000UL);
+    _off[1] = corium::SendSlot::initialOffset(_ping_every * 1000UL);
+  }
   if (!mqtt_on()) {
     _enabled = false;
     s_mq.stop();
@@ -1010,8 +1107,10 @@ void MQTT_Client::begin()
   s_mq.onMessage(mq_message, this);
   s_mq.onAck(mq_ack, this);
   corium::Registry::every(this, LOOP_MS);
+#if M_HAS_COUNTER
   corium::Registry::on(Counter::TOPIC_ALARM, this);
   _pending |= PEND_ALARMS;   // in case an alarm is already up when it's turned on
+#endif
 }
 
 // Disconnect and start again on the new settings
@@ -1021,7 +1120,7 @@ void MQTT_Client::rejoin()
   begin();
 }
 
-// HA off or a new prefix, the old prefix's entities are removed first, on the old broker
+// HA off, new prefix or broker: old entities go first, on the old broker
 void MQTT_Client::onPrefsSaved()
 {
   _root_ok = false;
@@ -1031,12 +1130,15 @@ void MQTT_Client::onPrefsSaved()
     char disc[sizeof(_hass_disc)];
     hass_prefix(disc, sizeof(disc));
     bool gone = strcmp(disc, _hass_disc) != 0;
-    if (gone && s_mq.connected()) {
+    bool away = mqtt_on() && server_moved();
+    if ((gone || away) && s_mq.connected()) {
       if (_hass_walk_state == HASS_PUBLISH) _hass_walk_state = HASS_IDLE;
       startHassWalk(HASS_REMOVE);
       return;
     }
     _hass_gone = gone;   // not connected, the next connect removes them
+    if (gone) _hass_gone_srv = broker_hash();   // the client is still set up for the old broker here
+    if (away) corium::Log::console(PSTR("MQTT: Broker changed, HA entities left on the old one"));
   }
 #endif
   rejoin();

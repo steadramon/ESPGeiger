@@ -36,7 +36,6 @@
 
 
 Max7219Display max7219;
-CORIUM_REGISTER_MODULE(max7219)
 static bool s_added = Display::add(&max7219);
 
 enum { PAGE_CPM = 0, PAGE_USV = 1, PAGE_TEMP = 2, PAGE_HUM = 3, PAGE_GRAPH = 4, PAGE_VU = 5 };
@@ -202,8 +201,6 @@ static const corium::PrefGroup MAX7219_PREF_GROUP PROGMEM = {
   corium::P_CAT_SYSTEM, K_DIN, 0,
 };
 
-const corium::PrefGroup* Max7219Display::prefsGroup() { return &MAX7219_PREF_GROUP; }
-
 // Which rows show for each display.type
 static const uint16_t SHOW_7SEG   = 1u << DISP_MAX7219_7SEG;
 static const uint16_t SHOW_ROUND  = 1u << DISP_MAX7219_ROUND;
@@ -225,21 +222,18 @@ static const corium::PrefShow MAX7219_SHOW[] PROGMEM = {
   {},
 };
 
-const corium::PrefShow* Max7219Display::prefsShow() { return MAX7219_SHOW; }
-
-// Always on the page, so always posted
-uint8_t Max7219Display::displayOrder() { return 18; }
-
-// When it isn't the chosen display there are no counts and no loop
-void Max7219Display::begin() {
-  if (display.backend() == this) {
-    corium::Registry::on(Counter::TOPIC_COUNTS, this);
-    corium::Registry::on(Display::TOPIC_POWER, this);
-    corium::Registry::every(this, LOOP_MS);
-    return;
-  }
-  corium::Registry::every(this, 0);
-}
+// The max7219 group, on Display's slot
+class Max7219Prefs : public corium::Module {
+  public:
+    const char* name() override { return PSTR("max72"); }
+    uint8_t displayOrder() override { return 18; }
+    bool hwPresent() override { return true; }   // write only, no probe
+    const corium::PrefGroup* prefsGroup() override { return &MAX7219_PREF_GROUP; }
+    const corium::PrefShow* prefsShow() override { return MAX7219_SHOW; }
+    void onPrefsLoaded() override { max7219.onPrefsLoaded(); }
+};
+static Max7219Prefs s_prefs;
+static bool s_also = corium::Prefs::also(&s_prefs, &display);
 
 void Max7219Display::start() {
   _layout = (uint8_t)corium::Prefs::getUInt("display", EG_K_TYPE);
@@ -250,6 +244,8 @@ void Max7219Display::start() {
   _cs  = (int8_t)corium::Prefs::getInt("max7219", K_CS);
   read_prefs();
   apply();
+  corium::Registry::on(Display::TOPIC_POWER, &display);
+  corium::Registry::every(&display, LOOP_MS);
 }
 
 // A display.type change waits for the reboot
@@ -288,7 +284,7 @@ void Max7219Display::read_prefs() {
   _count = (uint8_t)corium::Prefs::getUInt("max7219",
                                      _layout == DISP_MAX7219_MATRIX ? K_PANELS : K_COUNT);
   _decimals = (uint8_t)corium::Prefs::getUInt("max7219", K_DECIMALS);
-  if (_decimals >= _count) _decimals = _count - 1;
+  if (_layout != DISP_MAX7219_MATRIX && _decimals >= _count) _decimals = _count - 1;   // digits, a matrix scrolls
   _bar = corium::Prefs::getBool("max7219", K_BAR);
   _bar_gain = (uint8_t)corium::Prefs::getUInt("max7219", K_BAR_GAIN);
   _bar_win = (uint8_t)corium::Prefs::getUInt("max7219", K_BAR_WIN);
@@ -300,10 +296,7 @@ void Max7219Display::read_prefs() {
 bool Max7219Display::claim_pins() {
   const int8_t pins[] = {_din, _clk, tm() ? (int8_t)-1 : _cs};
   for (int8_t p : pins) {
-    if (const char* why = corium::PinSafety::claimOutput(p, PSTR("Max7219"))) {
-      corium::Log::console(PSTR("MAX7219: pin=%d unsafe (%s) - disabled"), p, why);
-      return false;
-    }
+    if (p >= 0 && corium::PinSafety::take(p, corium::PinSafety::USE_OUT, PSTR("Max7219")) < 0) return false;
   }
   return true;
 }
@@ -434,7 +427,7 @@ void Max7219Display::nextPage(int8_t dir) {
 // The matrix redraws on its next pass, digits redraw now rather than at the next second
 void Max7219Display::showNow() {
   if (_layout == DISP_MAX7219_MATRIX) {
-    corium::Registry::post(this);
+    corium::Registry::post(&display);
     return;
   }
   if (!_active || !_lit || !(tm() ? _tm.ready() : _drv.ready())) return;
@@ -851,7 +844,7 @@ int Max7219Display::mxText(uint8_t* fb, int W, int x, const char* s, bool draw, 
 }
 
 void Max7219Display::loop(unsigned long now) {
-  uint16_t ev = corium::Registry::events(this);
+  uint16_t ev = display.events();
   if (ev & (1u << Display::TOPIC_POWER)) update_power();
   if (ev & (1u << Counter::TOPIC_COUNTS)) second();
   if (!_active || !_lit) return;
@@ -874,7 +867,7 @@ void Max7219Display::fx(unsigned long now) {
   _fx_on = true;
   _fx_part = 0;
   _fx = 0;
-  corium::Registry::post(this);
+  corium::Registry::post(&display);
 }
 
 void Max7219Display::vuFrame() {

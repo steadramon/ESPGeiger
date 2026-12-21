@@ -15,7 +15,7 @@
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 *************************************************************************/
-#if !( defined(ESP8266) ||  defined(ESP32) )
+#if !( defined(ESP8266) ||  defined(ESP32) || defined(CORIUM_LINUX) )
   #error This code is intended to run on the ESP8266 or ESP32 platform! Please check your Tools->Board setting.
 #endif
 
@@ -30,7 +30,10 @@
 #include "Corium/System/Lifecycle.h"
 #include "Corium/System/Reactor.h"
 #include "GRNG/GRNG.h"
+#include "App/MeasureIds.h"
+#if M_HAS_COUNTER
 #include "Counter/Counter.h"
+#endif
 #include "Counter/CounterMeasures.h"
 #include "PulseOut/PulseOut.h"
 #include "Corium/WebPortal/WebPortal.h"
@@ -56,14 +59,16 @@ static inline void ms_poll(uint32_t now_us) {
   (void)now_us;   // if neither is built
 }
 
+#if M_HAS_COUNTER
 static void counter_second(uint32_t up) { gcounter.secondticker(up); }
+#endif
 
 static corium::WebPortal s_portal;
 
 static void boot_banner() {
   corium::Log::banner(PSTR("   ___"));
   corium::Log::banner(PSTR("   \\_/    Starting up ... %s"), corium::DeviceInfo::hostname());
-  corium::Log::banner(PSTR(".--.O.--. Version - %s/%s (%s)"), RELEASE_VERSION, GIT_VERSION, BUILD_ENV);
+  corium::Log::banner(PSTR(".--.O.--. Version - %s/%s (%s)"), RELEASE_VERSION, GIT_VERSION, BUILD_NAME);
   corium::Log::banner(PSTR(" \\/   \\/"));
   if (corium::BootGuard::crashStreak()) {
     corium::Log::console(PSTR("BootGuard: %u crash boots in a row%s"), corium::BootGuard::crashStreak(),
@@ -118,17 +123,27 @@ void setup()
 
   if (!safe) {
     grng.begin();
+#if M_HAS_COUNTER
     gcounter.begin();
+#endif
   }
   corium::HttpPoster::hold = ExternalPause::active;
+#if M_HAS_COUNTER
   corium::Boot::end(counter_second);
+#else
+  corium::Boot::end(nullptr);
+#endif
   BootHooks::displayResetTimeout();
 }
 
 // Every loop pass
 static inline void counter_pass(unsigned long now)
 {
+#if M_HAS_COUNTER
   if (gcounter.needs_loop(now)) gcounter.loop();
+#else
+  (void)now;
+#endif
 }
 
 void loop()

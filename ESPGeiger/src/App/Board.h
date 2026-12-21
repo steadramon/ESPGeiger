@@ -57,6 +57,7 @@
 #include "AudioTick/AudioTick.h"
 #endif
 #ifdef ESPGEIGER_HW32
+#include "App/BoardId.h"
 #include "Corium/Logger/Logger.h"
 #include "Corium/System/DeviceInfo.h"
 #include "Corium/System/PinProbe.h"
@@ -171,6 +172,12 @@ namespace Board {
     // Only rev 2 has the button pull-up. A misread falls back to rev 1, the gentler limits
     rev_slot() = corium::PinProbe::pulled(PUSHBUTTON_PIN) == corium::PinProbe::UP ? 2 : 1;
     pinMode(PUSHBUTTON_PIN, INPUT_PULLUP);
+    // the burned rev can only make it gentler
+    BoardId::Rec id;
+    if (BoardId::read(&id) && id.rev != rev_slot()) {
+      corium::Log::console(PSTR("Board: reads as rev %u, burned as %u"), rev_slot(), id.rev);
+      rev_slot() = 1;
+    }
     corium::DeviceInfo::setBoardName(rev_slot() == 2 ? "HW32 v1" : "HW32 Proto");
     corium::Log::console(PSTR("Board: %s"), corium::DeviceInfo::boardName());
   }

@@ -112,6 +112,7 @@ class EGHttpClient {
     int responseHTTPcode() const { return _err ? _err : _status; }
     int status() const { return _status; }   // 0 = none came
     int error() const { return _err; }       // 0 = fine, an error with a status means the body was cut
+    bool dnsFailed() const { return _dns; }  // NOT_CONNECTED because the name didn't resolve
     const __FlashStringHelper* responseHTTPStringF() const;
     static const __FlashStringHelper* reason(int code);   // flash text; unknown = class text, "" below 300
     static const __FlashStringHelper* urlWhy(const char* url);   // "" if open() would take it
@@ -130,7 +131,7 @@ class EGHttpClient {
       char* p = nullptr;
       size_t len = 0;
       size_t cap = 0;
-      bool add(const char* s, size_t n, bool flash = false);
+      bool add(const char* s, size_t n, bool flash = false, size_t extra = 0);
       bool add(const char* s) { return add(s, strlen(s)); }
       bool add_P(PGM_P s) { return add(s, strlen_P(s), true); }
       void clear();
@@ -174,13 +175,12 @@ class EGHttpClient {
     int16_t _err = 0;
 
     // request
-    char _method[8] = {};
-    char _host[EGHTTP_HOST_MAX + 1] = {};
     uint16_t _port = 80;
     Buf _req;
     size_t _sent = 0;
     Buf _hdrs;                 // kept for redirects
     bool _bad = false;         // a header didn't fit
+    bool _dns = false;
     bool _bodyless = true;
 
     // reply
@@ -215,6 +215,8 @@ class EGHttpClient {
     uint32_t _heardMs = 0;     // last bytes either way
     uint8_t _redirects = 0;
     uint8_t _hops = 0;
+    char _method[8] = {};   // the text last, a byte load reaches 255 bytes in
+    char _host[EGHTTP_HOST_MAX + 1] = {};
 };
 
 #endif

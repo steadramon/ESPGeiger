@@ -43,6 +43,7 @@ namespace Clock {
   void stamp();  // esp32, each second, writes what kept() checks against
   void stampNow();   // for the setup portal, stamps time() itself
   void anchor();   // re-anchors a clock set before Reactor::begin
+  void nudge(int32_t ms);   // time() by ms, bootEpoch by whole seconds of the ms, so onSync sees no step
 
   // A sync off by more than this calls the onStep hook
   static const int32_t STEP_S = 60;
@@ -71,9 +72,10 @@ namespace Clock {
   }
   constexpr long leapsTo(long y) { return y / 4 - y / 100 + y / 400; }
   constexpr bool leapYear(long y) { return y % 4 == 0 && (y % 100 != 0 || y % 400 == 0); }
-  constexpr int MONTH_START[12] = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334};
+  // Days before month m (0 = Jan, 12 = the year's end) in a common year
+  constexpr int monthStart(int m) { return (367 * (m + 1) - 362) / 12 - (m > 1 ? 2 : 0); }
   constexpr long dayNum(long y, int m, int day) {
-    return (y - 1970) * 365 + leapsTo(y - 1) - leapsTo(1969) + MONTH_START[m] + (m > 1 && leapYear(y)) + day - 1;
+    return (y - 1970) * 365 + leapsTo(y - 1) - leapsTo(1969) + monthStart(m) + (m > 1 && leapYear(y)) + day - 1;
   }
   constexpr time_t dateEpoch(const char* d) {
     return (time_t)dayNum(dateNum(d[7]) * 1000 + dateNum(d[8]) * 100 + dateNum(d[9]) * 10 + dateNum(d[10]),
@@ -88,8 +90,13 @@ namespace Clock {
   // end of 9999, or what time_t holds (esp32: 2038)
   static const uint64_t MAX_EPOCH = sizeof(time_t) >= 8 ? 253402300799ULL : 2147483647ULL;
 
-  // seconds into a period of wall time, uses the full time_t since 2^32 s isn't whole periods
-  inline uint32_t phase(uint32_t period_s) { return period_s ? (uint32_t)(time(NULL) % period_s) : 0; }
+  // What sntp decodes a reply with no time to, 2036-02-07
+  static const time_t NTP_ZERO = 2085978496;
+  // __DATE__ is the builder's local day, a day back keeps true time in every zone
+  static const time_t FLOOR_EPOCH = BUILT_EPOCH - 24 * 60 * 60;
+
+  // Signed, esp32's time_t goes negative in 2038 and a bad reply can too
+  inline bool plausible(time_t t) { return t >= FLOOR_EPOCH && t != NTP_ZERO && (uint64_t)t <= MAX_EPOCH; }
 
   inline bool utcTm(struct tm* out) {
     if (!synced) return false;

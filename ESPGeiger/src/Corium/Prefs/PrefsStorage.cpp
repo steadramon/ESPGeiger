@@ -64,7 +64,7 @@ int check_crc(File& f, size_t sz, uint8_t* buf, size_t cap) {
   uint32_t crc = 0;
   for (size_t at = 0; at < body; ) {
     size_t n = body - at < cap ? body - at : cap;
-    if (f.read(buf, n) != n) return 0;
+    if ((size_t)f.read(buf, n) != n) return 0;
     crc = crc32Update(crc, buf, n);
     at += n;
   }

@@ -37,6 +37,10 @@ const char W_NONE[]        PROGMEM = "(none)";
 const char W_ADMIN[]       PROGMEM = "admin";
 const char W_FACTORY_RESET[] PROGMEM = "Factory reset";
 const char W_UPDATE[]      PROGMEM = "Update";
+const char W_FW_CHECK[]    PROGMEM = "/fwcheck";
+const char W_FW_INSTALL[]  PROGMEM = "/fwinstall";
+const char W_FW_ANYWAY[]   PROGMEM = "/fwanyway";
+const char W_FW_BACK[]     PROGMEM = "/fwback";
 const char W_NTP[]         PROGMEM = "NTP";
 const char W_BROWSER[]     PROGMEM = "browser";
 
@@ -46,3 +50,4 @@ const char W_BAD_FORMAT[]   PROGMEM = "bad format";
 const char W_TOO_SHORT[]    PROGMEM = "too short";
 const char W_TOO_LONG[]     PROGMEM = "too long";
 const char W_OOM[]          PROGMEM = "out of memory";
+const char W_NO_MEM[]       PROGMEM = "%s: no memory";
