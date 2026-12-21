@@ -229,14 +229,27 @@ bool GeigerUdpRx::logOk() {
   return _log.take(corium::fastMillis(), 60000UL, UDPRX_LOG_MAX);
 }
 
+// Still counted for loss, never handed to collect()
+void GeigerUdpRx::creditLate(uint32_t n) {
+  _gap_filled  += n;
+  _local_count += n;
+  _collected   += n;
+  gcounter.add_late(n);
+}
+
 // A gap up to 1024 is credited now, up to 65535 is drained in, anything bigger is a resync
+// Under 65536 but a minute or more old goes to totals only
 uint32_t GeigerUdpRx::creditForwardGap(const ProducerRecord* p, uint32_t count,
                                        uint32_t ts_ms) {
   uint32_t gap = count - p->last_counter - 1;
+  uint32_t dt_ms = ts_ms - p->last_ts_ms;
+  if (dt_ms >= 60000 && gap <= UDPRX_DRAIN_MAX) {
+    creditLate(gap);
+    return 0;
+  }
   if (gap <= 1024) return gap;
   if (gap <= UDPRX_DRAIN_MAX) {
-    uint32_t dt_ms = ts_ms - p->last_ts_ms;
-    if (dt_ms > 100 && dt_ms < 60000) {
+    if (dt_ms > 100) {
       _drain_pending += (float)gap;
       if (_drain_pending > UDPRX_DRAIN_MAX) _drain_pending = UDPRX_DRAIN_MAX;
       float r = (float)gap * 1000.0f / (float)dt_ms;
@@ -294,8 +307,8 @@ void GeigerUdpRx::creditClicks(uint32_t credit, uint32_t gap_credit, const Produ
     Counter::on_pulse_batch(1, now_us, 0);
   } else {
     uint32_t dt_ms = ts_ms - p->last_ts_ms;
-    uint32_t span_us = ((int32_t)dt_ms > 0 && dt_ms < 60000)
-                        ? dt_ms * 1000UL : 1000000UL;
+    // under 60 s here
+    uint32_t span_us = dt_ms ? dt_ms * 1000UL : 1000000UL;
     Counter::on_pulse_batch((uint16_t)credit, now_us, span_us);
   }
 }

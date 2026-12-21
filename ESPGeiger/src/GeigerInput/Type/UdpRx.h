@@ -133,6 +133,7 @@ private:
   void processDatagram(uint8_t* buf, size_t len);
   void processClick(const uint8_t* buf, ProducerRecord* p, uint32_t now_ms);
   uint32_t creditForwardGap(const ProducerRecord* p, uint32_t count, uint32_t ts_ms);
+  void creditLate(uint32_t n);
   bool producerRestarted(const ProducerRecord* p, uint32_t count, uint32_t ts_ms);
   bool logOk();
   void creditClicks(uint32_t credit, uint32_t gap_credit, const ProducerRecord* p,

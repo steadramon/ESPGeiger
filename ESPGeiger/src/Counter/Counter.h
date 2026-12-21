@@ -92,6 +92,8 @@ class Counter : public CounterMaths {
       static void CORIUM_ISR_ATTR on_pulse(uint32_t now_us);
       // spread over span_us, last at end_us
       static uint16_t on_pulse_batch(uint16_t count, uint32_t end_us, uint32_t span_us);
+      // Heard too late for a rate, totals only
+      void add_late(uint32_t n);
       // Takes back the pulses of a junk second
       static void drop_pulses(uint32_t n);
       // Same order as the pref options

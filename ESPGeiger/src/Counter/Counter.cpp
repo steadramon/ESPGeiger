@@ -428,6 +428,12 @@ void CORIUM_TICK_ATTR Counter::secondticker(uint32_t uptime_s) {
   _pending_work |= PENDING_SECOND;
 }
 
+void Counter::add_late(uint32_t n) {
+  add_wrapped(total_clicks, total_clicks_rollover, n);
+  _sec_counts += n;
+  if (_lifetime_enabled) add_wrapped(total_clicks_lifetime, total_clicks_lifetime_rollover, n);
+}
+
 void Counter::second_work() {
 #if !GEIGER_IS_TEST(GEIGER_TYPE)
   uint32_t run = _second_up;
