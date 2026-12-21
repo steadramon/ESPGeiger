@@ -243,7 +243,7 @@ fetch('/clicks').then(r=>r.json()).then(o=>{
   $('hsT').textContent=T.toLocaleString();
   $('hsY').textContent=Y.toLocaleString();
   var es=Math.max(0,N-o.start),
-      h60=rlv>=3600000&&es>=3600,
+      h60=rlv>=3600000&&es>=3600&&bs<=curB-rlv,
       cpmA=h60?((o.last_day[1]||0)*(60-new Date().getUTCMinutes())/60+(o.last_day[0]||0))/60
               :es>0?sum*60/Math.min(es,86400):0,
       M=N%86400,
