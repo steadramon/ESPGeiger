@@ -22,6 +22,7 @@
 #if GEIGER_IS_SERIAL(GEIGER_TYPE) && !GEIGER_IS_TEST(GEIGER_TYPE)
 
 #include "Corium/Logger/Logger.h"
+#include "Corium/Platform/Chip.h"
 #include "Corium/Prefs/Prefs.h"
 #include "Corium/Util/MathUtil.h"
 #include "GeigerPrefs/GeigerKeys.h"
@@ -29,8 +30,13 @@
 #include "Counter/Tube.h"
 #include "GeigerInput/SerialFormat.h"
 
+#if CORIUM_HAS_TIMER1 || defined(CORIUM_LINUX)
 // 64 bytes gives the isr some margin at 115200
 static GeigerPort<64> s_port;
+#else
+// a page can hold the loop 5 s: 6 lines of 62, ~6 edges a char
+static GeigerPort<384, 384 * 6> s_port;
+#endif
 
 GeigerSerial::GeigerSerial() {
 };
@@ -104,6 +110,20 @@ void GeigerSerial::drop_line() {
   bad_line();
 }
 
+void GeigerSerial::check_overflow() {
+  if (s_port.overflow()) {
+    _cut = true;
+    if (_cut_log.take(corium::fastMillis(), 60000UL, 1)) {
+      corium::Log::console(PSTR("GeigerSerial: receive overflow, lines lost"));
+    }
+  }
+  // the last line is short, don't join the next to it
+  if (_cut && !s_port.available()) {
+    clear_line();
+    _cut = false;
+  }
+}
+
 void GeigerSerial::pullSerial() {
   static_assert(sizeof(_serial_buffer) < 256,
                 "maxRead is uint8_t: a 256-byte buffer truncates it to 0 and stops all input");
@@ -130,6 +150,7 @@ void GeigerSerial::pullSerial() {
     }
   }
   if (got_any) _rx_ms = corium::fastMillis();
+  check_overflow();
 }
 
 #ifdef CORIUM_LINUX

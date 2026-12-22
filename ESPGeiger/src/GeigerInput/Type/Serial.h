@@ -74,6 +74,9 @@ class GeigerSerial final : public GeigerInput
     int _held = 0;
     bool _cps_slow = false;
     bool _late = false;   // the last line was one, _held is its cps less what cpm counted
+    bool _cut = false;
+    LogGate _cut_log{1};
+    void check_overflow();
     bool _ok = false;
     LogGate _drain_log{1};
     void drainPort();
