@@ -408,8 +408,9 @@ static void boot_pins() {
   gcounter.set_tx_pin((int)corium::Prefs::getInt("counter", K_TX_PIN));
 #endif
 #ifdef NO_PCNT_ENV
-  // Stored so a plain bin keeps the interrupt. Committed here, a save's callback can't commit
-  if (corium::Prefs::getBool("counter", K_COUNT_KEPT)) return;
+  // Stored so a plain bin keeps the interrupt, not over a damaged file
+  // Committed here, a save's callback can't commit
+  if (corium::Prefs::getBool("counter", K_COUNT_KEPT) || corium::Prefs::damaged("counter")) return;
   if (!corium::Prefs::put("counter", K_COUNT_KEPT, "1") || !corium::Prefs::commit(false))
     corium::Log::console(PSTR("Counter: interrupt not kept, next boot tries again"));
 #endif
