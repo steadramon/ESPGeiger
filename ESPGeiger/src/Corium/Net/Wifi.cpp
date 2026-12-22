@@ -1344,6 +1344,7 @@ bool corium::Wifi::pinBssid(const uint8_t* b, uint8_t ch) {
   c.sta.bssid_set = b != nullptr;
   if (b) memcpy(c.sta.bssid, b, 6);
   c.sta.channel = ch;
+  if (!corium::Wifi::connectedRaw()) (void)WiFi.disconnect(false, false);   // as testJoin
   (void)esp_wifi_set_storage(WIFI_STORAGE_RAM);   // before the set, else it reaches NVS
   return esp_wifi_set_config(WIFI_IF_STA, &c) == ESP_OK && WiFi.reconnect();
 #endif
