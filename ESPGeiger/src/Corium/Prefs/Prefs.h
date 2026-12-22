@@ -252,6 +252,7 @@ public:
   static int32_t     getInt   (const char* module, const char* key);
   static uint32_t    getUInt  (const char* module, const char* key);
   static bool        getBool  (const char* module, const char* key);
+  static bool        damaged  (const char* module);   // file set aside, runs on defaults
   static float       getFloat (const char* module, const char* key);
 
   // put and commit from the loop task only. A put frees the string getString() gave for that key
