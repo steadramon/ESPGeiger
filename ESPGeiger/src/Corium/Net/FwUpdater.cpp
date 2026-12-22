@@ -307,7 +307,8 @@ void FwUpdater::loop(unsigned long now) {
   } else if (!timed()) {
     autoStep();   // a recall the page found
   } else if (!_ran) {
-    if (reached(now, _first)) start(now);
+    // auto can be ticked weeks in
+    if (reachedMax(now, _first, FWU_FIRST_MIN * 60000UL)) start(now);
     else Registry::dueAt(this, _first);   // a post came before the board's minute
   } else if ((uint32_t)(now - _lastMs) >= FWU_CHECK_H * 3600000UL) {
     start(now);
