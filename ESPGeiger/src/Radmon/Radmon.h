@@ -53,6 +53,8 @@ class Radmon : public corium::HttpPoster {
   private:
     uint16_t _interval_s = RADMON_INTERVAL;
     // last sent
+    uint32_t _who = 0;   // login
+    bool _fuzz = false;
     float _lat = 0, _lon = 0, _ratio = 0;
     int _warn = -1, _alert = -1;
     bool _on_due = false;   // alerts on, after warn/alert
