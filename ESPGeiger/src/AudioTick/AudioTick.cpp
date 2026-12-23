@@ -31,6 +31,7 @@
 #include "App/AppConfig.h"
 #include "Corium/Platform/Chip.h"
 #include "Corium/System/PinSafety.h"
+#include "Corium/System/SilentUpdate.h"
 #include "Corium/Util/MathUtil.h"
 #include "Corium/Util/StringUtil.h"
 #include "Corium/Util/Debounce.h"
@@ -283,7 +284,7 @@ void AudioTick::begin() {
   mute_btn_start();
   corium::Log::console(PSTR("Tick: I2S ready (BCLK=%u WS=%u DOUT=%u)"),
                        (unsigned)_bclk, (unsigned)_ws, (unsigned)_dout);
-  playBootChime();
+  if (!corium::SilentUpdate::silent()) playBootChime();
 }
 
 // Only runs when posted, by the mute button

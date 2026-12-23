@@ -34,6 +34,8 @@ A version can be withdrawn or recalled by the server. A withdrawn version shows 
 
 **Install updates automatically** is in the **Firmware update** box on Config, System. It is on for a new install and off on a device that already had settings, so an update to 0.15 leaves it as it was. A release candidate has it on for every device until you turn it off, so it moves to the next one and then to the release by itself. On the release a device that already had settings goes back to off, unless you changed something in the **Firmware update** box while it was on. It installs only between **Install window opens** and **Install window closes**, in the device's own time (the time zone on the Network Config page), 2 to 5 by default. Each device takes its own minute in the window and tries a version once per window. With no clock set it waits.
 
+An automatic install is silent. The update, startup and WiFi sounds and the boot chime stay off for an hour from its start. Alarms and HV faults still sound.
+
 ## Manual update
 
 ### 1. Download the firmware

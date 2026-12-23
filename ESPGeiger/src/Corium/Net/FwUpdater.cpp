@@ -32,6 +32,7 @@
 #include "Corium/System/BootGuard.h"
 #include "Corium/System/DeviceInfo.h"
 #include "Corium/System/Lifecycle.h"
+#include "Corium/System/SilentUpdate.h"
 #include "Corium/System/Spread.h"
 #include "Corium/System/UpdateTrial.h"
 #include "Corium/System/Uptime.h"
@@ -599,6 +600,7 @@ Refuse FwUpdater::install(How how, bool back) {
     if (r != REF_BUSY && r != REF_CHECK) _ref = r;   // an install that runs keeps its own word
     return r;
   }
+  SilentUpdate::mark(how == HOW_AUTO || how == HOW_RECALL);
   _inst = true;
   _ref = REF_OK;
   start(fastMillis());
