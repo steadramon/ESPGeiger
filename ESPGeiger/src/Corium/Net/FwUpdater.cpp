@@ -731,8 +731,11 @@ void FwUpdater::autoStep() {
   uint32_t sha4, id;
   memcpy(&sha4, target(_man, p).sha, sizeof(sha4));
   uint32_t wait = autoWait(how, sha4, &id);
+  if (wait == WIN_NEVER) return;
   if (wait) {
-    if (wait != WIN_NEVER) Registry::dueIn(this, (wait < FWU_AUTO_TICK_S ? wait : FWU_AUTO_TICK_S) * 1000UL);
+    // the last wait ends on the board's own second
+    uint32_t s = wait <= FWU_AUTO_TICK_S ? wait + 1 + spread(PSTR("fws"), FWU_AUTO_SEC) : FWU_AUTO_TICK_S;
+    Registry::dueIn(this, s * 1000UL);
     return;
   }
   Kept k;
