@@ -333,7 +333,10 @@ void FwUpdater::dropJob() {
 void FwUpdater::done(Result r) {
   dropJob();
   _result = r;
-  if (r == NO_MANIFEST || r == OLDER) _has = false;
+  if (r == NO_MANIFEST || r == OLDER) {
+    _has = false;
+    _okS = (uint32_t)Uptime::seconds();
+  }
   if (_inst) endInst(REF_RECHECK);
 }
 
@@ -506,7 +509,7 @@ void FwUpdater::got_man_sig() {
   Err e = parseManifest(j.text, j.n, j.env, j.chan, keyKid(j.kept, j.chan), &j.man);
   if (e == E_OK) e = accept(j.man, j.kept, (uint32_t)Clock::BUILT_EPOCH, Clock::synced ? Clock::epoch() : 0);
   if (e == E_OLD) {
-    Log::console(PSTR("fw: manifest is older than this build"));
+    Log::console(PSTR("fw: no update, this build is newer than the release"));
     done(OLDER);
     return;
   }
