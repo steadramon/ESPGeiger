@@ -165,7 +165,8 @@ static const char HEAD_THEME[] PROGMEM =
   "</title><script src=/theme.js" CORIUM_CACHE_BUST "></script></head><body>"
   "<button class=themetoggle aria-label=\"Toggle theme\" onclick=theme()></button>";
 static const char SAFE_THEME[] PROGMEM =
-  " (safe mode)</title><script>var byID=t=>document.getElementById(t),Q=s=>document.querySelectorAll(s),mk=t=>document.createElement(t)</script></head><body>";
+  " (safe mode)</title><script>var byID=t=>document.getElementById(t),Q=s=>document.querySelectorAll(s),mk=t=>document.createElement(t)</script>"
+  "<script src=/theme.js" CORIUM_CACHE_BUST "></script></head><body>";   // for waitBack
 static const char HEAD_H1[] PROGMEM =
   "<div class=devhead>"
   "<h1><svg viewBox='0 0 512 512' style='width:1.4em;height:1.4em;flex:0 0 auto'>";
