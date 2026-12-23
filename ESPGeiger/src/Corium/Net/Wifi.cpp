@@ -682,6 +682,12 @@ bool corium::Wifi::testJoin(uint32_t ms) {
     return true;
   }
   WiFi.setAutoReconnect(false);
+#ifdef ESP32
+  if (!corium::Wifi::connectedRaw()) {
+    (void)WiFi.disconnect(false, false);   // no new config while it's connecting
+    s_reason = 0;
+  }
+#endif
   if (!begin_ram(s_creds->ssid, s_creds->pass)) {
     // still on the old one
     corium::Log::console(PSTR("WiFi: Join test: %s"), fail_text(EGPortal::JOIN_REFUSED));
