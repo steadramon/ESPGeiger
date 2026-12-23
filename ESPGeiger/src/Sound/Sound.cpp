@@ -35,6 +35,7 @@
 #include "Corium/Prefs/Prefs.h"
 #include "Corium/System/FastMillis.h"
 #include "Corium/System/Lifecycle.h"
+#include "Corium/System/Yield.h"
 
 Sound sound;
 CORIUM_REGISTER_MODULE(sound)
@@ -256,7 +257,10 @@ void Sound::setup_portal() {
 void Sound::play_out(uint8_t id) {
   play(id);
   unsigned long t0 = corium::fastMillis();
-  while (TunePlayer::poll((uint32_t)micros()) && corium::fastMillis() - t0 < PLAY_OUT_MAX_MS) delay(1);
+  while (TunePlayer::poll((uint32_t)micros()) && corium::fastMillis() - t0 < PLAY_OUT_MAX_MS) {
+    corium::wdtFeed();   // 5 s is the watchdog too
+    delay(1);
+  }
   TunePlayer::stop();
 }
 
