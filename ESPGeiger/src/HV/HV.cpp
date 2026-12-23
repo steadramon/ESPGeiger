@@ -50,6 +50,16 @@
 #endif
 #endif
 #endif
+#if defined(ESPG_HV_ADC) && CORIUM_ARDUINO3 && CORIUM_ESP32_CLASSIC
+#define HV_OWN_CALI 1
+#else
+#define HV_OWN_CALI 0
+#endif
+#if HV_OWN_CALI
+#include "esp_adc/adc_cali.h"
+#include "esp_adc/adc_cali_scheme.h"
+#include "esp_adc/adc_oneshot.h"
+#endif
 #include "GeigerInput/GeigerInput.h"
 #if !GEIGER_IS_PULSE(GEIGER_TYPE)
 #error "ESPG_HV needs a pulse build"
@@ -744,10 +754,40 @@ void HV::check_guard() {
 #endif
 
 #ifdef ESPG_HV_ADC
+#if HV_OWN_CALI
+static adc_cali_handle_t s_cali = nullptr;
+static bool s_cali_looked = false;
+
+// no eFuse cal: core 3 reads 0, core 2 took 1100 mV
+static uint32_t adc_mv(uint8_t pin) {
+  if (!s_cali_looked) {
+    s_cali_looked = true;
+    adc_cali_line_fitting_efuse_val_t ef;
+    adc_unit_t unit;
+    adc_channel_t chan;
+    if (adc_cali_scheme_line_fitting_check_efuse(&ef) == ESP_OK && ef == ADC_CALI_LINE_FITTING_EFUSE_VAL_DEFAULT_VREF &&
+        adc_oneshot_io_to_channel(pin, &unit, &chan) == ESP_OK) {
+      adc_cali_line_fitting_config_t cfg = {};
+      cfg.unit_id = unit;
+      cfg.atten = ADC_ATTEN_DB_12;   // as analogRead
+      cfg.bitwidth = ADC_BITWIDTH_12;
+      cfg.default_vref = 1100;
+      (void)adc_cali_create_scheme_line_fitting(&cfg, &s_cali);
+    }
+  }
+  if (!s_cali) return analogReadMilliVolts(pin);
+  int mv = 0;
+  (void)adc_cali_raw_to_voltage(s_cali, analogRead(pin), &mv);
+  return (uint32_t)mv;
+}
+#endif
+
 // Median gets rid of the ADC spikes from WiFi
 void HV::sample_adc() {
   if (_adc_n >= HV_ADC_MAX) return;
-#if CORIUM_HAS_ADC_MV
+#if HV_OWN_CALI
+  _adc[_adc_n++] = adc_mv(GEIGER_VFEEDBACKPIN);
+#elif CORIUM_HAS_ADC_MV
   _adc[_adc_n++] = analogReadMilliVolts(GEIGER_VFEEDBACKPIN);   // calibrated, ratio in mV
 #else
   _adc[_adc_n++] = analogRead(GEIGER_VFEEDBACKPIN);
