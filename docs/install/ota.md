@@ -19,6 +19,9 @@ Set a [web password](/install/setup) first: without one, anyone on your network 
 
 ## Update from the Update page
 
+An ESP32-C3 or ESP32-S3 still on 0.12.0 or 0.12.1 can't take any file on its
+Update page. Use the [web installer](/install/flash).
+
 The **Update** page opens with a **Firmware** box: the version you run and its channel (stable, or preview on a release candidate), the latest version the update server has for this build, and when the last check was. **Check now** asks again. With **Install updates automatically** on, the device also checks by itself, the first time within 30 minutes of starting and then every 12 hours. With it off, the device checks only when the Update page opens, at most once in 12 hours, or by itself in safe mode. It asks `fw.espgeiger.com` over plain HTTP for a short list for its own build. The list and the image are signed, and the device installs only an image that matches both.
 
 When a newer version is open for this board, an **Install** button appears. New versions open for boards in stages over a number of days, each board at its own time. Until then the box says when it opens for this board, and **Install ... now anyway** goes sooner. With no clock set it can't say when, and offers the same button. Nothing new is offered in [safe mode](/configuration/safemode).
