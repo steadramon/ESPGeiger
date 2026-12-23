@@ -212,8 +212,9 @@ bool corium::Wifi::clearSavedCreds() {
   struct station_config c;
   bool ok = wifi_station_get_config_default(&c) && !c.ssid[0];
 #else
-  // disconnect(true, true) only erases with STA up, eraseAP() works in any mode
-  bool ok = WiFi.eraseAP();
+  // core 3 erases only with the STA started, the idf call just needs the driver
+  if (WiFi.getMode() == WIFI_MODE_NULL) (void)WiFi.enableSTA(true);
+  bool ok = esp_wifi_restore() == ESP_OK;
 #endif
   ok &= corium::Fs::remove(WIFI_BACKUP_PATH);
   ok &= corium::Fs::remove(NET_BACKUP_PATH);
