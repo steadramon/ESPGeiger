@@ -130,6 +130,15 @@ void GeigerUdpRx::onPrefsSaved() {
   }
   if (old_mode != _mode || strcmp(old_pin, _pinned_chipid) != 0) {
     unlatch();
+    _producers_seen = 0;   // back to one later is a fresh start, not a gap
+    _env_at.clear();
+    if (_draining) {   // the old sender's, totals only
+      creditLate(_drain_pending);
+      _drain_pending = 0;
+      _drain_rate    = 0.0f;
+      _drain_partial = 0.0f;
+      _draining      = false;
+    }
   }
   if (old_rx_mode != _rx_mode && _udp) {
     corium::Wifi::rxSleep(_rx_mode);
