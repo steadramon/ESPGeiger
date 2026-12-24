@@ -161,7 +161,7 @@ class Counter : public CounterMaths {
       // Web OTA keeps the second ticker going, stop so it doesn't log a run of zero seconds
       void stop_for_ota() {
         _running = false;
-        if (_lifetime_enabled) (void)save_lifetime();
+        if (_lifetime_enabled || (_pending_work & PENDING_SAVE)) (void)save_lifetime();
         if (_input) _input->stopForOTA();
       }
       void restart_after_ota() {
@@ -208,7 +208,10 @@ class Counter : public CounterMaths {
       uint32_t clicks_yesterday = 0;
       uint32_t total_clicks_lifetime = 0;
       uint32_t total_clicks_lifetime_rollover = 0;
-      void set_lifetime_enabled(bool on) { _lifetime_enabled = on; }
+      void set_lifetime_enabled(bool on) {
+        if (_running && _lifetime_enabled && !on) _pending_work |= PENDING_SAVE;
+        _lifetime_enabled = on;
+      }
       bool get_lifetime_enabled() const { return _lifetime_enabled; }
       void set_lifetime_clicks(uint32_t v) { total_clicks_lifetime = v; }
       void set_lifetime_rollover(uint32_t v) { total_clicks_lifetime_rollover = v; }
