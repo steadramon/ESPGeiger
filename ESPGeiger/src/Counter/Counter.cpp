@@ -143,7 +143,7 @@ uint16_t Counter::on_pulse_batch(uint16_t count, uint32_t end_us, uint32_t span_
   // synthetic timestamps, so min_pulse_us is left alone
   if (!s_pulse_ring || count == 0) return 0;
   uint32_t step = (count > 1) ? (span_us / count) : 0;
-  if (count > PULSE_RING_SIZE - 1) count = PULSE_RING_SIZE - 1;   // the newest, as far apart as they were
+  if (count > PULSE_RING_SIZE) count = PULSE_RING_SIZE;   // the newest, as far apart as they were
   uint32_t t = end_us - (uint32_t)(count - 1) * step;
   corium::IsrLock::enter(s_pulse_mux);
   for (uint16_t i = 0; i < count; i++) {
