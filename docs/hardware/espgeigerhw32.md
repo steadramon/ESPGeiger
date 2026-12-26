@@ -49,6 +49,16 @@ Differences from ESPGeiger-HW:
 - A microSD socket for logging. Insert the card before power-up: a missing card is looked for once at boot. A card that fails later is remounted by itself. The SD pins share the header's RX/TX, so the header UART isn't used.
 - No [Pulse Out](/output/pulseout) or [Alert Out](/output/alertout).
 
+## If it won't start
+
+A bad update normally goes back to the old firmware by itself. If the board still won't start, put ESPGeiger back over USB:
+
+1. Plug the USB-C port into a computer and open [install.espgeiger.com](https://install.espgeiger.com) in Chrome or Edge.
+2. Pick **ESPGeiger-HW32** and click Install.
+3. Leave **Erase device** unticked, so the settings and WiFi are kept.
+
+Tick **Erase device** only if that doesn't help. It wipes everything, the HV settings too, so take an [export](/configuration#config-import--export) first if its web page still opens.
+
 ## Board revision
 
 The firmware tells the Proto and v1 boards apart at boot from a pull-up on the button pin that only v1 has. The `/info` page shows **Board: HW32 Proto** or **HW32 v1**. If it can't tell, it says Proto.
