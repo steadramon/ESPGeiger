@@ -357,13 +357,13 @@ CORIUM_TICK_COLD uint32_t Counter::clock_read() {
 
 inline void Counter::lifetime_tick(int counts) {
   add_wrapped(total_clicks_lifetime, total_clicks_lifetime_rollover, counts);
+  _life_saved_s++;
   if (!--s_life_left) life_work();
 }
 
 // Lifetime seconds are counted ticks, not taken from the clock
 CORIUM_TICK_COLD void Counter::life_work() {
   s_life_left = RTC_STASH_S;
-  _life_saved_s += RTC_STASH_S;
   _pending_work |= PENDING_RTC;
   s_save_s += RTC_STASH_S;
   if (s_save_s >= LIFETIME_SAVE_S) {
