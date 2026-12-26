@@ -212,8 +212,9 @@ bool corium::Wifi::clearSavedCreds() {
   struct station_config c;
   bool ok = wifi_station_get_config_default(&c) && !c.ssid[0];
 #else
-  // disconnect(true, true) only erases with STA up, eraseAP() works in any mode
-  bool ok = WiFi.eraseAP();
+  // core 3 erases only with the STA started, the idf call just needs the driver
+  if (WiFi.getMode() == WIFI_MODE_NULL) (void)WiFi.enableSTA(true);
+  bool ok = esp_wifi_restore() == ESP_OK;
 #endif
   ok &= corium::Fs::remove(WIFI_BACKUP_PATH);
   ok &= corium::Fs::remove(NET_BACKUP_PATH);
@@ -682,6 +683,12 @@ bool corium::Wifi::testJoin(uint32_t ms) {
     return true;
   }
   WiFi.setAutoReconnect(false);
+#ifdef ESP32
+  if (!corium::Wifi::connectedRaw()) {
+    (void)WiFi.disconnect(false, false);   // no new config while it's connecting
+    s_reason = 0;
+  }
+#endif
   if (!begin_ram(s_creds->ssid, s_creds->pass)) {
     // still on the old one
     corium::Log::console(PSTR("WiFi: Join test: %s"), fail_text(EGPortal::JOIN_REFUSED));
@@ -1344,6 +1351,7 @@ bool corium::Wifi::pinBssid(const uint8_t* b, uint8_t ch) {
   c.sta.bssid_set = b != nullptr;
   if (b) memcpy(c.sta.bssid, b, 6);
   c.sta.channel = ch;
+  if (!corium::Wifi::connectedRaw()) (void)WiFi.disconnect(false, false);   // as testJoin
   (void)esp_wifi_set_storage(WIFI_STORAGE_RAM);   // before the set, else it reaches NVS
   return esp_wifi_set_config(WIFI_IF_STA, &c) == ESP_OK && WiFi.reconnect();
 #endif

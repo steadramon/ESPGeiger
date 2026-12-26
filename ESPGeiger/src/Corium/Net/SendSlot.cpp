@@ -21,6 +21,7 @@
 #include "Corium/System/Clock.h"
 #include "Corium/System/FastMillis.h"
 #include "Corium/System/DeviceInfo.h"
+#include "Corium/Util/Fnv.h"
 
 // 64 claim bits kept as two halves, so no uint64 shift helper is needed
 static uint32_t s_claimed_lo = 0;
@@ -85,30 +86,28 @@ static uint8_t orbit_dist(uint8_t s, uint8_t orbit_n, uint8_t step60, const uint
   return dist;
 }
 
-// second of the minute (up to last) farthest from the claimed ones, middle of the largest gap
-// orbit = as near as its nearest second, app seconds as near as can be
-// ties: farthest from the claim before, then by chip. First is the chip's own second
-static uint16_t farthest(uint16_t last, uint8_t step60) {
+// second of the minute (up to last) clear of the claimed ones, else as clear as can be
+// level ones by chip and claims, so chips on the same second part on the next
+static uint16_t pick(uint16_t last, uint8_t step60) {
   const uint8_t orbit_n = orbit_length(step60);
   uint8_t gap[60];
-  uint16_t key[60], best = 0;   // 0 = not a second to take
+  uint8_t key[60] = {}, best = 0;   // 0 = not a second to take
   claim_gaps(gap);
   const bool claims = s_claimed_lo || s_claimed_hi;
-  // level ones counted on from the claim before
-  const uint8_t from = claims ? (s_last + 1) % 60 : 0;
-  for (uint8_t i = 0; i < 60; i++) {
-    const uint8_t c = (from + i) % 60;
-    key[i] = 0;
-    if (c < CORIUM_SENDSLOT_FIRST || c > last) continue;
-    key[i] = 1 + orbit_dist(c, orbit_n, step60, gap) * 32 + (claims ? apart(c, s_last) : 0);
-    if (key[i] > best) best = key[i];
+  for (uint8_t c = 0; c < 60 && c <= last; c++) {
+    const uint8_t d = orbit_dist(c, orbit_n, step60, gap);
+    key[c] = 1 + (d > CORIUM_SENDSLOT_CLEAR ? CORIUM_SENDSLOT_CLEAR + 1 : d);
+    if (claims && d > 1 && apart(c, s_last) >= CORIUM_SENDSLOT_PAIR) key[c] += 64;
+    if (key[c] > best) best = key[c];
   }
-  uint16_t level = 0;
-  for (uint8_t i = 0; i < 60; i++) level += key[i] == best;
-  level = (corium::DeviceInfo::chipHash() >> (claims ? 20 : 16)) % level;   // other bits, or the later ones follow the first
-  uint8_t i = 0;
-  for (; key[i] != best || level; i++) level -= key[i] == best;
-  return (from + i) % 60;
+  uint8_t level = 0;
+  for (uint8_t c = 0; c < 60; c++) level += key[c] == best;
+  uint32_t h = corium::DeviceInfo::chipHash();   // the first is the chip's own second
+  if (claims) h = (h ^ s_claimed_lo ^ s_claimed_hi) * FNV_PRIME;
+  level = (h >> 16) % level;
+  uint8_t c = 0;
+  for (; key[c] != best || level; c++) level -= key[c] == best;
+  return c;
 }
 
 uint32_t corium::SendSlot::initialOffset(uint32_t interval_ms) {
@@ -125,7 +124,7 @@ uint32_t corium::SendSlot::initialOffset(uint32_t interval_ms) {
   const uint8_t step60 = (uint8_t)(interval_s % 60);
 
   // claims go by second of the minute, long interval has the whole of it
-  uint16_t sec = farthest(avail < 59 ? avail : 59, step60);
+  uint16_t sec = pick(avail < 59 ? avail : 59, step60);
   sec += 60 * ((chip >> 12) % ((avail - sec) / 60 + 1));
   orbit_claim(sec, step60, true);
   s_last = sec % 60;

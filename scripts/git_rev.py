@@ -4,7 +4,7 @@ import time
 revision = ""
 try:
     revision = (
-        subprocess.check_output(["git", "describe", "--always"], stderr=subprocess.DEVNULL)
+        subprocess.check_output(["git", "describe", "--always", "--abbrev=7"], stderr=subprocess.DEVNULL)
         .strip()
         .decode("utf-8")
     )

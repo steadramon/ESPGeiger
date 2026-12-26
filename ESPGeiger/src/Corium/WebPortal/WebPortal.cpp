@@ -165,7 +165,8 @@ static const char HEAD_THEME[] PROGMEM =
   "</title><script src=/theme.js" CORIUM_CACHE_BUST "></script></head><body>"
   "<button class=themetoggle aria-label=\"Toggle theme\" onclick=theme()></button>";
 static const char SAFE_THEME[] PROGMEM =
-  " (safe mode)</title><script>var byID=t=>document.getElementById(t),Q=s=>document.querySelectorAll(s),mk=t=>document.createElement(t)</script></head><body>";
+  " (safe mode)</title><script>var byID=t=>document.getElementById(t),Q=s=>document.querySelectorAll(s),mk=t=>document.createElement(t)</script>"
+  "<script src=/theme.js" CORIUM_CACHE_BUST "></script></head><body>";   // for waitBack
 static const char HEAD_H1[] PROGMEM =
   "<div class=devhead>"
   "<h1><svg viewBox='0 0 512 512' style='width:1.4em;height:1.4em;flex:0 0 auto'>";
@@ -1059,31 +1060,17 @@ void corium::WebPortal::hOutputs(EGHttpRequest& req, EGHttpResponse& res, void*)
 void corium::WebPortal::hVars(EGHttpRequest& req, EGHttpResponse& res, void*) {
   (void)req;
   res.beginChunked(200, FPSTR(HTTP_CT_JSON));
-  res.sendChunk(F("{"));
-  bool first = true;
-  for (corium::MeasureIter it(corium::M_OUT_VARS); it.next(); ) {
-    const corium::Measure& m = it.row();
-    char raw[64];
-    if (corium::m_format_display(m, it.value(), raw, sizeof(raw)) == 0) continue;
-    bool str = m.kind == corium::M_STR;
-    const char* shown = raw;
-    char esc[6 * (sizeof(raw) - 1) + 1];   // escaped worst case
-    if (str) {
-      egesc_json(esc, sizeof(esc), raw);
-      shown = esc;
-    }
-    char head[40];
-    int n = snprintf_P(head, sizeof(head),
-                       str ? PSTR("%s\"%s\":\"") : PSTR("%s\"%s\":"),
-                       first ? PSTR("") : PSTR(","), m.id);
-    if (n <= 0 || (size_t)n >= sizeof(head)) continue;
-    res.sendChunk(head, (size_t)n);
-    res.sendChunk(shown, strlen(shown));
-    if (str) res.sendChunk(F("\""));
-    first = false;
-  }
-  res.sendChunk(F("}"));
+  char buf[256];
+  EGJson j(buf, sizeof(buf), sendPart, &res);
+  j.map_begin();
+  corium::m_json_display(j, false, corium::M_OUT_VARS);
+  j.map_end();
+  j.flush();
   res.endChunked();
+}
+
+void corium::WebPortal::sendPart(void* res, const char* s, size_t n) {
+  static_cast<EGHttpResponse*>(res)->sendChunk(s, n);
 }
 
 // a line past buf goes again on the heap, never dropped

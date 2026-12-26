@@ -56,7 +56,7 @@ static unsigned long s_link_at = 0;
 static unsigned long s_offline_retry_at = 0;
 static const uint32_t WIFI_RETRY_MS = 30000UL;
 static const uint32_t WIFI_LINK_MS = 60000UL;   // refresh rssi + ip
-static const uint32_t WIFI_BACKUP_MS = 300000UL;   // Once up this long after boot, the backups are removed
+static const uint32_t WIFI_BACKUP_MS = 300000UL;   // Once linked this long, the backups are removed
 static const uint32_t WIFI_OFFLINE_RETRY_MS = 120000UL;   // while disabled, try the saved network this often
 
 // An automatic restart mustn't be a way out of safe mode
@@ -158,6 +158,6 @@ bool corium::Wifi::look(unsigned long now) {
   // A join test owns the link until it's done, offline too
   if (!corium::Wifi::testing()) watch_link(st, now);
 
-  if (!corium::Wifi::backupGraceDone && corium::Wifi::connected && now - CORIUM_MS_START > WIFI_BACKUP_MS) clear_backups_once_stable();
+  if (!corium::Wifi::backupGraceDone && corium::Wifi::connected && corium::Wifi::stableFor(WIFI_BACKUP_MS)) clear_backups_once_stable();
   return corium::Wifi::connected != prev;
 }

@@ -67,7 +67,7 @@ err_t on_stack(void (*fn)(C*), C& m) {
 void to_addr(const ip_addr_t& ip, EGTcpAddr* a) {
   *a = EGTcpAddr();
 #if LWIP_IPV6
-  if (IP_IS_V6(&ip)) {
+  if (IP_IS_V6_VAL(ip)) {
     a->v6 = 1;
     memcpy(a->b, ip_2_ip6(&ip)->addr, 16);
     return;

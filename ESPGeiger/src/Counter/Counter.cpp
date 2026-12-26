@@ -142,14 +142,14 @@ inline bool Counter::udp_heard() { return udp_rx()->heard(); }
 uint16_t Counter::on_pulse_batch(uint16_t count, uint32_t end_us, uint32_t span_us) {
   // synthetic timestamps, so min_pulse_us is left alone
   if (!s_pulse_ring || count == 0) return 0;
-  if (count > PULSE_RING_SIZE - 1) count = PULSE_RING_SIZE - 1;
   uint32_t step = (count > 1) ? (span_us / count) : 0;
+  if (count > PULSE_RING_SIZE) count = PULSE_RING_SIZE;   // the newest, as far apart as they were
   uint32_t t = end_us - (uint32_t)(count - 1) * step;
   corium::IsrLock::enter(s_pulse_mux);
   for (uint16_t i = 0; i < count; i++) {
     s_pulse_ring[s_pulse_head] = t;
     s_pulse_head = (s_pulse_head + 1) & PULSE_RING_MASK;
-    if (s_pulse_count < PULSE_RING_SIZE) s_pulse_count++;
+    if (s_pulse_count < PULSE_RING_SIZE) s_pulse_count = s_pulse_count + 1;
     t += step;
   }
   corium::IsrLock::leave(s_pulse_mux);
@@ -180,7 +180,7 @@ void CORIUM_ISR_ATTR Counter::on_pulse(uint32_t now_us) {
   if (s_pulse_ring) {
     s_pulse_ring[s_pulse_head] = now_us;
     s_pulse_head = (s_pulse_head + 1) & PULSE_RING_MASK;
-    if (s_pulse_count < PULSE_RING_SIZE) s_pulse_count++;
+    if (s_pulse_count < PULSE_RING_SIZE) s_pulse_count = s_pulse_count + 1;
   }
   corium::IsrLock::leaveIsr(s_pulse_mux);
 }
@@ -357,13 +357,13 @@ CORIUM_TICK_COLD uint32_t Counter::clock_read() {
 
 inline void Counter::lifetime_tick(int counts) {
   add_wrapped(total_clicks_lifetime, total_clicks_lifetime_rollover, counts);
+  _life_saved_s++;
   if (!--s_life_left) life_work();
 }
 
 // Lifetime seconds are counted ticks, not taken from the clock
 CORIUM_TICK_COLD void Counter::life_work() {
   s_life_left = RTC_STASH_S;
-  _life_saved_s += RTC_STASH_S;
   _pending_work |= PENDING_RTC;
   s_save_s += RTC_STASH_S;
   if (s_save_s >= LIFETIME_SAVE_S) {
@@ -428,9 +428,15 @@ void CORIUM_TICK_ATTR Counter::secondticker(uint32_t uptime_s) {
   _pending_work |= PENDING_SECOND;
 }
 
+void Counter::add_late(uint32_t n) {
+  add_wrapped(total_clicks, total_clicks_rollover, n);
+  _sec_counts += n;
+  if (_lifetime_enabled) add_wrapped(total_clicks_lifetime, total_clicks_lifetime_rollover, n);
+}
+
 void Counter::second_work() {
-  uint32_t run = _second_up;
 #if !GEIGER_IS_TEST(GEIGER_TYPE)
+  uint32_t run = _second_up;
   if (run - _last_count_up_s >= MISSING_MIN_S || s_missing) note_counts_missing(run);
 #endif
   // skip the maths if the counts haven't changed

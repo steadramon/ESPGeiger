@@ -588,7 +588,7 @@ uint32_t MQTT_Client::nextDue(uint32_t now_ms, unsigned long now_s)
     // each second while connecting
     if (!_tried_ms || s_mq.state() == EGMqtt::CONNECTING) return edge_s(now_ms, 1);
     uint32_t at = _tried_ms + reconnect_backoff_ms(_tries);
-    long s = (long)((at + 999) / 1000 - now_ms / 1000);
+    int32_t s = (int32_t)((at + 999) / 1000 - now_ms / 1000);
     return edge_s(now_ms, s > 0 ? (uint32_t)s : 1);
   }
   if (_reanchor) return edge_s(now_ms, 1);

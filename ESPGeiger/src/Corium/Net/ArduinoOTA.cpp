@@ -245,13 +245,6 @@ void corium::ArduinoOTAModule::loop(unsigned long now) {
   if ((unsigned long)(now - s_igmp_ms) > 300000UL) {
     s_igmp_ms = now;
     corium::IgmpRefresh::refresh();
-#if defined(ESP8266) && MDNS_RX_IN_LOOP
-    // packets in faster than the loop read them
-    static uint32_t s_dropped = 0;
-    uint32_t d = MDNS.rxDropped();
-    if (d != s_dropped) corium::Log::console(PSTR("mDNS: %u dropped"), (unsigned)(d - s_dropped));
-    s_dropped = d;
-#endif
   }
 #if defined(ESP32) && MDNS_ANNOUNCE_S
   // napping radio misses queries, announce keeps the name cached

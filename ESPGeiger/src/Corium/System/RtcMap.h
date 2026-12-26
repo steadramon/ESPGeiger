@@ -41,6 +41,11 @@ constexpr uint32_t EBOOT_WORDS = 32;
 // Core
 constexpr uint32_t BOOTGUARD_AT    = 52;
 constexpr uint32_t BOOTGUARD_WORDS = 8;
+#ifndef ESP8266
+// esp32's BootGuard has words of its own, these are free there
+constexpr uint32_t SILENT_AT       = BOOTGUARD_AT;
+constexpr uint32_t SILENT_WORDS    = 2;
+#endif
 // esp32 keeps the last time() seen here, a kept clock is checked against it
 constexpr uint32_t CLOCK_AT        = 64;
 constexpr uint32_t CLOCK_WORDS     = 2;

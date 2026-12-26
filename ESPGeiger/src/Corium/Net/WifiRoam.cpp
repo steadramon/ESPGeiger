@@ -112,7 +112,7 @@ static void pin_watch(uint32_t now) {
     r.joined = true;
   } else if (!r.down.at) r.down.mark(now);
   else if (!r.down.fresh(now, ROAM_PIN_WAIT_S * 1000UL)) {
-    (void)corium::Wifi::pinBssid(nullptr);
+    if (!corium::Wifi::pinBssid(nullptr)) return;   // kept, another wait
     r.tgt->dead = !r.joined;   // a wrong key, or not there
     r.tgt->sent = r.tgt->lost = ROAM_MIN_SENDS;
     r.tgt->secs = ROAM_MIN_S;

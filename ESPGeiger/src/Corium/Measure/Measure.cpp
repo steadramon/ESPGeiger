@@ -24,6 +24,7 @@
 #include "Corium/Module/Module.h"
 #include "Corium/Module/Registry.h"
 #include "Corium/Util/MathUtil.h"
+#include "Corium/Util/StringUtil.h"
 #include "Corium/Util/Words.h"
 
 // Most ids differ at the first byte, so this is quick
@@ -130,6 +131,12 @@ size_t corium::m_format(const corium::Measure& m, const corium::MValue& v, char*
       if (!v.s) return 0;
       n = snprintf_P(buf, cap, W_FMT_S, v.s);
       break;
+    case corium::M_U64: {
+      char t[24];
+      fmtU64(t, sizeof(t), v.n);
+      n = snprintf_P(buf, cap, W_FMT_S, t);
+      break;
+    }
     default:
       return 0;
   }
@@ -148,6 +155,12 @@ static void json_field(EGJson& j, const char* key, const corium::Measure& m, con
     case corium::M_I32:  j.sint(key, v.i); break;
     case corium::M_BOOL: j.uint(key, v.b ? 1 : 0); break;
     case corium::M_STR:  if (v.s) j.str(key, v.s); break;
+    case corium::M_U64: {
+      char t[24];
+      fmtU64(t, sizeof(t), v.n);
+      j.num(key, t, (int)strlen(t));
+      break;
+    }
     default: break;
   }
 }
@@ -156,12 +169,12 @@ void corium::m_json_fields(uint8_t output, EGJson& j, bool diag) {
   for (corium::MeasureIter it(output, diag); it.next(); ) json_field(j, it.row().id, it.row(), it.value());
 }
 
-void corium::m_json_display(EGJson& j, bool diag) {
-  for (corium::MeasureIter it(corium::M_OUT_JSON, diag); it.next(); ) {
+void corium::m_json_display(EGJson& j, bool diag, uint8_t output) {
+  for (corium::MeasureIter it(output, diag); it.next(); ) {
     const corium::Measure& m = it.row();
     corium::MValue v = it.value();
     if (m.unit == corium::MU_CELSIUS) v.f = corium::m_celsius_to(v.f, corium::m_temp_unit());
-    json_field(j, corium::m_json_name(m), m, v);
+    json_field(j, output == corium::M_OUT_JSON ? corium::m_json_name(m) : m.id, m, v);
   }
 }
 

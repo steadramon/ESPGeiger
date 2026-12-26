@@ -50,6 +50,14 @@ static const uint8_t SHOT_S = 5;
 // glyph codes in the text, 1-5 are bars that wide, 0 stays free
 static const char G_MU = 6;
 static const char G_DEG = 7;
+// slots 0-7 again from 8 up, so /screen can tell them from the bars
+enum : char { P_RIGHT = 8, P_LEFT, P_SHUT, P_GHOST, P_SCARED, P_DOT, P_BIG, P_POP };
+static const uint16_t FRAME_MS = 80;   // a cell is 2
+static const uint8_t GHOSTS = 4;
+static const uint8_t LEAD = 8;
+static const uint8_t LEAD_MAX = 12;
+static const uint8_t SCARE = 4;    // cells
+static const uint8_t OVER = 25;    // frames
 static const uint8_t MARK_COL = 13;   // # alert, ! warn
 
 static uint8_t s_addr = 0;
@@ -73,56 +81,20 @@ static const uint8_t GLYPHS[] PROGMEM = {
   0x00, 0x12, 0x12, 0x12, 0x12, 0x1D, 0x10, 0x10,
   0x0C, 0x12, 0x12, 0x0C, 0x00, 0x00, 0x00, 0x00,
 };
-// the same two as /screen columns
-static const uint8_t GLYPH_COLS[] PROGMEM = {
-  0xFE, 0x20, 0x20, 0x1E, 0x20,
-  0x06, 0x09, 0x09, 0x06, 0x00,
+static const uint8_t GAME_GLYPHS[Lcd2004::CGRAM] PROGMEM = {
+  0x0E, 0x1B, 0x1E, 0x1C, 0x1E, 0x1F, 0x0E, 0x00,
+  0x0E, 0x1B, 0x0F, 0x07, 0x0F, 0x1F, 0x0E, 0x00,
+  0x0E, 0x1B, 0x1F, 0x1F, 0x1F, 0x1F, 0x0E, 0x00,
+  0x0E, 0x1F, 0x15, 0x1F, 0x1F, 0x1F, 0x15, 0x00,
+  0x0E, 0x11, 0x1B, 0x11, 0x15, 0x11, 0x15, 0x00,
+  0x00, 0x00, 0x00, 0x04, 0x04, 0x00, 0x00, 0x00,
+  0x00, 0x0E, 0x1F, 0x1F, 0x1F, 0x0E, 0x00, 0x00,
+  0x04, 0x15, 0x0E, 0x1B, 0x0E, 0x15, 0x04, 0x00,
 };
-
-// 5x7 from space to ~, a column a byte, lsb on top
-static const uint8_t FONT[] PROGMEM = {
-  0x00, 0x00, 0x00, 0x00, 0x00,  0x00, 0x00, 0x5F, 0x00, 0x00,  0x00, 0x07, 0x00, 0x07, 0x00,
-  0x14, 0x7F, 0x14, 0x7F, 0x14,  0x24, 0x2A, 0x7F, 0x2A, 0x12,  0x23, 0x13, 0x08, 0x64, 0x62,
-  0x36, 0x49, 0x56, 0x20, 0x50,  0x00, 0x05, 0x03, 0x00, 0x00,  0x00, 0x1C, 0x22, 0x41, 0x00,
-  0x00, 0x41, 0x22, 0x1C, 0x00,  0x14, 0x08, 0x3E, 0x08, 0x14,  0x08, 0x08, 0x3E, 0x08, 0x08,
-  0x00, 0x50, 0x30, 0x00, 0x00,  0x08, 0x08, 0x08, 0x08, 0x08,  0x00, 0x60, 0x60, 0x00, 0x00,
-  0x20, 0x10, 0x08, 0x04, 0x02,  0x3E, 0x51, 0x49, 0x45, 0x3E,  0x00, 0x42, 0x7F, 0x40, 0x00,
-  0x42, 0x61, 0x51, 0x49, 0x46,  0x21, 0x41, 0x45, 0x4B, 0x31,  0x18, 0x14, 0x12, 0x7F, 0x10,
-  0x27, 0x45, 0x45, 0x45, 0x39,  0x3C, 0x4A, 0x49, 0x49, 0x30,  0x01, 0x71, 0x09, 0x05, 0x03,
-  0x36, 0x49, 0x49, 0x49, 0x36,  0x06, 0x49, 0x49, 0x29, 0x1E,  0x00, 0x36, 0x36, 0x00, 0x00,
-  0x00, 0x56, 0x36, 0x00, 0x00,  0x08, 0x14, 0x22, 0x41, 0x00,  0x14, 0x14, 0x14, 0x14, 0x14,
-  0x00, 0x41, 0x22, 0x14, 0x08,  0x02, 0x01, 0x51, 0x09, 0x06,  0x32, 0x49, 0x79, 0x41, 0x3E,
-  0x7E, 0x11, 0x11, 0x11, 0x7E,  0x7F, 0x49, 0x49, 0x49, 0x36,  0x3E, 0x41, 0x41, 0x41, 0x22,
-  0x7F, 0x41, 0x41, 0x22, 0x1C,  0x7F, 0x49, 0x49, 0x49, 0x41,  0x7F, 0x09, 0x09, 0x09, 0x01,
-  0x3E, 0x41, 0x49, 0x49, 0x7A,  0x7F, 0x08, 0x08, 0x08, 0x7F,  0x00, 0x41, 0x7F, 0x41, 0x00,
-  0x20, 0x40, 0x41, 0x3F, 0x01,  0x7F, 0x08, 0x14, 0x22, 0x41,  0x7F, 0x40, 0x40, 0x40, 0x40,
-  0x7F, 0x02, 0x0C, 0x02, 0x7F,  0x7F, 0x04, 0x08, 0x10, 0x7F,  0x3E, 0x41, 0x41, 0x41, 0x3E,
-  0x7F, 0x09, 0x09, 0x09, 0x06,  0x3E, 0x41, 0x51, 0x21, 0x5E,  0x7F, 0x09, 0x19, 0x29, 0x46,
-  0x46, 0x49, 0x49, 0x49, 0x31,  0x01, 0x01, 0x7F, 0x01, 0x01,  0x3F, 0x40, 0x40, 0x40, 0x3F,
-  0x1F, 0x20, 0x40, 0x20, 0x1F,  0x3F, 0x40, 0x38, 0x40, 0x3F,  0x63, 0x14, 0x08, 0x14, 0x63,
-  0x07, 0x08, 0x70, 0x08, 0x07,  0x61, 0x51, 0x49, 0x45, 0x43,  0x00, 0x7F, 0x41, 0x41, 0x00,
-  0x02, 0x04, 0x08, 0x10, 0x20,  0x00, 0x41, 0x41, 0x7F, 0x00,  0x04, 0x02, 0x01, 0x02, 0x04,
-  0x40, 0x40, 0x40, 0x40, 0x40,  0x00, 0x01, 0x02, 0x04, 0x00,  0x20, 0x54, 0x54, 0x54, 0x78,
-  0x7F, 0x48, 0x44, 0x44, 0x38,  0x38, 0x44, 0x44, 0x44, 0x20,  0x38, 0x44, 0x44, 0x48, 0x7F,
-  0x38, 0x54, 0x54, 0x54, 0x18,  0x08, 0x7E, 0x09, 0x01, 0x02,  0x0C, 0x52, 0x52, 0x52, 0x3E,
-  0x7F, 0x08, 0x04, 0x04, 0x78,  0x00, 0x44, 0x7D, 0x40, 0x00,  0x20, 0x40, 0x44, 0x3D, 0x00,
-  0x7F, 0x10, 0x28, 0x44, 0x00,  0x00, 0x41, 0x7F, 0x40, 0x00,  0x7C, 0x04, 0x18, 0x04, 0x78,
-  0x7C, 0x08, 0x04, 0x04, 0x78,  0x38, 0x44, 0x44, 0x44, 0x38,  0x7C, 0x14, 0x14, 0x14, 0x08,
-  0x08, 0x14, 0x14, 0x18, 0x7C,  0x7C, 0x08, 0x04, 0x04, 0x08,  0x48, 0x54, 0x54, 0x54, 0x20,
-  0x04, 0x3F, 0x44, 0x40, 0x20,  0x3C, 0x40, 0x40, 0x20, 0x7C,  0x1C, 0x20, 0x40, 0x20, 0x1C,
-  0x3C, 0x40, 0x30, 0x40, 0x3C,  0x44, 0x28, 0x10, 0x28, 0x44,  0x0C, 0x50, 0x50, 0x50, 0x3C,
-  0x44, 0x64, 0x54, 0x4C, 0x44,  0x00, 0x08, 0x36, 0x41, 0x00,  0x00, 0x00, 0x7F, 0x00, 0x00,
-  0x00, 0x41, 0x36, 0x08, 0x00,  0x10, 0x08, 0x08, 0x10, 0x08,
-};
-static_assert(sizeof(FONT) == 95 * 5, "font is space to ~");
-static const uint8_t FONT_FIRST = ' ';
-static const uint8_t FONT_LAST = '~';
-static const uint8_t FONT_W = 5;
-static const uint8_t CELL_W = FONT_W + 1;
-static const uint16_t SHOT_W = Lcd2004::COLS * CELL_W;
 
 // A glyph row, slots 1-5 are bars that many columns wide
-static uint8_t glyph_row(uint8_t i) {
+static uint8_t glyph_row(uint8_t i, bool fx) {
+  if (fx) return pgm_read_byte(GAME_GLYPHS + i);
   uint8_t slot = i >> 3, row = i & 7;
   if (slot >= G_MU) return pgm_read_byte(GLYPHS + ((slot - G_MU) << 3) + row);
   if (!slot) return 0;
@@ -188,7 +160,12 @@ void Lcd2004::events(uint16_t ev) {
 
 void Lcd2004::loop(unsigned long) {
   uint16_t ev = display.events();
-  if (!_present) return;
+  if (_fx) game_loop();
+  if (!_present) {
+    if (ev & (1u << Counter::TOPIC_COUNTS)) shot_second();
+    if (_fx) corium::Registry::dueAt(&display, _g.frame.at + FRAME_MS);
+    return;
+  }
   events(ev);
   if (_redraw && display.lit()) {
     _redraw = false;
@@ -202,14 +179,19 @@ void Lcd2004::loop(unsigned long) {
   uint8_t r = work();
   if (r == 1) _sent.mark(corium::fastMillis());   // after the transfer, the chip's wait starts then
   if (r) corium::Registry::dueIn(&display, WAIT_MS[r]);
+  else if (_fx) corium::Registry::dueAt(&display, _g.frame.at + FRAME_MS);
+}
+
+// no lcd: the text goes when /screen stops asking
+void Lcd2004::shot_second() {
+  if (!_mem || ++_shot_age < SHOT_S) return;
+  free(_mem);
+  _mem = nullptr;
+  _fx = false;
 }
 
 void Lcd2004::second() {
   _redraw = true;
-  if (_shot && ++_shot_age >= SHOT_S) {
-    free(_shot);
-    _shot = nullptr;
-  }
   if (display.lit() && ++_age >= RESYNC_S) {
     _age = 0;
     resync(Hd44780I2c::NO_CLEAR | Hd44780I2c::NO_RESET);   // never 1 line while it is lit
@@ -229,6 +211,10 @@ uint8_t Lcd2004::work() {
     _pw = on;
     return 1;
   }
+  if (_cg_fx != _fx) {
+    _cg_fx = _fx;
+    _cg = 0;
+  }
   if (_cg < CGRAM) return glyphs();
   return on ? flush() : 0;
 }
@@ -237,7 +223,7 @@ uint8_t Lcd2004::work() {
 uint8_t Lcd2004::glyphs() {
   uint8_t n = CGRAM - _cg < Hd44780I2c::RUN ? CGRAM - _cg : Hd44780I2c::RUN;
   uint8_t d[Hd44780I2c::RUN];
-  for (uint8_t k = 0; k < n; k++) d[k] = glyph_row(_cg + k);
+  for (uint8_t k = 0; k < n; k++) d[k] = glyph_row(_cg + k, _cg_fx);
   if (!_lcd.run(0x40 | _cg, d, n)) return 2;
   _cg += n;
   return 1;
@@ -321,7 +307,7 @@ void Lcd2004::top(float shown) {
     float ratio = display.ratio();
     format_f(buf, sizeof(buf), ratio > 0.0f ? shown / ratio : 0.0f);
   }
-  at(1, 0, PSTR("%cSv/h %14s"), G_MU, buf);
+  at(1, 0, PSTR("%cSv/h %6s"), G_MU, buf);
 }
 
 // full at twice the 15 min average, 5 steps a cell
@@ -348,8 +334,124 @@ void Lcd2004::env(float t, float h, float p) {
   if (!isnan(p)) at(3, col, PSTR("%dhPa"), CounterMaths::to_int(p));
 }
 
+// five taps, one more ends it
+void Lcd2004::fx(unsigned long) {
+  if (!_mem) return;
+  game_new();
+  _fx = true;
+  corium::Registry::post(&display);
+}
+
+void Lcd2004::button(unsigned long, int8_t) {
+  if (!_fx) return;
+  _fx = false;
+  _redraw = true;
+  corium::Registry::post(&display);
+}
+
+void Lcd2004::game_new() {
+  _g = {};
+  _g.blip = display.blip();
+  _g.lead = LEAD;
+}
+
+static bool notice_up() {
+#ifdef APP_NOTICE
+  return Notice::shown() != nullptr;
+#else
+  return false;
+#endif
+}
+
+void Lcd2004::game_loop() {
+  uint32_t ms = corium::fastMillis();
+  if (display.alert() || notice_up() || (_present && !display.lit())) _fx = false;
+  else if (_g.frame.fresh(ms, FRAME_MS)) return;
+  _redraw = true;
+  if (!_fx) return;
+  game_step();
+  _g.frame.mark(ms);   // a new game clears it
+}
+
+// a click is a power pellet
+void Lcd2004::game_step() {
+  uint32_t blip = display.blip();
+  if (blip != _g.blip) game_pellet();
+  _g.blip = blip;
+  if (_g.over) {
+    if (!--_g.over) game_new();
+    return;
+  }
+  _g.shut = !_g.shut;
+  if (_g.shut) game_move();
+}
+
+// the first free cell a few ahead
+void Lcd2004::game_pellet() {
+  for (uint8_t n = 3; n < COLS; n++) {
+    uint8_t i = (_g.pos + n) % PATH;
+    if (bitRead(_g.big[i >> 3], i & 7)) continue;
+    bitSet(_g.big[i >> 3], i & 7);
+    return;
+  }
+}
+
+void Lcd2004::game_move() {
+  uint8_t i = _g.pos = (_g.pos + 1) % PATH;
+  _g.score++;
+  if (bitRead(_g.big[i >> 3], i & 7)) {
+    bitClear(_g.big[i >> 3], i & 7);
+    _g.score += 9;
+    _g.scare = SCARE;
+  }
+  if (_g.scare) {
+    // half speed
+    if ((_g.scare-- & 1) && _g.lead < LEAD_MAX) _g.lead++;
+    return;
+  }
+  // a pellet is 2 cells, they win back 1.6 in the average gap
+  float x = display.cpm15() * (1.6f * 2 * FRAME_MS / 60000.0f);
+  _g.gain += x < 0.5f ? x : 0.5f;
+  if (_g.gain < 1.0f) return;
+  _g.gain -= 1.0f;
+  if (!--_g.lead) _g.over = OVER;
+}
+
+static char dot_or(const uint8_t* big, uint8_t i, uint8_t pos) {
+  if (bitRead(big[i >> 3], i & 7)) return P_BIG;
+  return i > pos ? P_DOT : ' ';
+}
+
+void Lcd2004::game_draw() {
+  if (_g.over) at(0, 0, PSTR("GAME OVER"));
+  else {
+    char buf[12];
+    cpm_text(buf, sizeof(buf), display.shown_cpm());
+    at(0, 0, PSTR("CPM %s"), buf);
+  }
+  at(0, 13, PSTR("%7lu"), (unsigned long)_g.score);
+  char cells[PATH];
+  for (uint8_t i = 0; i < PATH; i++) cells[i] = dot_or(_g.big, i, _g.pos);
+  for (uint8_t k = 0; k < GHOSTS && !_g.over; k++) {
+    cells[(_g.pos + 2 * PATH - _g.lead - 2 * k) % PATH] = _g.scare ? P_SCARED : P_GHOST;
+  }
+  char me = _g.pos / COLS & 1 ? P_LEFT : P_RIGHT;
+  if (_g.over) me = _g.over & 2 ? P_POP : P_SHUT;
+  else if (_g.shut) me = P_SHUT;
+  cells[_g.pos] = me;
+  uint8_t* to = _mem + TEXT + COLS;
+  for (uint8_t i = 0; i < PATH; i++) {
+    bool back = i / COLS & 1;
+    to[back ? 3 * COLS - 1 - i : i] = (uint8_t)cells[i];   // the middle row runs right to left
+  }
+}
+
 void Lcd2004::render() {
   blank();
+  if (_fx) {
+    game_draw();
+    return;
+  }
   float shown = display.shown_cpm();
   float m15 = display.cpm15();
   top(shown);
@@ -372,27 +474,17 @@ void Lcd2004::render() {
   at(3, 0, PSTR("5m %s  15m %s"), b5, b15);
 }
 
-// One bitmap column of a cell
-static uint8_t cell_column(uint8_t ch, uint8_t k) {
-  if (ch >= FONT_FIRST && ch <= FONT_LAST) return pgm_read_byte(FONT + (ch - FONT_FIRST) * FONT_W + k);
-  if (ch >= G_MU && ch <= G_DEG) return pgm_read_byte(GLYPH_COLS + (ch - G_MU) * FONT_W + k);
-  return ch && ch < G_MU && k < ch ? 0x7F : 0;   // a bar that many columns wide
-}
-
-// 20x4 as 120x32 for /screen, kept a few s
+// The text for /screen, the page draws it. No lcd needed
 bool Lcd2004::screen(const uint8_t*& buf, uint16_t& w, uint16_t& h) {
-  if (!_present) return false;
-  if (!_shot) _shot = (uint8_t*)malloc(SHOT_W * ROWS);
-  if (!_shot) return false;
-  _shot_age = 0;
-  for (uint8_t i = 0; i < TEXT; i++) {
-    uint8_t* o = _shot + (i / COLS) * SHOT_W + (i % COLS) * CELL_W;
-    for (uint8_t k = 0; k < FONT_W; k++) o[k] = cell_column(_mem[TEXT + i], k);
-    o[FONT_W] = 0;
+  if (!_present) {
+    if (!_mem) _mem = (uint8_t*)malloc(2 * TEXT);
+    if (!_mem) return false;
+    _shot_age = 0;
+    render();
   }
-  buf = _shot;
-  w = SHOT_W;
-  h = ROWS * 8;
+  buf = _mem + TEXT;
+  w = TEXT;
+  h = 0;
   return true;
 }
 

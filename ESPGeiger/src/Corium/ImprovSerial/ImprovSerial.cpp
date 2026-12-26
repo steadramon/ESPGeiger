@@ -27,6 +27,7 @@
 #include "Corium/Net/WifiSetup.h"
 #include "Corium/System/FastMillis.h"
 #include "Corium/System/Uptime.h"
+#include "Corium/System/Yield.h"
 #include "Corium/Util/Words.h"
 
 corium::ImprovSerial improvSerial;
@@ -213,10 +214,20 @@ void corium::ImprovSerial::send_device_info() {
   send_response_data(improv::GET_DEVICE_INFO, about, 4);
 }
 
+// the loop waits: 11 x 200 + 3 passive x 360 + 14 x 30 home = 3.7 s, wdt is 5
+static int scan_now() {
+#ifdef ESP32
+  corium::wdtFeed();
+  return WiFi.scanNetworks(false, false, false, 200);
+#else
+  return corium::Wifi::scanNetworks(false, false);
+#endif
+}
+
 void corium::ImprovSerial::send_wifi_networks() {
   // One row per ssid using its strongest AP, strongest first, no rssi floor
   EGPortal::ScanEntry aps[16];
-  size_t kept = EGPortal::processScan(aps, 16, corium::Wifi::scanNetworks(false, false), INT8_MIN);
+  size_t kept = EGPortal::processScan(aps, 16, scan_now(), INT8_MIN);
   for (size_t k = 0; k < kept; k++) {
     char rssi[12];
     snprintf_P(rssi, sizeof(rssi), W_FMT_D, (int)aps[k].rssi);

@@ -35,6 +35,8 @@
 #include "Corium/Prefs/Prefs.h"
 #include "Corium/System/FastMillis.h"
 #include "Corium/System/Lifecycle.h"
+#include "Corium/System/SilentUpdate.h"
+#include "Corium/System/Yield.h"
 
 Sound sound;
 CORIUM_REGISTER_MODULE(sound)
@@ -256,7 +258,10 @@ void Sound::setup_portal() {
 void Sound::play_out(uint8_t id) {
   play(id);
   unsigned long t0 = corium::fastMillis();
-  while (TunePlayer::poll((uint32_t)micros()) && corium::fastMillis() - t0 < PLAY_OUT_MAX_MS) delay(1);
+  while (TunePlayer::poll((uint32_t)micros()) && corium::fastMillis() - t0 < PLAY_OUT_MAX_MS) {
+    corium::wdtFeed();   // 5 s is the watchdog too
+    delay(1);
+  }
   TunePlayer::stop();
 }
 
@@ -269,7 +274,13 @@ void Sound::begin() {
   schedule(corium::fastMillis(), TunePlayer::poll((uint32_t)micros()));
 }
 
+// what an update sets off by itself
+static bool of_update(uint8_t id) {
+  return id == Sound::STARTUP || id == Sound::WIFI || id == Sound::OTA || id == Sound::OTA_FAIL;
+}
+
 void Sound::play(uint8_t id) {
+  if (of_update(id) && corium::SilentUpdate::silent()) return;
   uint8_t prio = DEFS[id].prio;
   uint8_t vol = prio == P_URGENT ? 100 : _vol;
   if (prio < P_URGENT && (!vol || gcounter.is_quiet_now())) return;

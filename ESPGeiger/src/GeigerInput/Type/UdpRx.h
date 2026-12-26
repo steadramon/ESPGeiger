@@ -133,6 +133,7 @@ private:
   void processDatagram(uint8_t* buf, size_t len);
   void processClick(const uint8_t* buf, ProducerRecord* p, uint32_t now_ms);
   uint32_t creditForwardGap(const ProducerRecord* p, uint32_t count, uint32_t ts_ms);
+  void creditLate(uint32_t n);
   bool producerRestarted(const ProducerRecord* p, uint32_t count, uint32_t ts_ms);
   bool logOk();
   void creditClicks(uint32_t credit, uint32_t gap_credit, const ProducerRecord* p,
@@ -165,7 +166,7 @@ private:
   uint32_t _last_packet_ms = 0;
   uint32_t _last_packet_s = 0;   // uptime, keeps quiet_s right past the ms wrap
   corium::Stamp _heard;          // stale stays stale over the wrap
-  float _drain_pending = 0.0f;
+  uint32_t _drain_pending = 0;
   float _drain_rate    = 0.0f;
   float _drain_partial = 0.0f;
   bool  _draining      = false;   // int guard

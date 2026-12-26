@@ -48,7 +48,7 @@ class EGDnsAnswer {
     EGDnsAnswer() : _udp(EGDNS_MSG_MAX, EGDNS_SLOTS) {}
 
     // ttl in seconds; false = the port didn't open
-    __attribute__((warn_unused_result))
+    [[nodiscard]]
     bool begin(uint16_t port, const EGTcpAddr& ip, uint32_t ttl = EGDNS_TTL);
     void end() { _udp.end(); }
     void poll() { _udp.poll(); }   // call from loop, answers are sent from here

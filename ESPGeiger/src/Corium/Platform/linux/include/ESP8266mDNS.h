@@ -1,5 +1,5 @@
 /*
-  ESP8266mDNS.h - no mDNS in the process, the OS (Avahi) answers; every call says done
+  ESP8266mDNS.h - the library's calls, every call says done (LinuxMdns.cpp answers our name)
 
   Copyright (C) 2026 @steadramon
 
@@ -19,7 +19,7 @@
 #ifndef CORIUM_LINUX_MDNS_H
 #define CORIUM_LINUX_MDNS_H
 
-// no mdns on the host build, the avahi file does it at install
+// no library mdns on the host build, LinuxMdns.cpp does the name
 class MDNSResponder {
 public:
   bool begin(const char*) { return true; }

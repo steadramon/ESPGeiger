@@ -68,11 +68,11 @@ Set **SDA pin** and **SCL pin** in the **I2C Bus** section of the Config page (S
 
 # Browser screen viewer
 
-Open **`/screen`** to see a live copy of the display in your browser, with a button for virtual taps. It works with no display attached, so a headless OLED build still shows what the panel would. The LCD 2004 draws as 120x32, and only while it is found.
+Open **`/screen`** to see a live copy of the display in your browser, with a button for virtual taps. It works with no display attached, so a headless build still shows what the panel would. The page draws the LCD 2004 from its text, and **Tint** is its backlight colour.
 
 | Path | Returns | Use |
 |---|---|---|
 | `/screen` | HTML viewer page | Interactive view in the browser |
-| `/screen.bin` | 4 byte header (width, height, 16-bit little-endian) then the framebuffer | Scripting (column-packed pages, 1 bit per pixel) |
-| `/screen.bmp` | Monochrome BMP image | One-shot screenshot |
+| `/screen.bin` | 4 byte header (width, height, 16-bit little-endian) then the framebuffer | Scripting (column-packed pages, 1 bit per pixel). The LCD 2004 sends width 80, height 0, then its 80 characters, 4 rows of 20 |
+| `/screen.bmp` | Monochrome BMP image | One-shot screenshot, not for the LCD 2004 |
 | `/screen/tap` | `ok` | Virtual short press of the user button (push-button builds), snoozes an alarm as the button does |

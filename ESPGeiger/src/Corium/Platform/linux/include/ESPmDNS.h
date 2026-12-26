@@ -1,5 +1,5 @@
 /*
-  ESPmDNS.h - the IDF's mdns calls, every call says done (the OS owns mDNS)
+  ESPmDNS.h - the IDF's mdns calls, every call says done (LinuxMdns.cpp answers our name)
 
   Copyright (C) 2026 @steadramon
 

@@ -33,6 +33,7 @@ static const uint16_t H_HV      = 0x0070;
 
 inline corium::StatusWord& health() { return corium::healthWord(); }
 
+static const size_t HEALTH_TEXT = 96;   // every word at once
 // Text like "ok" or "chatter,hv_low", lives in CounterMeasures.cpp
 size_t health_text(char* buf, size_t cap, uint16_t bits);
 

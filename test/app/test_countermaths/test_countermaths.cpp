@@ -155,12 +155,23 @@ static void dead_time_join(void) {
   TEST_ASSERT_TRUE((exact - lo) / exact < 0.0001f);
 }
 
+// a long one gets the divide below 50 cps too, no jump
 static void long_tau(void) {
-  m.set_dead_time_us(1000);
-  TEST_ASSERT_FLOAT_WITHIN(0.01f, 52.5f, m.apply_dead_time(50.0f));
-  float just_over = m.apply_dead_time(50.01f);
-  TEST_ASSERT_FLOAT_WITHIN(0.05f, 52.64f, just_over);
-  TEST_ASSERT_TRUE((just_over / 50.01f) > 1.05f);
+  for (uint16_t us : {201, 1000, 5000, 10000}) {
+    m.set_dead_time_us(us);
+    for (float cps : {1.0f, 10.0f, 49.99f, 50.0f, 50.01f, 80.0f}) {
+      float exact = cps / (1.0f - cps * us * 1e-6f);
+      TEST_ASSERT_FLOAT_WITHIN(exact * 0.0001f, exact, m.apply_dead_time(cps));
+    }
+  }
+  m.set_dead_time_us(10000);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 100.0f, m.apply_dead_time(50.0f));
+  float last = 0;
+  for (float cps = 0.5f; cps < 95.0f; cps += 0.5f) {
+    float v = m.apply_dead_time(cps);
+    TEST_ASSERT_TRUE(v > last);
+    last = v;
+  }
 }
 
 static void saturation_rate(void) {

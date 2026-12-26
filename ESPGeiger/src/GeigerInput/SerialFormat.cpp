@@ -58,8 +58,8 @@ size_t fmt_mightyohm(char* buf, size_t cap) {
 size_t fmt_user_template(char* buf, size_t cap) {
   const char* tpl = corium::Prefs::getString("sout", EG_K_TPL);
   if (!tpl || !*tpl) return 0;
-  size_t n = corium::OutputVars::renderTemplate(tpl, buf, cap);
-  if (n > 0 && buf[n - 1] != '\n' && n < cap - 1) {
+  size_t n = corium::OutputVars::renderTemplate(tpl, buf, cap - 1);   // room for the newline
+  if (n > 0 && buf[n - 1] != '\n') {
     buf[n++] = '\n';
     buf[n]   = '\0';
   }

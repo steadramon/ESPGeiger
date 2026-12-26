@@ -54,8 +54,12 @@ To relay counts instead, set `max_hz` to `0` and `pulse_ms` to `1`. The output
 then follows every count up to roughly **500 per second (30,000 CPM)**, above
 which a new count arriving mid-pulse is dropped.
 
-Two things to know before relying on it:
+Three things to know before relying on it:
 
+- On ESP32, ESP32-S2 and ESP32-S3 pulse builds, set **Count with** to
+  Interrupt (Input tab, Advanced) and restart. The hardware counter is read
+  every 20 ms and gives one pulse for each read, however many counts were in
+  it, so a relay runs short: about 5% at 300 CPM, 18% at 1,200 CPM.
 - Per-device voice variation jitters `pulse_ms` by a few percent (see below).
   Harmless for a counter reading edges, wrong if the receiver measures width.
 - Quiet hours silence the output. A relay set up inside a quiet window looks

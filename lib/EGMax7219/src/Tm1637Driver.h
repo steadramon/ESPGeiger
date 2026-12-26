@@ -41,7 +41,7 @@ class Tm1637Driver {
     void release(int8_t pin);
     void start();
     void stop();
-    __attribute__((warn_unused_result))
+    [[nodiscard]]
     bool put(uint8_t b);
     bool command(uint8_t c);
 

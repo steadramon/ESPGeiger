@@ -36,7 +36,7 @@
 #include <EGTimer1.h>
 
 // rx only, handler owns the ring
-template <uint16_t Cap>
+template <uint16_t Cap, uint16_t Isr = 0>
 class GeigerPort {
   public:
     CORIUM_NODISCARD bool begin(uint32_t baud, int rx, int tx) { (void)tx; return EGTimer1::rx_begin((int8_t)rx, baud); }
@@ -44,6 +44,7 @@ class GeigerPort {
     int    read()                               { return EGTimer1::rx_read(); }
     size_t write(const uint8_t* b, size_t n)    { (void)b; (void)n; return 0; }
     void   flush()                              { while (available()) read(); }
+    bool   overflow()                           { return false; }
     void   pause()                              { EGTimer1::rx_pause(); }
     void   resume()                             { EGTimer1::rx_resume(); }
 };
@@ -52,17 +53,19 @@ class GeigerPort {
 
 #include <SoftwareSerial.h>
 
-template <uint16_t Cap>
+// Isr = edges held till read, 0 = Cap x 10
+template <uint16_t Cap, uint16_t Isr = 0>
 class GeigerPort {
   public:
     CORIUM_NODISCARD bool begin(uint32_t baud, int rx, int tx) {
-      _port.begin(baud, SWSERIAL_8N1, (int8_t)rx, (int8_t)tx, false, Cap);
+      _port.begin(baud, SWSERIAL_8N1, (int8_t)rx, (int8_t)tx, false, Cap, Isr);
       return (bool)_port;
     }
     int    available()                       { return _port.available(); }
     int    read()                            { return _port.read(); }
     size_t write(const uint8_t* b, size_t n) { return _port.write(b, n); }
     void   flush()                           { while (available()) read(); }
+    bool overflow()                          { return _port.overflow(); }
     void pause()  { _port.enableRx(false); }
     void resume() { _port.enableRx(true); }
 #ifdef CORIUM_LINUX
