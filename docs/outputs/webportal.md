@@ -69,7 +69,7 @@ WiFi + IP + NTP configuration, all on a single page. Reachable from the home pag
 | **Use static IP** | Toggle under **Network (advanced)**. When unchecked the device gets its address by DHCP. When checked the four IP fields below take effect after a restart. |
 | **IP address / Gateway / Subnet mask** | IPv4 fields with client-side validation. Server re-validates at boot; invalid combinations fall back to DHCP. On the first boot after a change the device also checks it can look up the NTP server name (the default NTP host if the NTP server is an IP address). If that fails it puts the previous IP settings back and restarts. |
 | **DNS server** | Optional. If blank, the gateway is used. |
-| **Time / NTP** | Lazy-loaded section: timezone picker (with a **Detect** button that takes your browser's timezone) and NTP server. Pulls a ~4 KB JS payload only when expanded. |
+| **Time / NTP** | Timezone (type to search, or **Detect** takes your browser's) and NTP server. |
 | **Erase WiFi** | Under **Advanced**. Wipes saved credentials and the static IP settings, and restarts into the setup portal. Useful when no hardware reset button is available. |
 
 After **Save and restart**, the device tries the new credentials. If the new network is unreachable, the previous one is restored automatically after about a minute; if that fails too, that boot opens the setup portal. Hotspot mode saves the same way and turns the hotspot off. When the new network fails, the setup portal, or this page once back on the previous network, shows a **Last try** line that says why.
