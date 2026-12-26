@@ -166,7 +166,7 @@ private:
   uint32_t _last_packet_ms = 0;
   uint32_t _last_packet_s = 0;   // uptime, keeps quiet_s right past the ms wrap
   corium::Stamp _heard;          // stale stays stale over the wrap
-  float _drain_pending = 0.0f;
+  uint32_t _drain_pending = 0;
   float _drain_rate    = 0.0f;
   float _drain_partial = 0.0f;
   bool  _draining      = false;   // int guard

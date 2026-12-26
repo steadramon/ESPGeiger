@@ -259,7 +259,7 @@ uint32_t GeigerUdpRx::creditForwardGap(const ProducerRecord* p, uint32_t count,
   if (gap <= 1024) return gap;
   if (gap <= UDPRX_DRAIN_MAX) {
     if (dt_ms > 100) {
-      _drain_pending += (float)gap;
+      _drain_pending += gap;
       if (_drain_pending > UDPRX_DRAIN_MAX) _drain_pending = UDPRX_DRAIN_MAX;
       float r = (float)gap * 1000.0f / (float)dt_ms;
       if (r > _drain_rate) _drain_rate = r;
@@ -561,21 +561,18 @@ void GeigerUdpRx::secondTicker() {
   }
   if (!_draining) return;
   // a big gap goes in at the sender's rate
-  float step = _drain_rate;
-  if (step > _drain_pending) step = _drain_pending;
-  _drain_pending -= step;
-  _drain_partial += step;
-  if (_drain_pending <= 0.0f) {
-    _drain_pending = 0.0f;
+  _drain_partial += _drain_rate;
+  uint32_t emit = (uint32_t)_drain_partial;
+  _drain_partial -= emit;
+  if (emit >= _drain_pending) {
+    emit = _drain_pending;
     _drain_rate    = 0.0f;
+    _drain_partial = 0.0f;
     _draining      = false;
   }
-  if (_drain_partial >= 1.0f) {
-    uint32_t emit = (uint32_t)_drain_partial;
-    _drain_partial -= emit;
-    _local_count   += emit;
-    _gap_filled    += emit;
-  }
+  _drain_pending -= emit;
+  _local_count   += emit;
+  _gap_filled    += emit;
 }
 
 int GeigerUdpRx::collect() {
