@@ -145,7 +145,7 @@ class CounterMaths {
       if (b >= 0x4A000000 && cps > CPS_MAX) cps = CPS_MAX;   // 2^21 first
       if (_dead_time_us == 0) return cps;
       float x = cps * _dead_time_s;
-      if (cps <= 50.0f) return cps + cps * x;   // no divide below 50 cps, the x^2 term is dropped
+      if (cps <= 50.0f && x <= 0.01f) return cps + cps * x;   // no divide below 50 cps, the x^2 term is dropped
       if (x > 0.9f) x = 0.9f;
       return cps / (1.0f - x);
     }

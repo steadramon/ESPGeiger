@@ -132,6 +132,12 @@ bool corium::PrefsStorage::has(const char* module_id) {
   return corium::Fs::exists(path);
 }
 
+bool corium::PrefsStorage::damaged(const char* module_id) {
+  if (!_started || !module_id || has(module_id)) return false;
+  char bad[CORIUM_PS_PATH_BUFSZ];
+  return bad_path(bad, sizeof(bad), _dir, module_id) && corium::Fs::exists(bad);
+}
+
 bool corium::PrefsStorage::readGroup(const char* module_id, ReadCb cb, void* ctx) {
   if (!_started || !module_id || !cb) return false;
   char path[CORIUM_PS_PATH_BUFSZ];
@@ -218,5 +224,7 @@ bool corium::PrefsStorage::removeGroup(const char* module_id) {
   if (!_started || !module_id) return false;
   char path[CORIUM_PS_PATH_BUFSZ];
   group_path(path, sizeof(path), _dir, module_id);
+  char bad[CORIUM_PS_PATH_BUFSZ];
+  if (!_aside && bad_path(bad, sizeof(bad), _dir, module_id)) (void)corium::Fs::remove(bad);
   return corium::Fs::remove(path);
 }

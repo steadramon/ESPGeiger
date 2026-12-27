@@ -41,6 +41,7 @@ rm -rf test_advanced
 echo "renaming bin files with the environment name"
 rm -f .pio/build/*/bootloader.bin
 rm -f .pio/build/*/partitions.bin
+rm -f .pio/build/*/firmware.factory.bin
 rename -v 's/.bin/.'"$VERSION"'.bin/' .pio/build/*/*.bin
 rename -v 's/.elf/.'"$VERSION"'.elf/' .pio/build/*/*.elf
 rename -v 's:/:-:g' .pio/build/*/*.bin .pio/build/*/*.elf

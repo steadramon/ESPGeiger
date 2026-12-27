@@ -53,7 +53,7 @@ namespace Reactor {
     uint32_t now_us = micros();
     s_ms_acc_us += (now_us - s_ms_last_us);
     while (s_ms_acc_us >= 1000) {
-      _fast_ms_counter++;
+      _fast_ms_counter = _fast_ms_counter + 1;
       s_ms_acc_us -= 1000;
     }
     s_ms_last_us = now_us;

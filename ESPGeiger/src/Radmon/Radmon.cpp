@@ -22,6 +22,7 @@
 #include <EGFormat.h>
 #include "Corium/Logger/Logger.h"
 #include "Corium/Util/Words.h"
+#include "Corium/Util/Fnv.h"
 #include <EGEscape.h>
 #include "Corium/Module/Registry.h"
 #include "Corium/Measure/Measure.h"
@@ -135,7 +136,9 @@ bool Radmon::loc_due(float* lat, float* lon) {
   if (!corium::Prefs::getBool("radmon", RM_K_LOC)) return false;
   *lat = corium::Prefs::getFloat("loc", corium::K_LAT);
   *lon = corium::Prefs::getFloat("loc", corium::K_LON);
-  if ((*lat == 0.0f && *lon == 0.0f) || (*lat == _lat && *lon == _lon)) return false;
+  bool fuzz = corium::Prefs::getBool("radmon", RM_K_FUZ);
+  if ((*lat == 0.0f && *lon == 0.0f) || (*lat == _lat && *lon == _lon && fuzz == _fuzz)) return false;
+  _fuzz = fuzz;
   _lat = *lat;
   _lon = *lon;
   return true;
@@ -164,13 +167,20 @@ static void loc_text(char* out, size_t cap, float v, uint32_t h, int32_t lim, bo
 
 // once after boot and after a change, each tried once. -1 = none due
 int Radmon::setting(char* url, size_t cap, const char* user, const char* pass) {
+  // a new login has had nothing yet
+  uint32_t who = fnv1a(pass, fnv1a("&", fnv1a(user)));
+  if (who != _who) {
+    _who = who;
+    _lat = _lon = _ratio = 0;
+    _warn = _alert = -1;
+    _on_due = false;
+  }
   float lat, lon;
   if (loc_due(&lat, &lon)) {
     char la[12], lo[12];
     uint32_t h = corium::DeviceInfo::chipHash();
-    bool fuzz = corium::Prefs::getBool("radmon", RM_K_FUZ);
-    loc_text(la, sizeof(la), lat, h, 90, fuzz);
-    loc_text(lo, sizeof(lo), lon, h / 10, 180, fuzz);
+    loc_text(la, sizeof(la), lat, h, 90, _fuzz);
+    loc_text(lo, sizeof(lo), lon, h / 10, 180, _fuzz);
     _set = 1;
     return url_of(url, cap, PSTR("setlatitudelongitude"), user, pass, PSTR("&latitude=%s&longitude=%s"), la, lo);
   }

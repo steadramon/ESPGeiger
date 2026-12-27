@@ -10,14 +10,14 @@ parent: Configuration
 
 ESPGeiger sets its clock from the internet using NTP. Set the time zone and NTP server on the **Network Config** page (`/network`): expand **Time / NTP**.
 
-- **Timezone** - the zone used for times shown on the device. Default `Etc/UTC`.
+- **Timezone** - the zone used for times shown on the device. Start typing and pick one, e.g. `Europe/London`, or press **Detect** to use your browser's. Default `Etc/UTC`.
 - **NTP server** - the server to sync with. An IP address or host name. Default `espgeiger.pool.ntp.org`, ESPGeiger's zone of the [NTP Pool](https://www.ntppool.org/). A device whose time settings were saved before 0.15 keeps `pool.ntp.org` until it's changed here.
 
 The NTP Pool is run by volunteers. If you have a server with a static IP address, please consider [adding it to the pool](https://www.ntppool.org/join.html).
 
-Only canonical time zone names are listed. If yours is missing, pick a zone it links to. See the [list of tz database time zones](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones).
+The suggestions come from your browser. If yours shows none, type the full name with its capitals. See the [list of tz database time zones](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones).
 
-Not listed: `set ntp.tz` also takes a POSIX rule, e.g. `EST5EDT,M3.2.0,M11.1.0`. The form refuses a name it doesn't know; from the console an unknown name runs as UTC and the console says so.
+The box takes a POSIX rule too, e.g. `EST5EDT,M3.2.0,M11.1.0`, or `<+0530>-5:30` for a fixed 5:30 ahead of UTC (the sign is the other way round). So does `set ntp.tz` on the console. The form refuses a name or rule it can't use; from the console it runs as UTC and the console says so.
 
 ## Without NTP
 

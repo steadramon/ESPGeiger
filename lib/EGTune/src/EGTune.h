@@ -66,7 +66,7 @@ class Reader {
  private:
   bool is_rtttl() const;
   void header();
-  __attribute__((warn_unused_result))
+  [[nodiscard]]
   bool set(char k, uint32_t v);
   bool group(char c);
   void open();

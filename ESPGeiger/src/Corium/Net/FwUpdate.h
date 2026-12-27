@@ -70,6 +70,9 @@
 #ifndef FWU_AUTO_TICK_S
 #define FWU_AUTO_TICK_S 600   // auto install looks again this often while it waits
 #endif
+#ifndef FWU_AUTO_SEC
+#define FWU_AUTO_SEC 50       // starts 1 to this many s into its minute
+#endif
 #ifndef FWU_RELEASE_URL
 #define FWU_RELEASE_URL "https://github.com/steadramon/ESPGeiger/releases/tag/v"   // then the version
 #endif

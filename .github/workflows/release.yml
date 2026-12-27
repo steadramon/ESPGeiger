@@ -85,6 +85,7 @@ jobs:
         run: pip install --break-system-packages --root-user-action=ignore --no-cache-dir 'platformio==6.2.0'
       - name: Set version from git
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"   # root in the container, checkout's own entry is gone
           TAG="${GITHUB_REF#refs/tags/}"
           TAG="${TAG#v}"
           sed -i "s/RELEASE_VERSION \"devel\"/RELEASE_VERSION \"${TAG}\"/g" ESPGeiger/src/App/Version.h

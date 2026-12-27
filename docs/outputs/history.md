@@ -15,7 +15,7 @@ The `/hist` page gives a longer term view of activity on the device. It shows to
 When lifetime tracking is enabled, a Lifetime card appears showing cumulative state since the device was first set up:
 
 - **Clicks** is the total number of clicks ever recorded. Kept across restarts.
-- **Dose** is the cumulative absorbed dose using the configured tube ratio. It scales automatically: micro sieverts for small values, milli sieverts from 1000 µSv, full sieverts from 1 Sv.
+- **Dose** is the cumulative estimated dose using the configured tube ratio. It scales automatically: micro sieverts for small values, milli sieverts from 1000 µSv, full sieverts from 1 Sv.
 - **Tracked** is the number of seconds the device has been counting toward the dose denominator. It pauses whilst the device is off and resumes from saved state on the next boot.
 - **Install age** is wall clock time since first boot.
 - **Avg CPM** is lifetime clicks divided by tracked seconds, multiplied by 60.

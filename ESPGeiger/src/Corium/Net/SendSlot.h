@@ -27,6 +27,15 @@
 #define CORIUM_SENDSLOT_FIRST 0
 #endif
 
+// seconds a send keeps from the others of this chip
+#ifndef CORIUM_SENDSLOT_CLEAR
+#define CORIUM_SENDSLOT_CLEAR 5
+#endif
+// and from the claim before, a module's two share a request
+#ifndef CORIUM_SENDSLOT_PAIR
+#define CORIUM_SENDSLOT_PAIR 15
+#endif
+
 // min gap to the send before, interval / this, whatever the clock does
 // one off its second then, the next lands on it
 #ifndef CORIUM_SENDSLOT_GUARD_DIV
@@ -45,7 +54,7 @@ namespace corium {
 namespace SendSlot {
   // an offset not asked for yet
   static const uint32_t UNSET = 0xFFFFFFFFu;
-  // ms into the interval, a second far from the claimed ones, first = chip's own. Claims
+  // ms into the interval, a second clear of the claimed ones, first = chip's own. Claims
   // the seconds it lands on, kept until interval changes. A module a boot skips
   // (quarantined, wifi off) claims nothing
   uint32_t initialOffset(uint32_t interval_ms);

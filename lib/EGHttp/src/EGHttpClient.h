@@ -74,18 +74,18 @@ class EGHttpClient {
     EGHttpClient(const EGHttpClient&) = delete;
     EGHttpClient& operator=(const EGHttpClient&) = delete;
 
-    __attribute__((warn_unused_result))
+    [[nodiscard]]
     bool open(const char* method, const char* url);   // dials
     static const size_t URL_P_MAX = EGHTTP_URL_P_MAX;
     // url up to URL_P_MAX
-    __attribute__((warn_unused_result))
+    [[nodiscard]]
     bool open(const __FlashStringHelper* method, const __FlashStringHelper* url);
     // false if dropped. Host, Connection and the lengths are set by the client. One that didn't fit makes send() fail
-    __attribute__((warn_unused_result))
+    [[nodiscard]]
     bool setReqHeader(const char* name, const char* value);   // send() says
-    __attribute__((warn_unused_result))
+    [[nodiscard]]
     bool setReqHeader(const __FlashStringHelper* name, const char* value);
-    __attribute__((warn_unused_result))
+    [[nodiscard]]
     bool setReqHeader(const __FlashStringHelper* name, const __FlashStringHelper* value);
     void setTimeoutS(uint16_t secs) { _timeoutS = secs; }   // max silence, default 10
     void setDeadline(uint32_t ms) { _deadlineMs = ms; }    // whole request, 0 = none
@@ -98,9 +98,9 @@ class EGHttpClient {
     // Called once when it ends, on the owner's task. Not called on abort()
     void setWake(Wake fn, void* arg) { _wake = fn; _wakeArg = arg; }
     // Once per open(), the body is copied. false if not open or no ram
-    __attribute__((warn_unused_result))
+    [[nodiscard]]
     bool send(const char* body = nullptr);
-    __attribute__((warn_unused_result))
+    [[nodiscard]]
     bool send(const uint8_t* body, size_t len);
     void abort();
 

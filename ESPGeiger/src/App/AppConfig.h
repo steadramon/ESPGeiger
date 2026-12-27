@@ -157,10 +157,16 @@ extern const char APP_NAME[];   // THING_NAME, PROGMEM, App/AppKeys.cpp
 // Radmon location worst case 399
 #define CORIUM_HTTPPOSTER_URL_MAX 400
 
+// 0.12 ignored env's pins on oled builds
+#ifdef SSD1306_DISPLAY
+#define APP_MOVED_ENV
+#else
+#define APP_MOVED_ENV {"env", "i2c"},
+#endif
 // Old pref groups and where their keys moved to, first listed wins. "display" was on OLED builds only
 #define CORIUM_PREFS_MOVED \
   {"display", "i2c"}, \
-  {"env",     "i2c"}, \
+  APP_MOVED_ENV \
   {"input",   "counter"}, \
   {"sys",     "counter"}
 

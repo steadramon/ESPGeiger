@@ -367,10 +367,6 @@ void corium::WebPortal::hInfo(EGHttpRequest& req, EGHttpResponse& res, void*) {
   corium::WebPortal::endPage(res);
 }
 
-static void send_part(void* arg, const char* s, size_t n) {
-  static_cast<EGHttpResponse*>(arg)->sendChunk(s, n);
-}
-
 #ifdef CORIUM_TRACE
 // On crash boots, the last modules that fired and how many ms before the last one
 static void about_trace(EGJson& j) {
@@ -434,7 +430,7 @@ void corium::WebPortal::hAbout(EGHttpRequest& req, EGHttpResponse& res, void*) {
     mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 
   char buf[256];
-  EGJson j(buf, sizeof(buf), send_part, &res);
+  EGJson j(buf, sizeof(buf), sendPart, &res);
   j.map_begin();
   j.str(PSTR("ver"), PSTR(RELEASE_VERSION));
   j.str(PSTR("git"), PSTR(GIT_VERSION));
@@ -464,7 +460,7 @@ void corium::WebPortal::hAbout(EGHttpRequest& req, EGHttpResponse& res, void*) {
 void corium::WebPortal::hPs(EGHttpRequest& req, EGHttpResponse& res, void*) {
   res.beginChunked(200, FPSTR(HTTP_CT_JSON));
   char buf[128];
-  EGJson j(buf, sizeof(buf), send_part, &res);
+  EGJson j(buf, sizeof(buf), sendPart, &res);
   j.map_begin();
   j.uint(PSTR("lps"), corium::TickProfile::lps);
   j.uint(PSTR("tick"), corium::TickProfile::tickUs);

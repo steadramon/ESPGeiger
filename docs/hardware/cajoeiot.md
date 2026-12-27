@@ -36,6 +36,10 @@ The Cajoe GC-ESP32 has a inbuilt ESP32 to which ESPGeiger can be installed. The 
 
 The `esp32_cajoe_iotgm` build counts on GPIO 26, fixed, with the ESP32's PCNT counter. Leave **PCNT pull** on None (the default): a pull-up can hold the IOT-GM v1.1's output high so no pulse counts. See [PCNT](/dev/counting#pcnt).
 
+The OLED on the board is an SSD1306 on SDA = GPIO 5, SCL = GPIO 4. From 0.15.1 those are the build's defaults. If the screen stays blank, set the two pins in the **I2C Bus** section of the Config page.
+
+From 0.15.1 this build drives only that screen. To add an LED display or an LCD 2004, use the `esp32_pulse` build and set the counter pin to 26.
+
 ## User Images
 
 ### CAJOE GC-ESP32

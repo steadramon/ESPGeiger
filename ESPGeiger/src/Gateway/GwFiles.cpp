@@ -43,7 +43,7 @@ static bool holds(const char* path, const uint8_t* buf, size_t len) {
   uint8_t chunk[64];
   for (size_t at = 0; ok && at < len; at += sizeof(chunk)) {
     size_t n = len - at < sizeof(chunk) ? len - at : sizeof(chunk);
-    ok = f.read(chunk, n) == n && memcmp(chunk, buf + at, n) == 0;
+    ok = (size_t)f.read(chunk, n) == n && memcmp(chunk, buf + at, n) == 0;
   }
   f.close();
   return ok;
@@ -69,7 +69,7 @@ Rd read_whole(const char* path, uint8_t* buf, size_t cap, size_t* n) {
   File f = corium::Fs::openR(path);
   if (!f) return RD_BAD;
   size_t size = f.size();
-  bool ok = size <= cap && f.read(buf, size) == size;
+  bool ok = size <= cap && (size_t)f.read(buf, size) == size;
   f.close();
   if (!ok) return RD_BAD;
   *n = size;

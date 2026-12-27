@@ -125,7 +125,7 @@ public:
   void publish() {
     IsrLock::enter(mux());
     _next = { mode, polarity, fadeShift, activeLevel, pulseUsEff, burstFreqEff, cycles };
-    _gen++;
+    _gen = _gen + 1;
     IsrLock::leave(mux());
   }
 

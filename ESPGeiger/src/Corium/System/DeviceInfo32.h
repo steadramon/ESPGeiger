@@ -31,7 +31,7 @@ namespace DeviceInfo {
 #if CORIUM_ARDUINO3
   // arduino 3 gives major * 100 + minor, show what 2.0.17 did
   inline uint8_t chipRev() {
-    const uint16_t r = ESP.getChipRevision();
+    [[maybe_unused]] const uint16_t r = ESP.getChipRevision();
 #if defined(CONFIG_IDF_TARGET_ESP32)
     return (uint8_t)(r / 100);
 #elif defined(CONFIG_IDF_TARGET_ESP32C3)

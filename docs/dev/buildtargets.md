@@ -125,6 +125,12 @@ keep speech synthesis and the click engine clear of the counting path.
 Audio Tick is on by default. On the `esp32s3_audio_*` envs, set the
 three I2S pins on the Config page to match your wiring, then restart.
 
+The classic ESP32 `esp32_audio_*` builds ended with 0.12. Flash the plain build
+for the same input: `esp32_pulse` for `esp32_audio_pulse` and
+`esp32_audio_pulse_no_pcnt` (on the latter set **Count with** to Interrupt),
+`esp32_serial` for `esp32_audio_serial`, `esp32_test` for `esp32_audio_test`.
+It is the same firmware without the click sound.
+
 ## UDP Receiver
 
 UDP receiver builds turn an ESP into a tubeless "mirror" device that listens for [Local Broadcast](/output/udp) traffic from another ESPGeiger and behaves as if a real Geiger tube were attached. CPM/µSv/history/blip-LED/MQTT/WebAPI/OLED all derive from the received clicks. See [UDP / OSC Output](/output/udp) for the full protocol and configuration.

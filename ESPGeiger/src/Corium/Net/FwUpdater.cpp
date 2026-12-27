@@ -32,6 +32,7 @@
 #include "Corium/System/BootGuard.h"
 #include "Corium/System/DeviceInfo.h"
 #include "Corium/System/Lifecycle.h"
+#include "Corium/System/SilentUpdate.h"
 #include "Corium/System/Spread.h"
 #include "Corium/System/UpdateTrial.h"
 #include "Corium/System/Uptime.h"
@@ -307,7 +308,8 @@ void FwUpdater::loop(unsigned long now) {
   } else if (!timed()) {
     autoStep();   // a recall the page found
   } else if (!_ran) {
-    if (reached(now, _first)) start(now);
+    // auto can be ticked weeks in
+    if (reachedMax(now, _first, FWU_FIRST_MIN * 60000UL)) start(now);
     else Registry::dueAt(this, _first);   // a post came before the board's minute
   } else if ((uint32_t)(now - _lastMs) >= FWU_CHECK_H * 3600000UL) {
     start(now);
@@ -331,7 +333,10 @@ void FwUpdater::dropJob() {
 void FwUpdater::done(Result r) {
   dropJob();
   _result = r;
-  if (r == NO_MANIFEST || r == OLDER) _has = false;
+  if (r == NO_MANIFEST || r == OLDER) {
+    _has = false;
+    _okS = (uint32_t)Uptime::seconds();
+  }
   if (_inst) endInst(REF_RECHECK);
 }
 
@@ -504,7 +509,7 @@ void FwUpdater::got_man_sig() {
   Err e = parseManifest(j.text, j.n, j.env, j.chan, keyKid(j.kept, j.chan), &j.man);
   if (e == E_OK) e = accept(j.man, j.kept, (uint32_t)Clock::BUILT_EPOCH, Clock::synced ? Clock::epoch() : 0);
   if (e == E_OLD) {
-    Log::console(PSTR("fw: manifest is older than this build"));
+    Log::console(PSTR("fw: no update, this build is newer than the release"));
     done(OLDER);
     return;
   }
@@ -598,6 +603,7 @@ Refuse FwUpdater::install(How how, bool back) {
     if (r != REF_BUSY && r != REF_CHECK) _ref = r;   // an install that runs keeps its own word
     return r;
   }
+  SilentUpdate::mark(how == HOW_AUTO || how == HOW_RECALL);
   _inst = true;
   _ref = REF_OK;
   start(fastMillis());
@@ -725,8 +731,11 @@ void FwUpdater::autoStep() {
   uint32_t sha4, id;
   memcpy(&sha4, target(_man, p).sha, sizeof(sha4));
   uint32_t wait = autoWait(how, sha4, &id);
+  if (wait == WIN_NEVER) return;
   if (wait) {
-    if (wait != WIN_NEVER) Registry::dueIn(this, (wait < FWU_AUTO_TICK_S ? wait : FWU_AUTO_TICK_S) * 1000UL);
+    // the last wait ends on the board's own second
+    uint32_t s = wait <= FWU_AUTO_TICK_S ? wait + 1 + spread(PSTR("fws"), FWU_AUTO_SEC) : FWU_AUTO_TICK_S;
+    Registry::dueIn(this, s * 1000UL);
     return;
   }
   Kept k;

@@ -26,6 +26,7 @@
 #include "Corium/Prefs/Prefs.h"
 #include "Corium/System/BootGuard.h"
 #include "Corium/System/DeviceInfo.h"
+#include "Corium/System/FastMillis.h"
 #include "Corium/Util/Bytes.h"
 #include "Corium/Util/MathUtil.h"
 #include "Corium/Util/StringUtil.h"
@@ -994,6 +995,7 @@ void corium::WebPortal::hImport(EGHttpRequest& req, EGHttpResponse& res, void*) 
     import_fail(res, why);
     return;
   }
+  corium::Prefs::flush(corium::fastMillis());   // a held save, else revert drops it
   char* field = import_field(&len, &err);
   const char* blob = field ? corium::ImportText::blobStart(field, len) : nullptr;
   if (blob) applied = import_blob(blob, len - (size_t)(blob - field), &r, &err);

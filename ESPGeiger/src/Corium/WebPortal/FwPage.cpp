@@ -104,7 +104,7 @@ static void status_line(EGHttpResponse& res, const FwUpdater& f) {
   } else if (f.result() == FwUpdater::NO_MANIFEST) {
     res.sendChunk(F("No release found for this build. "));
   } else if (f.result() == FwUpdater::OLDER) {
-    res.sendChunk(F("The server's release is older than this build. "));
+    res.sendChunk(F("No update, this build is newer than the release. "));
   } else if (f.result() == FwUpdater::NO_HOST) {
     res.sendChunk(F("Channel alpha needs an update host. "));
   }

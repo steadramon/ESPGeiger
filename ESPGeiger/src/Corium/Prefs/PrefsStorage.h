@@ -78,6 +78,7 @@ class PrefsStorage {
     void end();
 
     bool has(const char* module_id);
+    bool damaged(const char* module_id);   // set aside, no save since
     // false = no file, or it's bad or cut short. A file that fails its crc is set aside as .bad
     bool readGroup(const char* module_id, ReadCb cb, void* ctx);
     CORIUM_NODISCARD bool writeGroup(const char* module_id, const void* buf, size_t len);

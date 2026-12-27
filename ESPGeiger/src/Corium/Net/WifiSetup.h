@@ -45,6 +45,13 @@ namespace Wifi {
   inline void beginSaved(const char* ssid, const char* pass) {
 #ifdef ESP32
     esp_wifi_set_storage(WIFI_STORAGE_FLASH);   // persistent() is read once, at the first mode()
+    if (!connectedRaw()) {
+      // idf 5 keeps a set equal to the held config out of flash
+      WiFi.enableSTA(true);
+      (void)WiFi.disconnect(false, false);
+      wifi_config_t none = {};
+      (void)esp_wifi_set_config(WIFI_IF_STA, &none);
+    }
 #endif
     WiFi.persistent(true);
     (void)WiFi.begin(ssid, pass);   // The 8266 never says if the save took

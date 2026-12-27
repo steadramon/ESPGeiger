@@ -470,7 +470,7 @@ void adopt_moved() {
   for (size_t k = 0; k < MOVED_N; k++) {
     const char* to = to_at(k);
     GroupShadow* gs = find_group(to);
-    if (!gs || s_storage.has(to)) continue;
+    if (!gs || s_storage.has(to) || s_storage.damaged(to)) continue;
     // Read the last listed first so the first one listed wins
     Adopt a = {gs, false};
     for (size_t i = MOVED_N; i-- > 0;) {
@@ -560,7 +560,7 @@ void import_legacy() {
   for (size_t gi = 0; gi < s_group_count; gi++) {
     GroupShadow& gs = s_groups[gi];
     if (!gs.module) continue;
-    if (s_storage.has(gs.group->moduleId)) continue;
+    if (s_storage.has(gs.group->moduleId) || s_storage.damaged(gs.group->moduleId)) continue;
     corium::LegacyRows aliases = gs.module->legacyAliases();
     if (!aliases) continue;
 
@@ -1043,6 +1043,8 @@ bool corium::Prefs::reset(const char* module, const char* key) {
   gs->partial = 0;
   return true;
 }
+
+bool corium::Prefs::damaged(const char* module) { return s_storage.damaged(module); }
 
 bool corium::Prefs::removeGroup(const char* module) {
   GroupShadow* gs = find_group(module);

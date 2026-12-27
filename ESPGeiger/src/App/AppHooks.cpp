@@ -107,7 +107,7 @@ void corium::AppHooks::rowTail(const char* mid, const char* id, EGHttpResponse& 
 
 // now only, /about has since boot
 void corium::AppHooks::statusRows(EGHttpResponse& res) {
-  char now[40];
+  char now[HEALTH_TEXT];
   health_text(now, sizeof(now), health().live());
   corium::WebPortal::infoRow(res, HEALTH, W_FMT_S, now);
 }
@@ -137,7 +137,7 @@ void corium::AppHooks::aboutJson(EGJson& j) {
 #endif
   j.uint(PSTR("fl"), Features::flags());
   if (const char* b = corium::DeviceInfo::boardName()) j.str(PSTR("board"), b);
-  char t[40];
+  char t[HEALTH_TEXT];
   health_text(t, sizeof(t), health().live());
   j.str(PSTR("health"), t);
   health_text(t, sizeof(t), health().ever());

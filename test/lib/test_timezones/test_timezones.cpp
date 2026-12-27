@@ -128,6 +128,19 @@ static void alias_rules(void) {
                         EGTimeZone::posixFor("UTC"));
 }
 
+// <UTC>+04:00 hashes to a zone at +7, CST06:00:00 to one at -3, ART6 to one at -2
+static void typed_rule(void) {
+  static const char *const rules[] = {
+    "<UTC>+04:00", "<+0530>-5:30", "EST5EDT,M3.2.0,M11.1.0", "CST06:00:00", "ART6", "GMT0",
+  };
+  for (size_t i = 0; i < sizeof(rules) / sizeof(rules[0]); i++)
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(rules[i], EGTimeZone::rule(rules[i]), rules[i]);
+  TEST_ASSERT_EQUAL_STRING("GMT0BST,M3.5.0/1,M10.5.0", EGTimeZone::rule("Europe/London"));
+  TEST_ASSERT_EQUAL_STRING("<-05>5", EGTimeZone::rule("Etc/GMT+5"));
+  TEST_ASSERT_NULL(EGTimeZone::rule(nullptr));
+  TEST_ASSERT_NULL(EGTimeZone::rule(""));
+}
+
 // only proven to 17 bits
 static void unknown_zone(void) {
   static const char *const unknown[] = {
@@ -201,6 +214,7 @@ int main(void) {
   RUN_TEST(known_zones);
   RUN_TEST(renamed_zones);
   RUN_TEST(alias_rules);
+  RUN_TEST(typed_rule);
   RUN_TEST(unknown_zone);
   RUN_TEST(null_name);
   RUN_TEST(lookup_is_exact);

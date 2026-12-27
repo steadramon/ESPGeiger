@@ -35,6 +35,9 @@
 #include "GeigerInput/Gmc.h"
 #endif
 
+// Sender quiet this long drops cpm to 0 and stops using cps
+#define GEIGERSERIAL_QUIET_MS 10000
+
 class GeigerSerial final : public GeigerInput
 {
   public:
@@ -67,6 +70,13 @@ class GeigerSerial final : public GeigerInput
     corium::Stamp _line;   // good line
     corium::Stamp _drain;
     corium::Stamp _cps_seen;
+    uint32_t _hold_ms = GEIGERSERIAL_QUIET_MS;   // cpm kept this long
+    int _held = 0;
+    bool _cps_slow = false;
+    bool _late = false;   // the last line was one, _held is its cps less what cpm counted
+    bool _cut = false;
+    LogGate _cut_log{1};
+    void check_overflow();
     bool _ok = false;
     LogGate _drain_log{1};
     void drainPort();

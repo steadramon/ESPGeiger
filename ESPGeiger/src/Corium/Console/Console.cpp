@@ -136,6 +136,14 @@ static void cmd_get() {
   corium::Log::console(PSTR("%s.%s=%s"), a.mod, a.key, v);
 }
 
+// A frozen row set to its default is no change, so the commit alone says ok
+static bool row_saved(const char* mod, const char* key) {
+  if (!committed()) return false;
+  if (corium::Prefs::loaded(mod, key)) return true;
+  corium::Log::console(PSTR("Rejected: %s.%s didn't load, reset %s"), mod, key, mod);
+  return false;
+}
+
 static void cmd_set() {
   PrefArg a;
   if (!pref_arg(a, PSTR("Usage: set <module>.<key> <value>"))) return;
@@ -159,7 +167,7 @@ static void cmd_set() {
   }
   bool off = corium::Wifi::offSet(mod, key);
   if (off_refused(off, mod)) return;
-  if (!committed()) return;
+  if (!row_saved(mod, key)) return;
   const char* ok = (a.p.flags & corium::P_SENSITIVE) ? PSTR("OK: %s.%s set") : PSTR("OK: %s.%s=%s");
   corium::Log::console(ok, mod, key, corium::Prefs::getString(mod, key));
   if (corium::Prefs::restartPending()) corium::Log::console(corium::H_RBA);

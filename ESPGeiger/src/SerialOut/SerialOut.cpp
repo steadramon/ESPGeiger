@@ -76,9 +76,9 @@ void SerialOut::onPrefsLoaded() {
   _baud       = (uint32_t)corium::Prefs::getUInt("sout", K_BAUD);
   if (_rest) drain(true);   // send the rest now, before going off or changing baud
   applyBaud();   // logs the baud while the log still reaches serial
+  resolveFormat();
   quiet_logs();
   corium::Registry::every(this, _interval_s > 0 ? LOOP_MS : 0);
-  resolveFormat();
 }
 
 // Output format ids, not SerialFormat's input ids
@@ -139,7 +139,7 @@ void SerialOut::print_usv() {
 }
 
 // While lines stream, logs stay off serial so nothing lands between them
-void SerialOut::quiet_logs() { corium::Log::setSerialOn(_interval_s == 0); }
+void SerialOut::quiet_logs() { corium::Log::setSerialOn(_interval_s == 0 || (!_fmt_fn && !_show)); }
 
 void SerialOut::set_show(int secs) {
   // a bare show with no flags set shows cpm
@@ -157,7 +157,11 @@ void SerialOut::setInterval(uint16_t v) {
   save();
 }
 
-void SerialOut::toggle(uint8_t show) { _show ^= show; save(); }
+void SerialOut::toggle(uint8_t show) {
+  _show ^= show;
+  quiet_logs();
+  save();
+}
 
 // console
 
@@ -316,7 +320,7 @@ void SerialOut::loop(unsigned long now) {
 // HTTP routes
 
 static void hSerial(EGHttpRequest& req, EGHttpResponse& res, void*) {
-  serialout.setInterval(serialout.interval() == 0 ? 1 : 0);
+  serialout.set_show(serialout.interval() == 0 ? 1 : 0);
   res.send(200, FPSTR(HTTP_CT_PLAIN), FPSTR(W_OK_TEXT));
 }
 
